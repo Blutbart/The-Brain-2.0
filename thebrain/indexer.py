@@ -9,6 +9,7 @@ from typing import Callable, Optional
 from .catalog import CatalogConflict, render_catalog, write_catalog
 from .config import get_vault, vault_data_dir
 from .graph import build_graph, cluster_map, dump_json, resolve_links
+from .layout import compute_layout
 from .note import parse_note
 from .scan import scan_vault
 from .store import build_store
@@ -85,6 +86,7 @@ def run_index(home: Path, vault_id: str,
     graph = build_graph(vault, notes, res)
     data_dir = vault_data_dir(home, vault.id)
     _write_if_changed(data_dir / "graph.json", dump_json(graph))
+    _write_if_changed(data_dir / "layout.json", dump_json(compute_layout(graph)))
     clusters = cluster_map(notes, vault)
     build_store(data_dir / "index.sqlite", notes, clusters, edges=res.edges, assets=scan.assets)
 
