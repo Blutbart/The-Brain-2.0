@@ -74,13 +74,17 @@ class Handler(BaseHTTPRequestHandler):
         port = self.server.server_address[1]
         return self.headers.get("Host", "") in (f"127.0.0.1:{port}", f"localhost:{port}")
 
+    def _cookie_name(self) -> str:
+        # Port im Namen: mehrere Kerne (z. B. nach Neustart) überschreiben sich nicht gegenseitig
+        return f"tb_{self.server.server_address[1]}"
+
     def _cookie_ok(self) -> bool:
         raw = self.headers.get("Cookie", "")
         try:
             c = SimpleCookie(raw)
         except Exception:
             return False
-        tb = c.get("tb")
+        tb = c.get(self._cookie_name())
         return tb is not None and hmac.compare_digest(tb.value.encode(), self.server.token.encode())
 
     def _guard(self, write: bool) -> bool:
@@ -154,7 +158,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(401, "Bitte über die App öffnen.".encode("utf-8"), "text/plain; charset=utf-8")
                 return self._send(303, b"", "text/plain", {
                     "Location": "/", "Cache-Control": "no-store",
-                    "Set-Cookie": f"tb={self.server.token}; HttpOnly; SameSite=Strict; Path=/"})
+                    "Set-Cookie": f"{self._cookie_name()}={self.server.token}; HttpOnly; SameSite=Strict; Path=/"})
             if not self._guard(write):
                 return
             self._route(url.path, query)

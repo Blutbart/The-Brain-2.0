@@ -240,7 +240,7 @@ def note_view(home, vault_id: str, note_id: str) -> dict:
 
 def search_view(home, vault_id: str, q: str, limit: int = 20) -> list:
     _vault(home, vault_id)
-    db = _db(home, vault_id)
+    db = _require_index(home, vault_id)
     out = []
     for h in search(db, q or "", limit=limit):
         snip = esc(h["snippet"]).replace(MARK_START, "<mark>").replace(MARK_END, "</mark>")

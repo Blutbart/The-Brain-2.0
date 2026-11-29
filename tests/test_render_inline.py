@@ -127,6 +127,42 @@ class InlineTests(unittest.TestCase):
         self.assertIn("<sub>2</sub>", h)
         self.assertIn("&lt;kbd class=x&gt;", h)
 
+    def test_url_with_balanced_parens(self):
+        h = R("[Artikel](https://de.wikipedia.org/wiki/A_(B)) danach")
+        self.assertIn('href="https://de.wikipedia.org/wiki/A_(B)"', h)
+        self.assertIn("</a> danach", h)
+        h = R("[x](https://a.de/a_(b_(c))) ende")
+        self.assertIn('href="https://a.de/a_(b_(c))"', h)
+
+    def test_url_unbalanced_paren_stops(self):
+        h = R("[x](https://a.de/x) und (Klammer)")
+        self.assertIn('href="https://a.de/x"', h)
+        self.assertIn("</a> und (Klammer)", h)
+        h = R("[x](https://a.de/a_(b) rest")
+        self.assertIn('href="https://a.de/a_(b"', h)
+        self.assertIn("</a> rest", h)
+
+    def test_unclosed_details_escaped(self):
+        h = R("<details>\n<summary>Mehr</summary>\nText\n\nRest der Notiz")
+        self.assertNotIn("<details>", h)
+        self.assertIn("&lt;details&gt;", h)
+        self.assertIn("<summary>Mehr</summary>", h)
+        self.assertIn("Rest der Notiz", h)
+        h = R("Text </details> und </u> weiter")
+        self.assertNotIn("</details>", h)
+        self.assertIn("&lt;/details&gt;", h)
+        self.assertIn("&lt;/u&gt;", h)
+        h = R("**<u>a** b</u>")
+        self.assertNotIn("<u>", h)
+        self.assertNotIn("</u>", h)
+
+    def test_closed_details_kept(self):
+        h = R("<details>\n<summary>Mehr</summary>\nText\n</details>")
+        self.assertIn("<details>", h)
+        self.assertIn("</details>", h)
+        self.assertIn("<summary>Mehr</summary>", h)
+        self.assertIn("a<br>b <u>x</u>", R("a<br>b <u>x</u>"))
+
     def test_tags(self):
         h = R("Text #idee und #projekt/a aber nicht a#b oder &#32;")
         self.assertIn('<span class="tag">#idee</span>', h)

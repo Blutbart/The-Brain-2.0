@@ -60,13 +60,14 @@ _SPECIAL = re.compile(r"[\\`*_~=\[!<#]|https?://")
 _SCHEME = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*):")
 _AUTOLINK = re.compile(r"<((?:https?://|mailto:)[^\s<>]+)>")
 _HTMLTAG = re.compile(r"<(/?)([A-Za-z]+)\s*/?>")
+_RENDERED_TAG = re.compile(r"<(/?)([a-z]+)>")
 _BAREURL = re.compile(r"https?://[^\s<>\"]+")
 _TAG = re.compile(r"#([^\W\d][\w/-]*)")
 _PUNCT = set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
 _FINDERS = {
     "**": re.compile(r"\*\*"), "__": re.compile(r"__"), "~~": re.compile(r"~~"), "==": re.compile(r"=="),
     "*": re.compile(r"(?<!\*)\*(?!\*)"), "_": re.compile(r"(?<!_)_(?!_)"),
-    "]]": re.compile(r"\]\]"), "]": re.compile(r"\]"), ")": re.compile(r"\)"),
+    "]]": re.compile(r"\]\]"), "]": re.compile(r"\]"), ")": re.compile(r"\)"), "(": re.compile(r"\("),
 }
 
 
@@ -95,6 +96,19 @@ class _Positions:
         c = self.after(key, start)
         return c[0] if c else -1
 
+    def count(self, key: str, start: int, end: int) -> int:
+        """Anzahl der Fundstellen in [start, end)."""
+        lst = self.all(key)
+        return bisect.bisect_left(lst, end) - bisect.bisect_left(lst, start)
+
+    def closing_paren(self, start: int) -> int:
+        """Passende „)“ ab start; ausgeglichene Klammern im Link-Ziel zählen mit. Sonst die erste „)“."""
+        cands = self.after(")", start)
+        for k, c in enumerate(cands):
+            if self.count("(", start, c) == k:
+                return c
+        return cands[0] if cands else -1
+
     def tick_run(self, length: int, start: int) -> int:
         if self._ticks is None:
             self._ticks = {}
@@ -103,6 +117,35 @@ class _Positions:
         lst = self._ticks.get(length, [])
         k = bisect.bisect_left(lst, start)
         return lst[k] if k < len(lst) else -1
+
+
+def _html_tag(rendered: str):
+    """(Tag, schließend) für ein durchgereichtes HTML-Tag (außer <br>), sonst None."""
+    m = _RENDERED_TAG.match(rendered)
+    if not m or m.end() != len(rendered) or m.group(2) == "br":
+        return None
+    return m.group(2), bool(m.group(1))
+
+
+def _unbalanced(tags: list) -> list:
+    """Tags ohne Gegenstück im selben Block: [(Stelle, Rohtext)]. Sie werden als Text gezeigt."""
+    stack, bad, open_count = [], [], {}
+    for idx, tag, closing, raw in tags:
+        if not closing:
+            stack.append((idx, tag, raw))
+            open_count[tag] = open_count.get(tag, 0) + 1
+            continue
+        if not open_count.get(tag):
+            bad.append((idx, raw))
+            continue
+        while stack[-1][1] != tag:  # alles darüber bleibt offen -> Text
+            j, t, r = stack.pop()
+            open_count[t] -= 1
+            bad.append((j, r))
+        stack.pop()
+        open_count[tag] -= 1
+    bad.extend((j, r) for j, _, r in stack)
+    return bad
 
 
 def _is_word(ch: str) -> bool:
@@ -201,6 +244,7 @@ class _Renderer:
             return esc(text)
         pos = _Positions(text)
         out, i, n = [], 0, len(text)
+        tags = []  # (Stelle in out, Tag, schließend, Rohtext)
         while i < n:
             m = _SPECIAL.search(text, i)
             if not m:
@@ -215,8 +259,14 @@ class _Renderer:
                 out.append(esc(text[i]))
                 i += 1
             else:
+                ht = _html_tag(res[0])
+                if ht:
+                    tags.append((len(out), ht[0], ht[1], text[i:res[1]]))
                 out.append(res[0])
                 i = res[1]
+        if tags:
+            for idx, raw in _unbalanced(tags):
+                out[idx] = esc(raw)
         return "".join(out)
 
     def _token(self, text: str, i: int, pos: _Positions, depth: int):
@@ -385,7 +435,7 @@ class _Renderer:
         close = pos.next("]", i + 1)
         if close < 0 or close - i > MAX_LINK_SPAN or close + 1 >= len(text) or text[close + 1] != "(":
             return None
-        pclose = pos.next(")", close + 2)
+        pclose = pos.closing_paren(close + 2)
         if pclose < 0 or pclose - close > MAX_LINK_SPAN or text.find("\n", close, pclose) >= 0:
             return None
         label = text[i + 1:close]
@@ -460,7 +510,7 @@ class _Renderer:
         self._slugs[base] = n
         slug = base if n == 1 else f"{base}-{n}"
         self.headings.append((level, plain, slug))
-        return f'<h{level} id="{esc(slug)}">{inner}</h{level}>'
+        return f'<h{level} id="h-{esc(slug)}">{inner}</h{level}>'
 
     def _paragraph(self, para: list, tight: bool) -> str:
         text = "\n".join(line.strip() for line in para)

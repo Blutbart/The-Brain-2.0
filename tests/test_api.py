@@ -7,7 +7,7 @@ from pathlib import Path
 
 from tests.helpers import make_vault
 from tests.test_store import fts5_available
-from thebrain import api, state
+from thebrain import api, config, state
 
 NFD_DIR = unicodedata.normalize("NFD", "Ördner")
 FILES = {
@@ -117,6 +117,13 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(set(haus), {"id", "title", "folder", "snippet_html"})
         self.assertEqual(api.search_view(self.home, self.vid, ""), [])
 
+    def test_search_without_index_409(self):
+        (self.home / "vaults" / self.vid / "index.sqlite").unlink()
+        with self.assertRaises(api.ApiError) as cm:
+            api.search_view(self.home, self.vid, "haus")
+        self.assertEqual(cm.exception.status, 409)
+        self.assertEqual(cm.exception.message, api.REINDEX_HINT)
+
     def test_home_view(self):
         h = api.home_view(self.home, self.vid)
         self.assertEqual(h["stats"]["notes"], 5)
@@ -158,19 +165,34 @@ class ApiTests(unittest.TestCase):
 
 class StateTests(unittest.TestCase):
     def test_state_roundtrip_and_limits(self):
-        with tempfile.TemporaryDirectory() as t:
+        with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as v:
             home = Path(t)
             self.assertEqual(state.load_state(home), {"active_vault": "", "recent": {}})
+            for name in ("a", "b"):
+                config.add_vault(home, make_vault(Path(v) / name, {"x.md": "x"}))
             saved = state.save_state(home, {"active_vault": "a", "recent": {"a": [f"n{i}" for i in range(25)]},
                                             "bogus": 1})
             self.assertEqual(len(saved["recent"]["a"]), 20)
             self.assertNotIn("bogus", saved)
             self.assertEqual(state.load_state(home), saved)
-            self.assertEqual([p.name for p in home.iterdir()], ["ui-state.json"])
+            self.assertIn("ui-state.json", [p.name for p in home.iterdir()])
             (home / "ui-state.json").write_text("kaputt", encoding="utf-8")
             self.assertEqual(state.load_state(home), {"active_vault": "", "recent": {}})
             s = state.save_state(home, {"active_vault": 5, "recent": {"a": "x", "b": [1, "ok"]}})
             self.assertEqual(s, {"active_vault": "", "recent": {"b": ["ok"]}})
+
+    def test_state_drops_unknown_vaults_and_caps(self):
+        with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as v:
+            home = Path(t)
+            ids = [config.add_vault(home, make_vault(Path(v) / f"t{i:02d}", {"x.md": "x"})).id for i in range(55)]
+            recent = {vid: ["x"] for vid in ids}
+            recent["weg"] = ["x"]
+            s = state.save_state(home, {"active_vault": ids[0], "recent": recent})
+            self.assertNotIn("weg", s["recent"])
+            self.assertEqual(len(s["recent"]), state.MAX_VAULTS)
+            self.assertTrue(set(s["recent"]) <= set(ids))
+            config.remove_vault(home, ids[0])
+            self.assertNotIn(ids[0], state.load_state(home)["recent"])
 
 
 if __name__ == "__main__":

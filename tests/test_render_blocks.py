@@ -13,11 +13,26 @@ def R(text, source="n", notes=("n",), assets=()):
 class BlockTests(unittest.TestCase):
     def test_headings_and_slugs(self):
         r = R("# Haus\n\n## Haus\n\n### Über Größe 2\n")
-        self.assertIn('<h1 id="haus">Haus</h1>', r.html)
-        self.assertIn('<h2 id="haus-2">Haus</h2>', r.html)
-        self.assertIn('<h3 id="über-größe-2">Über Größe 2</h3>', r.html)
+        self.assertIn('<h1 id="h-haus">Haus</h1>', r.html)
+        self.assertIn('<h2 id="h-haus-2">Haus</h2>', r.html)
+        self.assertIn('<h3 id="h-über-größe-2">Über Größe 2</h3>', r.html)
         self.assertEqual(r.headings, [(1, "Haus", "haus"), (2, "Haus", "haus-2"), (3, "Über Größe 2", "über-größe-2")])
         self.assertEqual(heading_slug("  A  b?! c "), "a-b-c")
+
+    def test_heading_ids_have_prefix(self):
+        # Überschriften dürfen keine ids der Oberfläche (tb-…) überdecken
+        r = R("# tb-view\n## Suche\n")
+        self.assertIn('<h1 id="h-tb-view">', r.html)
+        self.assertIn('<h2 id="h-suche">', r.html)
+        self.assertNotIn('id="tb-view"', r.html)
+        self.assertEqual([h[2] for h in r.headings], ["tb-view", "suche"])
+
+    def test_anchor_link_matches_prefixed_id(self):
+        r = R("[[Ziel#Mein Teil]]\n\n[hier](#Mein%20Teil)\n\n## Mein Teil\n", notes=("n", "Ziel"))
+        self.assertIn('href="#/n/Ziel?a=mein-teil"', r.html)
+        self.assertIn('href="#/n/n?a=mein-teil"', r.html)
+        self.assertIn('<h2 id="h-mein-teil">', r.html)
+        self.assertEqual(r.headings[0][2], "mein-teil")
 
     def test_heading_c_sharp(self):
         r = R("# C#\n## Titel ##\n#tag kein Titel")
@@ -86,8 +101,8 @@ class BlockTests(unittest.TestCase):
 
     def test_setext_heading(self):
         r = R("Groß\n===\n\nKlein\n---\n\n---\n")
-        self.assertIn('<h1 id="groß">Groß</h1>', r.html)
-        self.assertIn('<h2 id="klein">Klein</h2>', r.html)
+        self.assertIn('<h1 id="h-groß">Groß</h1>', r.html)
+        self.assertIn('<h2 id="h-klein">Klein</h2>', r.html)
         self.assertIn("<hr>", r.html)
 
     def test_obsidian_comment_hidden(self):

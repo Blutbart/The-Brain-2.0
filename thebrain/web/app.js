@@ -238,7 +238,7 @@
 
   function scrollToAnchor(anchor) {
     if (!anchor) return;
-    const target = document.getElementById(anchor);
+    const target = document.getElementById("h-" + anchor); // Überschriften-ids tragen das Präfix h-
     if (target) target.scrollIntoView({ block: "start" });
   }
 
@@ -534,7 +534,16 @@
         $("tb-search-hint").textContent = hits.length ? "" : "Keine Treffer.";
         drawHits(hits);
       } catch (e) {
-        $("tb-search-hint").textContent = e.message;
+        if (seq !== search.seq) return;
+        drawHits([]);
+        if (e.status === 409) {
+          $("tb-search-hint").replaceChildren(e.message + " ", el("button", {
+            type: "button", class: "hint-btn",
+            onclick: async () => { closeSearch(); await reindex(true, false); },
+          }, "Neu einlesen"));
+        } else {
+          $("tb-search-hint").textContent = e.message;
+        }
       }
     }, 80);
   }

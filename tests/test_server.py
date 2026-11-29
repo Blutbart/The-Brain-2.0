@@ -26,7 +26,7 @@ class Client:
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         h = {"Host": host or f"127.0.0.1:{self.port}"}
         if self.cookie:
-            h["Cookie"] = f"tb={TOKEN}"
+            h["Cookie"] = f"tb_{self.port}={TOKEN}"
         if method not in ("GET", "HEAD"):
             h["X-TheBrain"] = "1"
         if body is not None:
@@ -72,7 +72,7 @@ class ServerTests(unittest.TestCase):
         r, data = Client(self.port, cookie=False).req("GET", "/api/vaults")
         self.assertEqual(r.status, 401)
         self.assertIn("Bitte über die App öffnen", data.decode("utf-8"))
-        r, _ = Client(self.port, cookie=False).req("GET", "/api/vaults", headers={"Cookie": "tb=falsch"})
+        r, _ = Client(self.port, cookie=False).req("GET", "/api/vaults", headers={"Cookie": f"tb_{self.port}=falsch"})
         self.assertEqual(r.status, 401)
         r, _ = Client(self.port, cookie=False).req("GET", "/")
         self.assertEqual(r.status, 401)
@@ -82,11 +82,24 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(r.status, 303)
         self.assertEqual(r.getheader("Location"), "/")
         cookie = r.getheader("Set-Cookie")
-        self.assertIn(f"tb={TOKEN}", cookie)
+        self.assertIn(f"tb_{self.port}={TOKEN}", cookie)
         self.assertIn("HttpOnly", cookie)
         self.assertIn("SameSite=Strict", cookie)
         r, _ = Client(self.port, cookie=False).req("GET", "/?t=falsch")
         self.assertEqual(r.status, 401)
+
+    def test_cookie_name_contains_port(self):
+        r, _ = Client(self.port, cookie=False).req("GET", f"/?t={TOKEN}")
+        cookie = r.getheader("Set-Cookie")
+        self.assertTrue(cookie.startswith(f"tb_{self.port}={TOKEN};"), cookie)
+        r, _ = Client(self.port, cookie=False).req("GET", "/api/vaults", headers={"Cookie": f"tb_{self.port}={TOKEN}"})
+        self.assertEqual(r.status, 200)
+
+    def test_cookie_other_port_rejected(self):
+        other = self.port + 1 if self.port < 65535 else self.port - 1
+        for cookie in [f"tb_{other}={TOKEN}", f"tb={TOKEN}"]:
+            r, _ = Client(self.port, cookie=False).req("GET", "/api/vaults", headers={"Cookie": cookie})
+            self.assertEqual(r.status, 401, cookie)
 
     def test_rejects_foreign_host(self):
         for host in ["evil.example", f"evil.example:{self.port}", "127.0.0.1:1", f"127.0.0.1.evil:{self.port}"]:
@@ -170,7 +183,7 @@ class ServerTests(unittest.TestCase):
         self.assertIn(r.status, (200, 400))
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         c.request("POST", "/api/vaults", body=b"{kaputt", headers={
-            "Host": f"127.0.0.1:{self.port}", "Cookie": f"tb={TOKEN}", "X-TheBrain": "1"})
+            "Host": f"127.0.0.1:{self.port}", "Cookie": f"tb_{self.port}={TOKEN}", "X-TheBrain": "1"})
         r = c.getresponse()
         self.assertEqual(r.status, 400)
         self.assertIn("error", json.loads(r.read()))
