@@ -32,11 +32,12 @@ class _Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
 
-    def __init__(self, addr, handler, home: Path, token: str, opener):
+    def __init__(self, addr, handler, home: Path, token: str, opener, revealer):
         super().__init__(addr, handler)
         self.home = Path(home)
         self.token = token
         self.opener = opener
+        self.revealer = revealer
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -227,6 +228,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.reindex(home, vid, force=q("force") == "1"))
             elif sub == "open" and m == "POST":
                 return self._open(vid, q("path"))
+            elif sub == "reveal" and m == "POST":
+                return self._reveal(vid, q("id"))
             elif m in ("GET", "HEAD"):
                 if sub == "home":
                     return self._json(200, api.home_view(home, vid))
@@ -236,6 +239,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, api.preview_view(home, vid, q("id")))
                 if sub == "layers":
                     return self._json(200, api.layers_view(home, vid))
+                if sub == "orphans":
+                    return self._json(200, api.orphans_view(home, vid))
                 if sub == "progress":
                     return self._json(200, api.progress_view(home, vid))
                 if sub == "tree":
@@ -274,6 +279,15 @@ class Handler(BaseHTTPRequestHandler):
             raise api.ApiError(500, "Die Datei konnte nicht geöffnet werden.") from None
         return self._json(200, {"ok": True})
 
+    def _reveal(self, vid: str, note_id: str):
+        p = api.note_file(self.server.home, vid, note_id)
+        try:
+            self.server.revealer(str(Path(p).absolute()))
+        except (OSError, subprocess.SubprocessError) as e:
+            log.error("Im Finder zeigen fehlgeschlagen: %s", e)
+            raise api.ApiError(500, "Der Finder konnte die Datei nicht zeigen.") from None
+        return self._json(200, {"ok": True})
+
     def _file(self, vid: str, rel: str):
         p, ctype = api.resolve_file(self.server.home, vid, rel)
         size = p.stat().st_size
@@ -293,8 +307,17 @@ def open_with_default_app(path: str) -> None:
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def make_server(home: Path, token: str, port: int = 0, opener=None) -> ThreadingHTTPServer:
-    return _Server(("127.0.0.1", port), Handler, home, token, opener or open_with_default_app)
+def reveal_in_finder(path: str) -> None:
+    """Zeigt die Datei im Finder (markiert)."""
+    if not os.path.isabs(path):
+        raise OSError("Pfad ist nicht absolut")
+    subprocess.run(["open", "-R", path], check=False, timeout=30,
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def make_server(home: Path, token: str, port: int = 0, opener=None, revealer=None) -> ThreadingHTTPServer:
+    return _Server(("127.0.0.1", port), Handler, home, token, opener or open_with_default_app,
+                   revealer or reveal_in_finder)
 
 
 def _setup_log(home: Path) -> None:

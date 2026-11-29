@@ -580,3 +580,34 @@ details.callout > summary { cursor: default; }
 .field .seg { justify-self: start; }
 /* steht absichtlich am Ende: muss die Grundregel für .side überstimmen */
 @media (max-width: 760px) { .side { display: none; } }
+
+/* --- Stufe 4: Seitenleiste, Notizkopf, Listen ------------------------------------ */
+.side-quick { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px 8px; }
+.quick-btn {
+  font: 12px var(--ui); color: var(--muted); background: transparent; border: 1px solid var(--line);
+  border-radius: 6px; padding: 3px 8px; cursor: pointer;
+}
+.quick-btn:hover, .quick-btn.active { color: var(--ink); border-color: var(--muted); }
+.side-lists { padding: 0 6px; }
+.side-list summary {
+  font: 600 11px var(--ui); text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted);
+  padding: 4px 6px; cursor: pointer; display: flex; justify-content: space-between; list-style: none;
+}
+.side-list summary::-webkit-details-marker { display: none; }
+.side-list summary::before { content: "›"; margin-right: 6px; display: inline-block; transition: transform 0.15s; }
+.side-list[open] summary::before { transform: rotate(90deg); }
+.side-list ul { list-style: none; margin: 0 0 6px; padding: 0; }
+.note-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: -6px 0 12px; font: 12.5px var(--ui); }
+.note-read { color: var(--muted); margin-right: 6px; }
+.note-act {
+  font: 12.5px var(--ui); color: var(--muted); background: transparent; border: 1px solid transparent;
+  border-radius: 6px; padding: 2px 6px; cursor: pointer;
+}
+.note-act:hover { color: var(--ink); border-color: var(--line); }
+.note-act.star[aria-pressed="true"] { color: var(--c-orange); }
+.panel.wide { max-width: 860px; }
+.plain-list { list-style: none; margin: 16px 0 0; padding: 0; }
+.plain-list li { display: flex; gap: 10px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.plain-list li.empty { color: var(--muted); }
+.plain-list .muted { color: var(--muted); font-size: 12.5px; flex: 1; }
+.plain-list .in { color: var(--muted); font-size: 12.5px; }

@@ -14,6 +14,7 @@ from .config import load_registry
 
 MAX_RECENT = 20
 MAX_VAULTS = 50
+MAX_FAVORITES = 500
 # Darstellung (gilt für alle Tresore): erlaubte Werte, der erste ist der Standard
 APPEARANCE = {
     "theme": ("system", "light", "dark"),
@@ -41,7 +42,8 @@ def _known_vaults(home: Path):
 
 
 def _clean(data, known=None) -> dict:
-    out = {"active_vault": "", "recent": {}, "appearance": _appearance(None), "overview_mode": OVERVIEW_MODES[0]}
+    out = {"active_vault": "", "recent": {}, "favorites": {}, "appearance": _appearance(None),
+           "overview_mode": OVERVIEW_MODES[0]}
     if not isinstance(data, dict):
         return out
     out["appearance"] = _appearance(data.get("appearance"))
@@ -60,6 +62,20 @@ def _clean(data, known=None) -> dict:
             if known is not None and vid not in known:
                 continue
             out["recent"][vid[:200]] = [i for i in ids if isinstance(i, str)][:MAX_RECENT]
+    favs = data.get("favorites")
+    if isinstance(favs, dict):
+        for vid, ids in favs.items():
+            if len(out["favorites"]) >= MAX_VAULTS:
+                break
+            if not (isinstance(vid, str) and isinstance(ids, list)):
+                continue
+            if known is not None and vid not in known:
+                continue
+            clean = []
+            for i in ids:
+                if isinstance(i, str) and i and i not in clean:
+                    clean.append(i[:1000])
+            out["favorites"][vid[:200]] = clean[:MAX_FAVORITES]
     return out
 
 

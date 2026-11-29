@@ -383,6 +383,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         case "pickFolder": pickFolder()
         case "restart": restartCore()
         case "setAppearance": setAppearance(body["theme"] as? String ?? "system")
+        case "copy":
+            if let text = body["text"] as? String {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            }
         default: break
         }
     }

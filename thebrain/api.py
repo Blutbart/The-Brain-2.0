@@ -262,10 +262,30 @@ def _render(db: Path, vault_id: str, note):
     return render_markdown(note.body, ctx)
 
 
+WORDS_PER_MINUTE = 200
+
+
+def reading_minutes(words: int) -> int:
+    """Lesezeit in Minuten bei 200 Wörtern pro Minute, aufgerundet, mindestens 1."""
+    return max(1, -(-max(0, words) // WORDS_PER_MINUTE))
+
+
+def wikilink_for(note_id: str, all_ids) -> str:
+    """[[Name]]; gibt es den Namen mehrfach (Groß/Klein egal), [[Pfad/Name]]."""
+    name = posixpath.basename(note_id)
+    low = name.casefold()
+    same = sum(1 for i in all_ids if posixpath.basename(i).casefold() == low)
+    return f"[[{name}]]" if same <= 1 else f"[[{note_id}]]"
+
+
 def note_view(home, vault_id: str, note_id: str) -> dict:
     db, _, note = _read_note(home, vault_id, note_id)
     r = _render(db, vault_id, note)
+    v = _vault(home, vault_id)
     return {
+        "words": note.words, "minutes": reading_minutes(note.words),
+        "abs_path": str(Path(v.path) / note.path),
+        "link": wikilink_for(note.id, (n["id"] for n in list_notes(db))),
         "id": note.id, "title": note.title, "path": note.path, "folder": posixpath.dirname(note.path),
         "tags": note.tags, "properties": [[k, _prop_text(val)] for k, val in note.frontmatter.items()],
         "html": r.html, "headings": [list(h) for h in r.headings], "backlinks": backlinks(db, note.id),
@@ -370,6 +390,31 @@ def preview_view(home, vault_id: str, note_id: str) -> dict:
     return {"id": note.id, "title": note.title, "path": note.path,
             "cluster": labels.get(meta["cluster"], meta["cluster"]), "tags": note.tags,
             "excerpt": _excerpt(body), "out": outlinks(db, note.id), "back": backlinks(db, note.id)}
+
+
+def orphans_view(home, vault_id: str) -> dict:
+    """Notizen ohne Verweis darauf (Waisen), mit Zahl der Verweise heraus."""
+    v = _vault(home, vault_id)
+    g = _graph(home, vault_id)
+    if g is None:
+        return {"indexed": False, "name": v.name, "orphans": []}
+    rows = sorted((n for n in g["nodes"] if n["in"] == 0), key=lambda n: (sort_key(n["title"]), n["id"]))
+    return {"indexed": True, "name": v.name, "total": len(g["nodes"]),
+            "orphans": [{"id": n["id"], "title": n["title"], "out": n.get("out", 0)} for n in rows]}
+
+
+def note_file(home, vault_id: str, note_id: str) -> Path:
+    """Geprüfter Pfad einer Notiz auf der Platte (für „Im Finder zeigen“)."""
+    v = _vault(home, vault_id)
+    db = _require_index(home, vault_id)
+    meta = note_meta(db, _nfc(note_id or ""))
+    if meta is None:
+        raise ApiError(404, STALE)
+    root = Path(v.path)
+    p = _disk_path(root, meta["path"])
+    if p is None or not p.is_file() or _has_symlink(root, p) or not _inside(root, p):
+        raise ApiError(404, STALE)
+    return p
 
 
 def _instructions(paths: list) -> dict:

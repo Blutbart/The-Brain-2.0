@@ -67,7 +67,8 @@ class ServerTests(unittest.TestCase):
 
     def start(self):
         self.opened = []
-        self.server = make_server(self.home, TOKEN, 0, opener=self.opened.append)
+        self.revealed = []
+        self.server = make_server(self.home, TOKEN, 0, opener=self.opened.append, revealer=self.revealed.append)
         self.port = self.server.server_address[1]
         t = threading.Thread(target=self.server.serve_forever, daemon=True)
         t.start()
@@ -239,6 +240,26 @@ class ServerTests(unittest.TestCase):
         status, _ = self.c.json("POST", "/api/v/unbekannt/open?path=bild.png")
         self.assertEqual(status, 404)
         self.assertEqual(self.opened, [])
+
+    def test_reveal_calls_revealer_with_checked_path(self):
+        status, _ = self.c.json("POST", f"/api/v/{self.vid}/reveal?id=Haus")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(self.revealed), 1)
+        self.assertTrue(os.path.isabs(self.revealed[0]))
+        self.assertEqual(Path(self.revealed[0]).resolve(), (self.root / "Haus.md").resolve())
+
+    def test_reveal_rejects_unknown(self):
+        for bad in ["../geheim", "fehlt", "", "bild.png"]:
+            status, _ = self.c.json("POST", f"/api/v/{self.vid}/reveal?id={bad}")
+            self.assertEqual(status, 404, bad)
+        r, _ = self.c.req("GET", f"/api/v/{self.vid}/reveal?id=Haus")
+        self.assertEqual(r.status, 404)
+        self.assertEqual(self.revealed, [])
+
+    def test_orphans_route(self):
+        status, d = self.c.json("GET", f"/api/v/{self.vid}/orphans")
+        self.assertEqual(status, 200)
+        self.assertEqual(d["orphans"], [{"id": "Haus", "title": "Haus", "out": 1}])  # nur Haus verweist auf Garten
 
     def test_progress_route(self):
         status, p = self.c.json("GET", f"/api/v/{self.vid}/progress")

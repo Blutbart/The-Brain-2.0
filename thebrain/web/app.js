@@ -18,6 +18,7 @@
     overview: null,      // laufender Überblick (Wolke/Schichten/Liste)
     pendingSetup: null,  // Pfad für die Einrichtung (Ordner gewählt oder hineingezogen)
     figureVersion: 0,
+    sideOpen: { fav: true, recent: false },
   };
   const APPEARANCE_DEFAULT = { theme: "system", figure: "ship", glow: "orange", style: "nebula", motion: true, counts: false };
   const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -75,6 +76,26 @@
     t.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+  }
+
+  // Text in die Zwischenablage. In der Hülle über NSPasteboard (zuverlässig), sonst über den Browser.
+  async function copyText(text, what) {
+    let ok = false;
+    if (shell) {
+      shell.postMessage({ cmd: "copy", text });
+      ok = true;
+    } else {
+      try { await navigator.clipboard.writeText(text); ok = true; } catch (e) { ok = false; }
+      if (!ok) {
+        const ta = el("textarea", { class: "visually-hidden" });
+        ta.value = text;
+        document.body.append(ta);
+        ta.select();
+        try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+        ta.remove();
+      }
+    }
+    toast(ok ? (what || "Text") + " kopiert." : "Kopieren hat nicht geklappt.");
   }
 
   function saveUi() {
@@ -177,11 +198,69 @@
     renderTree();
   }
 
+  // --- Seitenleiste: Schnellzugriffe, Favoriten, Zuletzt geöffnet ------------------------
+  function favorites() { return (S.ui.favorites && S.ui.favorites[S.active]) || []; }
+  function isFavorite(id) { return favorites().includes(id); }
+  function toggleFavorite(id) {
+    if (!S.ui.favorites) S.ui.favorites = {};
+    const list = favorites().filter((x) => x !== id);
+    if (list.length === favorites().length) list.unshift(id);
+    S.ui.favorites[S.active] = list;
+    saveUi();
+    renderSideLists();
+    return list.includes(id);
+  }
+
+  function randomNote() {
+    const ids = [...S.titles.keys()];
+    if (!ids.length) { toast("Keine Notizen."); return; }
+    let id = ids[Math.floor(Math.random() * ids.length)];
+    if (ids.length > 1 && S.current && id === S.current.id) id = ids[(ids.indexOf(id) + 1) % ids.length];
+    location.hash = noteHref(id);
+  }
+
+  function renderQuick() {
+    const box = $("tb-quick");
+    if (!box) return;
+    const r = parseHash();
+    const btn = (label, title, onclick, active) => el("button", {
+      type: "button", class: "quick-btn" + (active ? " active" : ""), title, onclick,
+    }, label);
+    box.replaceChildren(
+      btn("＋ Erfassen", "Text oder Screenshot in den Posteingang (⌥⌘J)", () => { location.hash = "#/erfassen"; }, r.view === "capture"),
+      btn("Vorplanung", "Vorhaben planen und Prompt erzeugen", () => { location.hash = "#/vorplanung"; }, r.view === "plans" || r.view === "plan" || r.view === "prompt"),
+      btn("Zufällig", "Zufällige Notiz öffnen (⇧⌘R)", randomNote),
+      btn("Waisen", "Notizen ohne Verweis darauf", () => { location.hash = "#/waisen"; }, r.view === "orphans"));
+  }
+
+  function renderSideLists() {
+    const box = $("tb-lists");
+    if (!box) return;
+    const cur = S.current && S.current.id;
+    const item = (id) => el("li", {}, el("a", {
+      class: "t-row" + (id === cur ? " current" : ""), href: noteHref(id), title: id,
+    }, el("span", { class: "t-label" }, titleOf(id))));
+    const section = (key, title, ids, emptyText) => {
+      const open = S.sideOpen[key] !== false;
+      const d = el("details", { class: "side-list", open: open || null },
+        el("summary", {}, title, el("span", { class: "t-count" }, String(ids.length))),
+        ids.length ? el("ul", {}, ids.map(item)) : el("p", { class: "help t-row" }, emptyText));
+      d.addEventListener("toggle", () => { S.sideOpen[key] = d.open; });
+      return d;
+    };
+    const favs = favorites().filter((id) => S.titles.has(id));
+    const recent = (S.ui.recent[S.active] || []).filter((id) => S.titles.has(id)).slice(0, 8);
+    box.replaceChildren(
+      section("fav", "Favoriten", favs, "Stern an einer Notiz setzen."),
+      section("recent", "Zuletzt geöffnet", recent, "Noch nichts geöffnet."));
+  }
+
   function countNotes(f) {
     return f.notes.length + f.folders.reduce((a, x) => a + countNotes(x), 0);
   }
 
   function renderTree() {
+    renderSideLists();
     const box = $("tb-tree");
     if (!S.tree) {
       box.replaceChildren(el("p", { class: "help t-row" }, S.active ? "Noch nicht eingelesen." : ""));
@@ -235,11 +314,13 @@
     if (h.startsWith("#/einstellungen/darstellung")) return { view: "appearance" };
     if (h.startsWith("#/einstellungen")) return { view: "settings" };
     if (h.startsWith("#/einrichtung")) return { view: "setup" };
+    if (h.startsWith("#/waisen")) return { view: "orphans" };
     return { view: "home" };
   }
 
   async function route() {
     const r = parseHash();
+    renderQuick();
     setOutline([]);
     document.querySelectorAll(".side-link").forEach((a) => {
       a.classList.toggle("active", (a.getAttribute("href") === "#/" && r.view === "home") ||
@@ -253,6 +334,7 @@
     }
     S.current = null;
     renderTree();
+    if (r.view === "orphans") return showOrphans();
     if (r.view === "settings") return showSettings();
     if (r.view === "appearance") return showAppearance();
     if (r.view === "setup") return showSetup();
@@ -299,6 +381,24 @@
     setCrumbs([...(n.folder ? n.folder.split("/") : []), n.title]);
     document.title = n.title + " – The Brain 2.0";
 
+    const fmt = (x) => x.toLocaleString("de-DE");
+    const star = el("button", {
+      type: "button", class: "note-act star", "aria-pressed": isFavorite(n.id) ? "true" : "false",
+      title: "Favorit", onclick: () => {
+        const on = toggleFavorite(n.id);
+        star.setAttribute("aria-pressed", on ? "true" : "false");
+        star.textContent = on ? "★ Favorit" : "☆ Favorit";
+      },
+    }, isFavorite(n.id) ? "★ Favorit" : "☆ Favorit");
+    const actions = el("div", { class: "note-actions" },
+      el("span", { class: "note-read", title: "bei 200 Wörtern pro Minute" },
+        `${fmt(n.words)} Wörter · ${n.minutes} Min. Lesezeit`),
+      star,
+      el("button", { type: "button", class: "note-act", onclick: () => copyText(n.abs_path, "Pfad") }, "Pfad kopieren"),
+      el("button", { type: "button", class: "note-act", onclick: () => copyText(n.link, "Verweis " + n.link) }, "Verweis kopieren"),
+      el("button", { type: "button", class: "note-act", onclick: async () => {
+        try { await api("POST", vpath("reveal?id=" + encodeURIComponent(n.id))); } catch (e) { toast(e.message); }
+      } }, "Im Finder zeigen"));
     const meta = el("div", { class: "note-meta" }, n.tags.map((t) => el("span", { class: "chip" }, "#" + t)));
     const props = n.properties.length ? el("details", { class: "props" },
       el("summary", {}, "Eigenschaften (" + n.properties.length + ")"),
@@ -310,7 +410,7 @@
     const back = el("section", { class: "backlinks" },
       el("h2", {}, n.backlinks.length ? "Verweise auf diese Notiz (" + n.backlinks.length + ")" : "Keine Verweise auf diese Notiz"),
       n.backlinks.length ? el("ul", {}, n.backlinks.map((b) => el("li", {}, el("a", { href: noteHref(b.id) }, b.title)))) : null);
-    setView(el("article", { class: "note" }, el("h1", { class: "note-title" }, n.title), meta, props, content, back));
+    setView(el("article", { class: "note" }, el("h1", { class: "note-title" }, n.title), actions, meta, props, content, back));
     setOutline(n.headings);
     scrollToAnchor(anchor);
     remember(n.id);
@@ -401,6 +501,37 @@
           el("a", { href: noteHref(n.id), title: n.id }, n.title),
           el("span", { class: "in", title: "Verweise auf diese Notiz" }, String(n.in)))))))) :
         el("p", { class: "help" }, "In diesem Tresor gibt es noch keine Notizen.")));
+  }
+
+  // --- Waisen: Notizen ohne Verweis darauf -----------------------------------------
+  async function showOrphans() {
+    document.title = "Waisen – The Brain 2.0";
+    setCrumbs(["Waisen"]);
+    let d;
+    try { d = await api("GET", vpath("orphans")); } catch (e) { setView(errorBox(e.message, false)); return; }
+    if (!d.indexed) { setView(errorBox("Dieser Tresor ist noch nicht eingelesen.", true)); return; }
+    let onlyLonely = false;
+    const list = el("ul", { class: "plain-list" });
+    const count = el("p", { class: "lead" });
+    function draw() {
+      const rows = d.orphans.filter((o) => !onlyLonely || o.out === 0);
+      count.textContent = `${rows.length.toLocaleString("de-DE")} von ${d.total.toLocaleString("de-DE")} Notizen` +
+        (onlyLonely ? " haben gar keine Verbindung." : " werden von keiner anderen Notiz verlinkt.");
+      list.replaceChildren(...(rows.length ? rows.map((o) => el("li", {},
+        el("a", { href: noteHref(o.id), title: o.id }, o.title),
+        el("span", { class: "muted" }, o.id.includes("/") ? o.id.slice(0, o.id.lastIndexOf("/")) : ""),
+        o.out ? el("span", { class: "in", title: "Verweise aus dieser Notiz" }, "→ " + o.out) : null))
+        : [el("li", { class: "empty" }, "Keine. Alles ist verbunden.")]));
+    }
+    const seg = segmented([["in", "Ohne Verweis darauf"], ["none", "Ganz ohne Verbindung"]], "in",
+      (v) => { onlyLonely = v === "none"; draw(); }, null, "Auswahl");
+    draw();
+    setView(el("div", { class: "panel wide" },
+      el("h1", {}, "Waisen"),
+      count,
+      el("div", { class: "field" }, seg.node,
+        el("small", {}, "Waisen findet man über Verweise nicht. Ein Verweis aus einer passenden Notiz macht sie auffindbar.")),
+      list));
   }
 
   // --- Einrichtung ------------------------------------------------------------
@@ -885,6 +1016,7 @@
     });
     document.addEventListener("keydown", (e) => {
       if (e.metaKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); openSearch(); }
+      else if (e.metaKey && e.shiftKey && e.key.toLowerCase() === "r") { e.preventDefault(); randomNote(); }
       else if (e.metaKey && e.key === "[") { e.preventDefault(); history.back(); }
       else if (e.metaKey && e.key === "]") { e.preventDefault(); history.forward(); }
       else if (e.key === "Escape") { closeSearch(); $("tb-lightbox").hidden = true; }
@@ -933,6 +1065,7 @@
       TheBrainApi.folderPicked(path);
     },
     notice(msg) { toast(String(msg || "")); },
+    randomNote,
   };
   const TheBrainApi = window.TheBrain;
 
