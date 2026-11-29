@@ -126,9 +126,11 @@ class ReviewFixTests(unittest.TestCase):
         })
         v = add_vault(self.home, root)
         r = run_index(self.home, v.id)
+        # Auf macOS (Dateisystem ignoriert Groß/Klein und NFC/NFD) sind es nur 2 Dateien, auf Linux 4.
+        on_disk = len([f for f in os.listdir(root) if f.lower().endswith(".md")])
         self.assertEqual(r.notes, 2)
-        self.assertEqual(r.skipped, 2)
-        self.assertEqual(sum("doppelt" in w for w in r.warnings), 2)
+        self.assertEqual(r.notes + r.skipped, on_disk)
+        self.assertEqual(sum("doppelt" in w for w in r.warnings), r.skipped)
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "mkfifo fehlt")
     def test_named_pipe_skipped(self):
