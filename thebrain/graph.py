@@ -144,10 +144,12 @@ def cluster_labels(cluster_ids, vault_name: str) -> dict:
         return " / ".join(parts[-level[c]:])
     while True:
         seen: dict = {}
+        if "" in ids:
+            seen[vault_name.casefold()] = [""]
         for c in level:
-            seen.setdefault(label(c), []).append(c)
+            seen.setdefault(label(c).casefold(), []).append(c)
         grow = [c for group in seen.values() if len(group) > 1 for c in group
-                if level[c] < len(c.split("/"))]
+                if c and level[c] < len(c.split("/"))]
         if not grow:
             break
         for c in grow:

@@ -1,0 +1,620 @@
+/* The Brain 2.0 – Oberfläche. Ohne Fremdbibliotheken, ohne Build-Schritt. */
+"use strict";
+
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const shell = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.thebrain;
+  const REINDEX_GAP_MS = 60 * 1000;
+
+  const S = {
+    vaults: [],
+    active: "",
+    ui: { active_vault: "", recent: {} },
+    tree: null,
+    titles: new Map(),
+    open: new Set(),
+    current: null,
+    lastReindex: 0,
+  };
+
+  // --- Hilfen -----------------------------------------------------------------
+  function el(tag, attrs, ...children) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === "class") e.className = v;
+      else if (k === "text") e.textContent = v;
+      else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v === true ? "" : v);
+    }
+    for (const c of children.flat()) {
+      if (c === null || c === undefined || c === false) continue;
+      e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    }
+    return e;
+  }
+
+  async function api(method, path, body) {
+    const opts = { method, headers: {} };
+    if (method !== "GET") opts.headers["X-TheBrain"] = "1";
+    if (body !== undefined) {
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(body);
+    }
+    let res;
+    try {
+      res = await fetch(path, opts);
+    } catch (e) {
+      throw new Error("Keine Verbindung zum Kern. Bitte die App neu starten.");
+    }
+    if (res.status === 401) throw new Error("Bitte über die App öffnen.");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data.error || "Unbekannter Fehler.");
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  const vpath = (sub) => "/api/v/" + encodeURIComponent(S.active) + "/" + sub;
+  const noteHref = (id) => "#/n/" + id.split("/").map(encodeURIComponent).join("/");
+  const basename = (id) => id.slice(id.lastIndexOf("/") + 1);
+  const titleOf = (id) => S.titles.get(id) || basename(id);
+
+  let toastTimer = 0;
+  function toast(msg) {
+    const t = $("tb-toast");
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+  }
+
+  function saveUi() {
+    api("PUT", "/api/state", S.ui).then((s) => { S.ui = s; }).catch(() => {});
+  }
+
+  // --- Tresore und Baum ---------------------------------------------------------
+  async function loadVaults() {
+    S.vaults = await api("GET", "/api/vaults");
+    const ids = S.vaults.map((v) => v.id);
+    if (!ids.includes(S.active)) S.active = ids.includes(S.ui.active_vault) ? S.ui.active_vault : (ids[0] || "");
+    renderVaultPicker();
+  }
+
+  function renderVaultPicker() {
+    const sel = $("tb-vault");
+    sel.replaceChildren(
+      ...S.vaults.map((v) => el("option", { value: v.id, selected: v.id === S.active }, v.name)),
+      el("option", { value: "__add" }, "Tresor hinzufügen …"),
+    );
+  }
+
+  async function loadTree() {
+    S.tree = null;
+    S.titles.clear();
+    if (!S.active) { renderTree(); return; }
+    try {
+      S.tree = await api("GET", vpath("tree"));
+      (function walk(n) {
+        n.notes.forEach((x) => S.titles.set(x.id, x.title));
+        n.folders.forEach(walk);
+      })(S.tree);
+    } catch (e) {
+      S.tree = null;
+    }
+    renderTree();
+  }
+
+  function countNotes(f) {
+    return f.notes.length + f.folders.reduce((a, x) => a + countNotes(x), 0);
+  }
+
+  function renderTree() {
+    const box = $("tb-tree");
+    if (!S.tree) {
+      box.replaceChildren(el("p", { class: "help t-row" }, S.active ? "Noch nicht eingelesen." : ""));
+      return;
+    }
+    const cur = S.current && S.current.id;
+    function folder(f) {
+      const li = el("li", { class: S.open.has(f.path) ? "open" : "" });
+      const btn = el("button", {
+        type: "button", class: "t-row t-folder", "aria-expanded": S.open.has(f.path) ? "true" : "false",
+        onclick: () => {
+          if (S.open.has(f.path)) S.open.delete(f.path); else S.open.add(f.path);
+          renderTree();
+        },
+      }, el("span", { class: "t-caret", "aria-hidden": "true" }, "›"), el("span", { class: "t-label" }, f.name),
+        el("span", { class: "t-count" }, String(countNotes(f))));
+      li.append(btn);
+      if (S.open.has(f.path)) li.append(list(f));
+      return li;
+    }
+    function list(node) {
+      return el("ul", {},
+        node.folders.map(folder),
+        node.notes.map((n) => el("li", {}, el("a", {
+          class: "t-row" + (n.id === cur ? " current" : ""), href: noteHref(n.id), title: n.id,
+          "aria-current": n.id === cur ? "page" : null,
+        }, el("span", { class: "t-label" }, n.title)))));
+    }
+    box.replaceChildren(list(S.tree));
+    const c = box.querySelector(".current");
+    if (c) c.scrollIntoView({ block: "nearest" });
+  }
+
+  function expandTo(id) {
+    const parts = id.split("/");
+    for (let i = 1; i < parts.length; i++) S.open.add(parts.slice(0, i).join("/"));
+  }
+
+  // --- Navigation -------------------------------------------------------------
+  function parseHash() {
+    const h = location.hash || "#/";
+    if (h.startsWith("#/n/")) {
+      const rest = h.slice(4);
+      const q = rest.indexOf("?");
+      const raw = q >= 0 ? rest.slice(0, q) : rest;
+      const params = new URLSearchParams(q >= 0 ? rest.slice(q + 1) : "");
+      let id;
+      try { id = raw.split("/").map(decodeURIComponent).join("/"); } catch (e) { id = raw; }
+      return { view: "note", id, anchor: params.get("a") || "" };
+    }
+    if (h.startsWith("#/einstellungen")) return { view: "settings" };
+    if (h.startsWith("#/einrichtung")) return { view: "setup" };
+    return { view: "home" };
+  }
+
+  async function route() {
+    const r = parseHash();
+    setOutline([]);
+    document.querySelectorAll(".side-link").forEach((a) => {
+      a.classList.toggle("active", (a.getAttribute("href") === "#/" && r.view === "home") ||
+        (a.getAttribute("href") === "#/einstellungen" && r.view === "settings"));
+    });
+    if (!S.vaults.length && r.view !== "setup") { location.replace("#/einrichtung"); return; }
+    if (r.view === "note") {
+      if (S.current && S.current.id === r.id) { scrollToAnchor(r.anchor); return; }
+      return showNote(r.id, r.anchor);
+    }
+    S.current = null;
+    renderTree();
+    if (r.view === "settings") return showSettings();
+    if (r.view === "setup") return showSetup();
+    return showHome();
+  }
+
+  function setView(...nodes) {
+    const v = $("tb-view");
+    v.replaceChildren(...nodes);
+    $("tb-scroller").scrollTop = 0;
+  }
+
+  function setCrumbs(parts) {
+    $("tb-crumbs").replaceChildren(...parts.map((p) => el("li", {}, p)));
+  }
+
+  function errorBox(msg, withReindex) {
+    return el("div", { class: "error-box" }, el("p", {}, msg), withReindex ? el("button", {
+      type: "button", class: "btn", onclick: () => reindex(true),
+    }, "Neu einlesen") : null);
+  }
+
+  // --- Notiz ------------------------------------------------------------------
+  async function showNote(id, anchor) {
+    let n;
+    try {
+      n = await api("GET", vpath("note?id=" + encodeURIComponent(id)));
+    } catch (e) {
+      S.current = null;
+      setCrumbs([basename(id)]);
+      setView(errorBox(e.message, e.status === 404 || e.status === 409));
+      return;
+    }
+    S.current = n;
+    expandTo(n.id);
+    renderTree();
+    setCrumbs([...(n.folder ? n.folder.split("/") : []), n.title]);
+    document.title = n.title + " – The Brain 2.0";
+
+    const meta = el("div", { class: "note-meta" }, n.tags.map((t) => el("span", { class: "chip" }, "#" + t)));
+    const props = n.properties.length ? el("details", { class: "props" },
+      el("summary", {}, "Eigenschaften (" + n.properties.length + ")"),
+      el("dl", {}, n.properties.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]))) : null;
+    const content = el("div", { class: "content" });
+    content.innerHTML = n.html; // vom Kern erzeugt und bereinigt (render.py)
+    const first = content.firstElementChild;
+    if (first && first.tagName === "H1" && first.textContent.trim() === n.title.trim()) first.remove();
+    const back = el("section", { class: "backlinks" },
+      el("h2", {}, n.backlinks.length ? "Verweise auf diese Notiz (" + n.backlinks.length + ")" : "Keine Verweise auf diese Notiz"),
+      n.backlinks.length ? el("ul", {}, n.backlinks.map((b) => el("li", {}, el("a", { href: noteHref(b.id) }, b.title)))) : null);
+    setView(el("article", { class: "note" }, el("h1", { class: "note-title" }, n.title), meta, props, content, back));
+    setOutline(n.headings);
+    scrollToAnchor(anchor);
+    remember(n.id);
+  }
+
+  function scrollToAnchor(anchor) {
+    if (!anchor) return;
+    const target = document.getElementById(anchor);
+    if (target) target.scrollIntoView({ block: "start" });
+  }
+
+  function setOutline(headings) {
+    const box = $("tb-outline");
+    const app = document.querySelector(".app");
+    if (!headings || headings.length < 2) {
+      box.replaceChildren();
+      app.classList.remove("has-outline");
+      return;
+    }
+    app.classList.add("has-outline");
+    box.replaceChildren(el("h2", {}, "Gliederung"), ...headings.map(([lv, text, slug]) => el("a", {
+      class: "lv" + lv, href: "#", onclick: (ev) => { ev.preventDefault(); scrollToAnchor(slug); },
+    }, text)));
+  }
+
+  function remember(id) {
+    const list = (S.ui.recent[S.active] || []).filter((x) => x !== id);
+    list.unshift(id);
+    S.ui.recent[S.active] = list.slice(0, 20);
+    S.ui.active_vault = S.active;
+    saveUi();
+  }
+
+  // --- Übersicht --------------------------------------------------------------
+  async function showHome() {
+    document.title = "The Brain 2.0";
+    const v = S.vaults.find((x) => x.id === S.active);
+    setCrumbs([v ? v.name : ""]);
+    let h;
+    try {
+      h = await api("GET", vpath("home"));
+    } catch (e) {
+      setView(errorBox(e.message, false));
+      return;
+    }
+    if (!h.indexed) {
+      setView(errorBox("Dieser Tresor ist noch nicht eingelesen.", true));
+      return;
+    }
+    const st = h.stats;
+    const recent = (S.ui.recent[S.active] || []).filter((id) => S.titles.has(id)).slice(0, 12);
+    setView(el("div", { class: "home" },
+      el("div", { class: "home-head" },
+        el("h1", { class: "home-title" }, h.name),
+        el("span", { class: "home-stats" },
+          `${st.notes} Notizen, ${st.edges} Verweise, ${st.clusters} Bereiche` +
+          (st.broken ? `, ${st.broken} Verweise ins Leere` : ""))),
+      recent.length ? el("section", { class: "recent" }, el("h2", {}, "Zuletzt geöffnet"),
+        el("ul", {}, recent.map((id) => el("li", {}, el("a", { href: noteHref(id) }, titleOf(id)))))) : null,
+      el("div", { class: "home-grid" }, h.clusters.map((c) => el("section", { class: "cluster" },
+        el("h2", {}, c.label, el("span", {}, String(c.count))),
+        el("ol", {}, c.top.map((n) => el("li", {},
+          el("a", { href: noteHref(n.id), title: n.id }, n.title),
+          el("span", { class: "in", title: "Verweise auf diese Notiz" }, String(n.in))))))))));
+  }
+
+  // --- Einrichtung ------------------------------------------------------------
+  let setupPath = null;
+  function showSetup() {
+    document.title = "Tresor einbinden – The Brain 2.0";
+    setCrumbs(["Tresor einbinden"]);
+    const path = el("input", { type: "text", id: "tb-setup-path", placeholder: "/Pfad/zum/Ordner", readonly: shell ? true : null });
+    setupPath = path;
+    const name = el("input", { type: "text", id: "tb-setup-name", placeholder: "wird aus dem Ordnernamen gebildet" });
+    const cat = el("input", { type: "checkbox", id: "tb-setup-cat", checked: true });
+    const status = el("div", { class: "status", role: "status" });
+    const go = el("button", { type: "button", class: "btn primary" }, "Einbinden und einlesen");
+    go.addEventListener("click", async () => {
+      if (!path.value.trim()) { status.textContent = "Bitte zuerst einen Ordner wählen."; return; }
+      go.disabled = true;
+      status.textContent = "Wird eingebunden und eingelesen …";
+      try {
+        const v = await api("POST", "/api/vaults", { path: path.value.trim(), name: name.value.trim() || null, catalog: cat.checked });
+        S.active = v.id;
+        S.ui.active_vault = v.id;
+        saveUi();
+        await loadVaults();
+        await loadTree();
+        const r = v.report;
+        toast(r ? `${r.notes} Notizen eingelesen.` : "Tresor eingebunden.");
+        location.hash = "#/";
+      } catch (e) {
+        status.textContent = e.message;
+        go.disabled = false;
+      }
+    });
+    setView(el("div", { class: "panel" },
+      el("h1", {}, S.vaults.length ? "Weiteren Tresor einbinden" : "Willkommen"),
+      el("p", { class: "lead" }, "Wähle einen Ordner mit Markdown-Notizen. The Brain liest ihn ein und verändert dabei keine deiner Notizen."),
+      el("label", { class: "field" }, el("span", {}, "Ordner"),
+        shell ? el("div", { class: "row" }, path, el("button", {
+          type: "button", class: "btn", onclick: () => shell.postMessage({ cmd: "pickFolder" }),
+        }, "Ordner wählen …")) : path),
+      el("label", { class: "field" }, el("span", {}, "Name"), name),
+      el("label", { class: "check" }, cat, el("span", {}, "Katalog INDEX.md im Tresor anlegen",
+        el("br"), el("small", { class: "help" }, "Eine Übersichtsdatei mit allen Bereichen und wichtigen Notizen. Sie ist die einzige Datei, die The Brain in den Ordner schreibt. Eine vorhandene fremde INDEX.md wird nie überschrieben."))),
+      el("div", { class: "row" }, go), status));
+    if (shell) path.addEventListener("click", () => shell.postMessage({ cmd: "pickFolder" }));
+  }
+
+  // --- Einstellungen ----------------------------------------------------------
+  async function showSettings() {
+    document.title = "Einstellungen – The Brain 2.0";
+    setCrumbs(["Einstellungen"]);
+    try { await loadVaults(); } catch (e) { setView(errorBox(e.message, false)); return; }
+    const v = S.vaults.find((x) => x.id === S.active);
+    if (!v) { location.replace("#/einrichtung"); return; }
+    let rules = v.exclude.slice();
+    const status = el("div", { class: "status", role: "status" });
+    const name = el("input", { type: "text", value: v.name });
+    const depth = el("input", { type: "number", min: "1", max: "10", value: String(v.cluster_depth) });
+    const minSize = el("input", { type: "number", min: "1", max: "1000", value: String(v.cluster_min_size) });
+    const cat = el("input", { type: "checkbox", checked: v.catalog });
+    const ruleList = el("ul", { class: "rules" });
+    const newRule = el("input", { type: "text", class: "input", placeholder: "/Archiv/  oder  .git/  oder  *.tmp.md" });
+
+    function drawRules() {
+      ruleList.replaceChildren(...(rules.length ? rules.map((r) => el("li", {}, r, el("button", {
+        type: "button", class: "link-btn", "aria-label": "Regel " + r + " entfernen",
+        onclick: () => { rules = rules.filter((x) => x !== r); drawRules(); },
+      }, "Entfernen"))) : [el("li", { class: "empty" }, "Keine Ausschlüsse.")]));
+    }
+    drawRules();
+    function addRule() {
+      const r = newRule.value.trim();
+      if (r && !rules.includes(r)) rules.push(r);
+      newRule.value = "";
+      drawRules();
+    }
+    newRule.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addRule(); } });
+
+    async function save() {
+      status.textContent = "Wird gespeichert …";
+      try {
+        await api("PATCH", "/api/v/" + encodeURIComponent(v.id), {
+          name: name.value, exclude: rules, cluster_depth: parseInt(depth.value, 10),
+          cluster_min_size: parseInt(minSize.value, 10), catalog: cat.checked,
+        });
+        status.textContent = "Gespeichert. Wird neu eingelesen …";
+        await reindex(true, true);
+        status.textContent = "Gespeichert und neu eingelesen.";
+        showSettings();
+      } catch (e) {
+        status.textContent = e.message;
+      }
+    }
+
+    const r = v.report;
+    const report = r ? el("div", { class: "report" },
+      el("div", {}, `${r.notes} Notizen, ${r.edges} Verweise, ${r.broken} ins Leere, ${r.ambiguous} mehrdeutig, ${r.skipped} übersprungen. Dauer ${r.seconds.toFixed(1)} s. Katalog: ${r.catalog}.`),
+      r.warnings.length ? el("details", {}, el("summary", {}, `${r.warnings.length} Warnungen`),
+        el("ul", {}, r.warnings.slice(0, 500).map((w) => el("li", {}, w)))) : null)
+      : el("div", { class: "report" }, "Noch kein Bericht.");
+
+    const confirmBox = el("div", { class: "confirm", hidden: true },
+      el("p", {}, `„${v.name}“ wirklich entfernen? Die App vergisst den Tresor. Der Ordner und alle Notizen bleiben unverändert.`),
+      el("div", { class: "row" },
+        el("button", { type: "button", class: "btn danger solid", onclick: async () => {
+          try {
+            await api("DELETE", "/api/v/" + encodeURIComponent(v.id));
+            delete S.ui.recent[v.id];
+            S.active = "";
+            await loadVaults();
+            S.ui.active_vault = S.active;
+            saveUi();
+            await loadTree();
+            toast("Tresor entfernt.");
+            location.hash = S.vaults.length ? "#/" : "#/einrichtung";
+          } catch (e) { status.textContent = e.message; }
+        } }, "Endgültig entfernen"),
+        el("button", { type: "button", class: "btn", onclick: () => { confirmBox.hidden = true; } }, "Abbrechen")));
+
+    setView(el("div", { class: "panel" },
+      el("h1", {}, "Einstellungen"),
+      el("p", { class: "lead" }, "Gilt für den Tresor „" + v.name + "“."),
+      el("label", { class: "field" }, el("span", {}, "Name"), name),
+      el("div", { class: "field" }, el("span", {}, "Ordner"), el("small", {}, v.path)),
+      el("h2", {}, "Ausschlüsse"),
+      el("p", { class: "help" }, "Ausgeschlossene Ordner und Dateien werden nicht eingelesen. „/Archiv/“ meint einen Ordner direkt im Tresor, „.git/“ einen Ordnernamen überall, „*.tmp.md“ ein Muster für Dateinamen."),
+      ruleList,
+      el("div", { class: "row" }, newRule, el("button", { type: "button", class: "btn", onclick: addRule }, "Hinzufügen")),
+      el("h2", {}, "Bereiche in der Übersicht"),
+      el("p", { class: "help" }, "Bereiche entstehen aus den Ordnern. Die Tiefe sagt, wie viele Ordnerebenen zählen. Kleinere Bereiche als die Mindestgröße gehen im übergeordneten Ordner auf."),
+      el("div", { class: "row" },
+        el("label", { class: "field" }, el("span", {}, "Ordnertiefe"), depth),
+        el("label", { class: "field" }, el("span", {}, "Mindestgröße"), minSize)),
+      el("label", { class: "check" }, cat, el("span", {}, "Katalog INDEX.md im Tresor pflegen")),
+      el("div", { class: "row" },
+        el("button", { type: "button", class: "btn primary", onclick: save }, "Speichern und neu einlesen"),
+        el("button", { type: "button", class: "btn", onclick: async () => {
+          status.textContent = "Wird neu eingelesen …";
+          await reindex(true, true);
+          status.textContent = "Neu eingelesen.";
+          showSettings();
+        } }, "Neu einlesen")),
+      status,
+      el("h2", {}, "Letzter Lauf"), report,
+      el("h2", {}, "Tresor entfernen"),
+      el("button", { type: "button", class: "btn danger", onclick: () => { confirmBox.hidden = false; } }, "Tresor entfernen …"),
+      confirmBox));
+  }
+
+  // --- Einlesen ---------------------------------------------------------------
+  let reindexing = false;
+  async function reindex(force, quiet) {
+    if (!S.active || reindexing) return;
+    reindexing = true;
+    S.lastReindex = Date.now();
+    try {
+      const res = await api("POST", vpath("index") + (force ? "?force=1" : ""));
+      if (!res.skipped) {
+        await loadTree();
+        await loadVaults();
+        if (!quiet) toast(`${res.report.notes} Notizen eingelesen.`);
+        const r = parseHash();
+        if (r.view === "home") showHome();
+        if (r.view === "note" && !S.current) showNote(r.id, r.anchor);
+      }
+    } catch (e) {
+      if (!quiet) toast(e.message);
+    } finally {
+      reindexing = false;
+    }
+  }
+
+  function maybeReindex() {
+    if (Date.now() - S.lastReindex >= REINDEX_GAP_MS) reindex(false, true);
+  }
+
+  // --- Suche ------------------------------------------------------------------
+  const search = { hits: [], sel: 0, timer: 0, seq: 0 };
+
+  function openSearch() {
+    if (!S.active) return;
+    $("tb-search").hidden = false;
+    const q = $("tb-q");
+    q.value = "";
+    showRecentHits();
+    q.focus();
+  }
+
+  function closeSearch() {
+    $("tb-search").hidden = true;
+  }
+
+  function showRecentHits() {
+    const ids = (S.ui.recent[S.active] || []).filter((id) => S.titles.has(id)).slice(0, 10);
+    $("tb-search-hint").textContent = ids.length ? "Zuletzt geöffnet" : "Tippe, um zu suchen.";
+    drawHits(ids.map((id) => ({ id, title: titleOf(id), folder: id.includes("/") ? id.slice(0, id.lastIndexOf("/")) : "", snippet_html: "" })));
+  }
+
+  function drawHits(hits) {
+    search.hits = hits;
+    search.sel = 0;
+    const ul = $("tb-hits");
+    ul.replaceChildren(...hits.map((h, i) => {
+      const snip = el("div", { class: "hit-snip" });
+      snip.innerHTML = h.snippet_html; // vom Kern escaped, nur <mark> eingefügt
+      return el("li", {
+        role: "option", "aria-selected": i === 0 ? "true" : "false",
+        onmousemove: () => selectHit(i), onclick: () => chooseHit(i),
+      }, el("span", { class: "hit-title" }, h.title), h.folder ? el("span", { class: "hit-folder" }, h.folder) : null,
+        h.snippet_html ? snip : null);
+    }));
+  }
+
+  function selectHit(i) {
+    const items = $("tb-hits").children;
+    if (!items.length) return;
+    search.sel = (i + items.length) % items.length;
+    [...items].forEach((li, k) => li.setAttribute("aria-selected", k === search.sel ? "true" : "false"));
+    items[search.sel].scrollIntoView({ block: "nearest" });
+  }
+
+  function chooseHit(i) {
+    const h = search.hits[i];
+    if (!h) return;
+    closeSearch();
+    location.hash = noteHref(h.id);
+  }
+
+  function onQuery() {
+    clearTimeout(search.timer);
+    const q = $("tb-q").value;
+    if (!q.trim()) { showRecentHits(); return; }
+    search.timer = setTimeout(async () => {
+      const seq = ++search.seq;
+      try {
+        const hits = await api("GET", vpath("search?q=" + encodeURIComponent(q)));
+        if (seq !== search.seq) return;
+        $("tb-search-hint").textContent = hits.length ? "" : "Keine Treffer.";
+        drawHits(hits);
+      } catch (e) {
+        $("tb-search-hint").textContent = e.message;
+      }
+    }, 80);
+  }
+
+  // --- Ereignisse --------------------------------------------------------------
+  function bind() {
+    $("tb-back").addEventListener("click", () => history.back());
+    $("tb-fwd").addEventListener("click", () => history.forward());
+    $("tb-search-btn").addEventListener("click", openSearch);
+    $("tb-q").addEventListener("input", onQuery);
+    $("tb-q").addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); selectHit(search.sel + 1); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); selectHit(search.sel - 1); }
+      else if (e.key === "Enter") { e.preventDefault(); chooseHit(search.sel); }
+      else if (e.key === "Escape") { e.preventDefault(); closeSearch(); }
+    });
+    $("tb-search").addEventListener("click", (e) => { if (e.target.id === "tb-search") closeSearch(); });
+    $("tb-lightbox").addEventListener("click", () => { $("tb-lightbox").hidden = true; });
+    $("tb-vault").addEventListener("change", async (e) => {
+      if (e.target.value === "__add") { renderVaultPicker(); location.hash = "#/einrichtung"; return; }
+      S.active = e.target.value;
+      S.ui.active_vault = S.active;
+      S.open.clear();
+      saveUi();
+      await loadTree();
+      location.hash = "#/";
+      route();
+    });
+    $("tb-view").addEventListener("click", (e) => {
+      const img = e.target.closest(".content img");
+      if (img) {
+        $("tb-lightbox-img").src = img.src;
+        $("tb-lightbox-img").alt = img.alt;
+        $("tb-lightbox").hidden = false;
+        return;
+      }
+      const a = e.target.closest("a.ext, a.file");
+      if (a && !shell) {
+        e.preventDefault();
+        window.open(a.href, "_blank", "noopener");
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.metaKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); openSearch(); }
+      else if (e.metaKey && e.key === "[") { e.preventDefault(); history.back(); }
+      else if (e.metaKey && e.key === "]") { e.preventDefault(); history.forward(); }
+      else if (e.key === "Escape") { closeSearch(); $("tb-lightbox").hidden = true; }
+    });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) maybeReindex(); });
+    window.addEventListener("hashchange", route);
+  }
+
+  // --- Schnittstelle für die Mac-Hülle ---------------------------------------
+  window.TheBrain = {
+    openSearch,
+    reindex: () => reindex(true, false),
+    windowFocused: maybeReindex,
+    folderPicked(path) {
+      if (parseHash().view !== "setup") location.hash = "#/einrichtung";
+      setTimeout(() => {
+        if (setupPath) setupPath.value = path;
+        const name = $("tb-setup-name");
+        if (name && !name.value) name.placeholder = basename(path.replace(/\/+$/, ""));
+      }, 0);
+    },
+  };
+
+  async function start() {
+    bind();
+    try {
+      S.ui = await api("GET", "/api/state");
+      await loadVaults();
+      await loadTree();
+    } catch (e) {
+      setView(errorBox(e.message, false));
+      return;
+    }
+    S.lastReindex = Date.now(); // der Kern liest beim Start ohnehin alles ein
+    route();
+  }
+
+  document.addEventListener("DOMContentLoaded", start);
+})();

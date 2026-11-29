@@ -126,7 +126,7 @@ def reindex(home, vault_id: str, *, clock=time.monotonic, min_interval: float = 
         lock = _locks.setdefault(key, threading.Lock())
     now = clock()
     last = _last_run.get(key)
-    if not force and last is not None and now - last < min_interval:
+    if not force and last is not None and 0 <= now - last < min_interval:
         return {"skipped": True, "reason": "Gerade erst eingelesen."}
     if not lock.acquire(blocking=False):
         return {"skipped": True, "reason": "Einlesen läuft bereits."}

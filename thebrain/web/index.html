@@ -1,2 +1,58 @@
 <!doctype html>
-<html lang="de"><head><meta charset="utf-8"><title>The Brain 2.0</title></head><body></body></html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>The Brain 2.0</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <div class="app">
+    <aside class="side" aria-label="Tresor und Ordner">
+      <div class="side-head">
+        <label class="vault-pick">
+          <span class="visually-hidden">Tresor</span>
+          <select id="tb-vault"></select>
+        </label>
+      </div>
+      <nav class="tree" id="tb-tree" aria-label="Ordner"></nav>
+      <div class="side-foot">
+        <a class="side-link" href="#/">Übersicht</a>
+        <a class="side-link" href="#/einstellungen">Einstellungen</a>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="bar">
+        <div class="nav-buttons">
+          <button type="button" class="icon-btn" id="tb-back" title="Zurück (⌘[)" aria-label="Zurück">‹</button>
+          <button type="button" class="icon-btn" id="tb-fwd" title="Vor (⌘])" aria-label="Vor">›</button>
+        </div>
+        <ol class="crumbs" id="tb-crumbs" aria-label="Pfad"></ol>
+        <button type="button" class="search-btn" id="tb-search-btn">Suchen <kbd>⌘K</kbd></button>
+      </header>
+      <div class="scroller" id="tb-scroller">
+        <div class="view" id="tb-view" tabindex="-1"></div>
+      </div>
+    </main>
+
+    <aside class="outline" id="tb-outline" aria-label="Gliederung"></aside>
+  </div>
+
+  <div class="overlay" id="tb-search" hidden>
+    <div class="palette" role="dialog" aria-modal="true" aria-label="Suche">
+      <input id="tb-q" type="search" placeholder="Notizen durchsuchen" autocomplete="off" spellcheck="false">
+      <div class="palette-hint" id="tb-search-hint"></div>
+      <ul class="hits" id="tb-hits" role="listbox"></ul>
+    </div>
+  </div>
+
+  <div class="overlay lightbox" id="tb-lightbox" hidden>
+    <img id="tb-lightbox-img" alt="">
+  </div>
+
+  <div class="toast" id="tb-toast" role="status" hidden></div>
+</body>
+</html>

@@ -139,6 +139,7 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(cm.exception.status, 404)
 
     def test_reindex_throttle_with_fake_clock(self):
+        api._last_run.clear()  # Lauf aus setUp nutzte die echte Uhr
         times = iter([1000.0, 1010.0, 1010.0, 1100.0])
         clock = lambda: next(times)
         r1 = api.reindex(self.home, self.vid, clock=clock)

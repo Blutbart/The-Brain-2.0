@@ -119,6 +119,10 @@ class ClusterTests(unittest.TestCase):
         labels = cluster_labels(["a/x/wiki", "b/x/wiki", "c", ""], "T")
         self.assertEqual(labels, {"a/x/wiki": "a / x / wiki", "b/x/wiki": "b / x / wiki", "c": "c", "": "T"})
 
+    def test_label_clash_with_vault_name(self):
+        labels = cluster_labels(["", "Projekte/Garten", "x"], "Garten")
+        self.assertEqual(labels, {"": "Garten", "Projekte/Garten": "Projekte / Garten", "x": "x"})
+
     def test_graph_uses_merged_clusters(self):
         notes = [N("a/x/1.md")] + [N(f"q/wiki/{i}.md") for i in range(3)]
         g = build_graph(V(), notes, resolve_links(notes))
