@@ -9,6 +9,7 @@ import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+CLUSTER_MODES = ("folder", "tag")
 DEFAULT_EXCLUDE = (".git/", ".obsidian/", ".claude/", ".trash/", "node_modules/", ".thebrain/")
 
 
@@ -140,13 +141,15 @@ def _check_range(name: str, value, lo: int, hi: int) -> int:
 
 def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclude: "list | None" = None,
                  cluster_depth: "int | None" = None, cluster_min_size: "int | None" = None,
-                 catalog: "bool | None" = None) -> VaultConfig:
+                 catalog: "bool | None" = None, cluster_mode: "str | None" = None) -> VaultConfig:
     vaults = load_registry(home)
     for v in vaults:
         if v.id == vault_id:
             break
     else:
         raise KeyError(f"Kein Tresor mit der Kennung „{vault_id}“ eingebunden.")
+    if cluster_mode is not None and cluster_mode not in CLUSTER_MODES:
+        raise ValueError("Bereiche bilden nach: erlaubt sind nur Ordner oder Tags.")
     if name is not None:
         name = unicodedata.normalize("NFC", name.strip())
         if not name:
@@ -160,6 +163,8 @@ def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclud
         v.cluster_min_size = _check_range("Die Mindestgröße", cluster_min_size, 1, 1000)
     if catalog is not None:
         v.catalog_path = "INDEX.md" if catalog else None
+    if cluster_mode is not None:
+        v.cluster_mode = cluster_mode
     _save_registry(home, vaults)
     return v
 

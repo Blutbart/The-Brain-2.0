@@ -137,6 +137,18 @@ class VaultAdminTests(unittest.TestCase):
         v = config.update_vault(self.home, self.v.id, cluster_depth=3, cluster_min_size=5, name="Neu")
         self.assertEqual((v.cluster_depth, v.cluster_min_size, v.name, v.id), (3, 5, "Neu", self.v.id))
 
+    def test_update_vault_cluster_mode(self):
+        self.assertEqual(config.get_vault(self.home, self.v.id).cluster_mode, "folder")
+        v = config.update_vault(self.home, self.v.id, cluster_mode="tag")
+        self.assertEqual(v.cluster_mode, "tag")
+        self.assertEqual(config.get_vault(self.home, self.v.id).cluster_mode, "tag")
+        v = config.update_vault(self.home, self.v.id, cluster_mode="folder")
+        self.assertEqual(v.cluster_mode, "folder")
+        for bad in ("link", "", 1, None.__class__):
+            with self.assertRaises(ValueError):
+                config.update_vault(self.home, self.v.id, cluster_mode=bad)
+        self.assertEqual(config.get_vault(self.home, self.v.id).cluster_mode, "folder")
+
     def test_update_catalog_off(self):
         v = config.update_vault(self.home, self.v.id, catalog=False)
         self.assertIsNone(v.catalog_path)

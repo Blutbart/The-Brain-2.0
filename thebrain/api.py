@@ -71,7 +71,7 @@ def _vault_dict(home, v: config.VaultConfig) -> dict:
     return {
         "id": v.id, "name": v.name, "path": v.path, "exclude": list(v.exclude),
         "cluster_depth": v.cluster_depth, "cluster_min_size": v.cluster_min_size,
-        "catalog": bool(v.catalog_path), "indexed": schema_version(_db(home, v.id)) > 0,
+        "cluster_mode": v.cluster_mode, "catalog": bool(v.catalog_path), "indexed": schema_version(_db(home, v.id)) > 0,
         "report": _report(home, v.id),
     }
 
@@ -94,7 +94,7 @@ def add_vault(home, path, name=None, catalog: bool = True) -> dict:
     return _vault_dict(home, v)
 
 
-_UPDATE_KEYS = ("name", "exclude", "cluster_depth", "cluster_min_size", "catalog")
+_UPDATE_KEYS = ("name", "exclude", "cluster_depth", "cluster_min_size", "catalog", "cluster_mode")
 
 
 def update_vault(home, vault_id: str, changes: dict) -> dict:
@@ -305,6 +305,7 @@ EXCERPT_MAX = 280
 TOP_TAGS = 6
 INSTRUCTION_FILES = {"claude.md": "claude_md", "agents.md": "agents_md", "skill.md": "skills"}
 TEMPLATE_WORDS = ("vorlage", "template")
+LIST_MAX = 500  # Listen „ins Leere“ und „ohne Rückverweis“ in den Schichten
 CONNECTIONS = ("Claude Code", "Claude API", "Schlüsselbund", "Paperless")
 _P_BLOCK = re.compile(r"<p>(.*?)</p>", re.S)
 _ANY_TAG = re.compile(r"<[^>]*>")
@@ -381,6 +382,15 @@ def _instructions(paths: list) -> dict:
     return out
 
 
+def _care_lists(g: dict) -> dict:
+    """Betroffene Notizen für die Pflege-Kacheln „ins Leere“ und „ohne Rückverweis“ (je höchstens LIST_MAX)."""
+    titles = {n["id"]: n["title"] for n in g["nodes"]}
+    broken = [{"id": s, "title": titles.get(s, s), "target": t}
+              for s, t in g.get("broken", [])[:LIST_MAX] if isinstance(s, str) and isinstance(t, str)]
+    orphans = sorted((n for n in g["nodes"] if n["in"] == 0), key=lambda n: (sort_key(n["title"]), n["id"]))
+    return {"broken": broken, "orphans": [{"id": n["id"], "title": n["title"]} for n in orphans[:LIST_MAX]]}
+
+
 def layers_view(home, vault_id: str) -> dict:
     """Zusammenfassung für die Ansicht „Schichten“."""
     v = _vault(home, vault_id)
@@ -407,6 +417,7 @@ def layers_view(home, vault_id: str) -> dict:
                  "orphans": sum(1 for n in g["nodes"] if n["in"] == 0), "assets": asset_count(db)},
         "instructions": _instructions(note_paths(db)),
         "connections": [{"name": name, "status": "ab Stufe 4"} for name in CONNECTIONS],
+        "lists": _care_lists(g),
         "base": {"name": v.name, "notes": stats.get("notes", len(g["nodes"])),
                  "clusters": stats.get("clusters", len(clusters))},
     }

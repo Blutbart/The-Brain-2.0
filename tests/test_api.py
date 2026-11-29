@@ -40,7 +40,7 @@ class ApiTests(unittest.TestCase):
         vs = api.list_vaults(self.home)
         self.assertEqual(len(vs), 1)
         v = vs[0]
-        self.assertEqual(set(v), {"id", "name", "path", "exclude", "cluster_depth", "cluster_min_size",
+        self.assertEqual(set(v), {"id", "name", "path", "exclude", "cluster_depth", "cluster_min_size", "cluster_mode",
                                   "catalog", "indexed", "report"})
         self.assertTrue(v["indexed"])
         self.assertFalse(v["catalog"])
@@ -56,6 +56,11 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(cm.exception.status, 400)
 
     def test_update_and_remove_vault(self):
+        self.assertEqual(api.list_vaults(self.home)[0]["cluster_mode"], "folder")
+        self.assertEqual(api.update_vault(self.home, self.vid, {"cluster_mode": "tag"})["cluster_mode"], "tag")
+        with self.assertRaises(api.ApiError) as cm:
+            api.update_vault(self.home, self.vid, {"cluster_mode": "link"})
+        self.assertEqual(cm.exception.status, 400)
         v = api.update_vault(self.home, self.vid, {"name": "Neu", "exclude": ["/zzz/"], "bogus": 1})
         self.assertEqual((v["name"], v["exclude"]), ("Neu", ["/zzz/"]))
         with self.assertRaises(api.ApiError) as cm:
@@ -309,6 +314,26 @@ class OverviewApiTests(unittest.TestCase):
         names = [c["name"] for c in lay["connections"]]
         self.assertEqual(names, ["Claude Code", "Claude API", "Schlüsselbund", "Paperless"])
         self.assertTrue(all(c["status"] == "ab Stufe 4" for c in lay["connections"]))
+
+    def test_layers_lists_broken_and_orphans(self):
+        lay = api.layers_view(self.home, self.vid)
+        g = self._json("graph.json")
+        titles = {n["id"]: n["title"] for n in g["nodes"]}
+        self.assertEqual(lay["lists"]["broken"],
+                         [{"id": s, "title": titles[s], "target": t} for s, t in g["broken"]])
+        orphans = sorted((n for n in g["nodes"] if n["in"] == 0), key=lambda n: (api.sort_key(n["title"]), n["id"]))
+        self.assertEqual(lay["lists"]["orphans"], [{"id": n["id"], "title": n["title"]} for n in orphans])
+        self.assertIn("Waise", [n["id"] for n in lay["lists"]["orphans"]])
+
+    def test_layers_lists_capped(self):
+        import json
+        f = self.data / "graph.json"
+        g = json.loads(f.read_text(encoding="utf-8"))
+        g["nodes"] = [{"id": f"n{i:04}", "title": f"N {i}", "cluster": "", "in": 0, "tags": []} for i in range(700)]
+        g["broken"] = [[f"n{i:04}", "weg"] for i in range(700)]
+        f.write_text(json.dumps(g), encoding="utf-8")
+        lists = api.layers_view(self.home, self.vid)["lists"]
+        self.assertEqual((len(lists["broken"]), len(lists["orphans"])), (api.LIST_MAX, api.LIST_MAX))
 
     def test_layers_tags_top6(self):
         tags = api.layers_view(self.home, self.vid)["tags"]
