@@ -318,6 +318,14 @@
     if (h.startsWith("#/einrichtung")) return { view: "setup" };
     if (h.startsWith("#/waisen")) return { view: "orphans" };
     if (h.startsWith("#/erfassen")) return { view: "capture", mini: h.includes("klein") };
+    if (h.startsWith("#/vorplanung/")) {
+      const parts = h.slice("#/vorplanung/".length).split("/");
+      let id;
+      try { id = decodeURIComponent(parts[0]); } catch (e) { id = parts[0]; }
+      const sub = parts[1] || "";
+      return { view: sub === "prompt" ? "prompt" : sub === "projekt" ? "project" : "plan", id };
+    }
+    if (h.startsWith("#/vorplanung")) return { view: "plans" };
     return { view: "home" };
   }
 
@@ -350,6 +358,7 @@
     renderTree();
     if (r.view === "orphans") return showOrphans();
     if (r.view === "capture") return showCapture(r.mini);
+    if (r.view === "plans" || r.view === "plan" || r.view === "prompt" || r.view === "project") return showPlanner(r);
     if (r.view === "settings") return showSettings();
     if (r.view === "appearance") return showAppearance();
     if (r.view === "setup") return showSetup();
@@ -613,6 +622,27 @@
       el("div", { class: "row" }, save, mini ? el("button", { type: "button", class: "btn", onclick: close }, "Schließen") : null, where),
       status));
     text.focus();
+  }
+
+  // --- Vorplanung, Prompt, Projektordner (planner.js) ----------------------------------
+  function plannerCtx() {
+    return {
+      el, api, vpath, toast, errorBox, segmented, setCrumbs, onPage, imagesFrom, copyText, shell,
+      setBusy: (b) => { S.busy = b; },
+      vault: () => S.vaults.find((x) => x.id === S.active) || {},
+      vaultId: S.active,
+      reindex: () => reindex(true, true),
+    };
+  }
+  async function showPlanner(r) {
+    const view = $("tb-view");
+    setView(el("p", { class: "help" }, "Wird geladen …"));
+    const P = window.TBPlanner;
+    if (r.view === "plans") return P.list(view, plannerCtx());
+    if (r.view === "plan") return P.edit(view, plannerCtx(), r.id);
+    if (r.view === "prompt" && P.prompt) return P.prompt(view, plannerCtx(), r.id);
+    if (r.view === "project" && P.project) return P.project(view, plannerCtx(), r.id);
+    setView(errorBox("Diese Seite gibt es noch nicht.", false));
   }
 
   // --- Waisen: Notizen ohne Verweis darauf -----------------------------------------
@@ -1227,6 +1257,7 @@
     },
     notice(msg) { toast(String(msg || "")); },
     randomNote,
+    newPlan() { location.hash = "#/vorplanung"; },
     focusCapture() { const t = document.querySelector(".capture-text"); if (t) t.focus(); },
   };
   const TheBrainApi = window.TheBrain;
