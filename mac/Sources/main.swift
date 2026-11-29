@@ -12,6 +12,8 @@ import WebKit
 private let appName = "The Brain 2.0"
 private let readyPrefix = "THEBRAIN_READY port="
 private let startTimeout: TimeInterval = 15
+private let quitKey = "lastDeliberateQuit"
+private let relaunchGuard: TimeInterval = 30
 
 private func logDir() -> URL {
     let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -98,6 +100,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     // MARK: Start und Ende
 
+    // Schutz gegen ungewolltes Wiederauftauchen nach ⌘Q: Startet die App kurz nach einem bewussten Beenden
+    // erneut, ohne dass jemand sie geöffnet hat (kein Apple-Event „öffnen“, also z. B. durch launchd beim
+    // Anmeldeobjekt), beendet sie sich sofort still mit 0.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        let quitAt = UserDefaults.standard.double(forKey: quitKey)
+        let since = Date().timeIntervalSince1970 - quitAt
+        // Von Finder, Dock oder „open“ gestartet: es gibt ein Öffnen-Ereignis. Anmeldeobjekte tragen dabei die
+        // Kennung „als Anmeldeobjekt gestartet“; von launchd direkt gestartet gibt es gar kein Ereignis.
+        var openedByUser = false
+        if let ev = NSAppleEventManager.shared().currentAppleEvent {
+            let how = ev.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue
+            openedByUser = how != OSType(keyAELaunchedAsLogInItem) && how != OSType(keyAELaunchedAsServiceItem)
+        }
+        if quitAt > 0 && since >= 0 && since < relaunchGuard && !openedByUser {
+            NSLog("The Brain: Neustart %.0f s nach ⌘Q ohne Öffnen-Ereignis, beende still", since)
+            exit(0)
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.shared = self
         NSApp.setActivationPolicy(.regular)
@@ -120,6 +141,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func applicationWillTerminate(_ notification: Notification) {
         quitting = true
         stopCore()
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: quitKey)
+        UserDefaults.standard.synchronize()
+        // Sofort mit 0 enden, ohne Aufräumen in Bibliotheken (WebKit usw.). Ein Absturz dabei hätte einen
+        // Rückgabewert ungleich 0, und launchd startet ein Anmeldeobjekt dann nach etwa 10 s neu.
+        _exit(0)
     }
 
     // MARK: Fenster
