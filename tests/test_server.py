@@ -1,0 +1,202 @@
+import http.client
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from tests.helpers import make_vault
+from tests.test_store import fts5_available
+from thebrain import api
+from thebrain.server import make_server
+
+REPO = Path(__file__).resolve().parent.parent
+TOKEN = "testtoken-" + "x" * 30
+
+
+class Client:
+    def __init__(self, port, cookie=True):
+        self.port = port
+        self.cookie = cookie
+
+    def req(self, method, path, body=None, headers=None, host=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        h = {"Host": host or f"127.0.0.1:{self.port}"}
+        if self.cookie:
+            h["Cookie"] = f"tb={TOKEN}"
+        if method not in ("GET", "HEAD"):
+            h["X-TheBrain"] = "1"
+        if body is not None:
+            body = json.dumps(body).encode("utf-8")
+            h["Content-Type"] = "application/json"
+        h.update(headers or {})
+        c.request(method, path, body=body, headers=h)
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        return r, data
+
+    def json(self, method, path, body=None):
+        r, data = self.req(method, path, body)
+        return r.status, json.loads(data.decode("utf-8"))
+
+
+@unittest.skipUnless(fts5_available(), "SQLite ohne FTS5")
+class ServerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        self.home = base / "home"
+        self.root = make_vault(base / "Tresor", {
+            "Haus.md": "# Haus\n[[Garten]] ![[bild.png]]", "Garten.md": "# Garten\nHaus <script>x</script>",
+            "bild.png": b"\x89PNG-bild",
+        })
+        (base / "geheim.png").write_bytes(b"geheim")
+        self.vid = api.add_vault(self.home, str(self.root), catalog=False)["id"]
+        self.start()
+
+    def start(self):
+        self.server = make_server(self.home, TOKEN, 0)
+        self.port = self.server.server_address[1]
+        t = threading.Thread(target=self.server.serve_forever, daemon=True)
+        t.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.c = Client(self.port)
+
+    def test_requires_token_cookie(self):
+        r, data = Client(self.port, cookie=False).req("GET", "/api/vaults")
+        self.assertEqual(r.status, 401)
+        self.assertIn("Bitte über die App öffnen", data.decode("utf-8"))
+        r, _ = Client(self.port, cookie=False).req("GET", "/api/vaults", headers={"Cookie": "tb=falsch"})
+        self.assertEqual(r.status, 401)
+        r, _ = Client(self.port, cookie=False).req("GET", "/")
+        self.assertEqual(r.status, 401)
+
+    def test_token_query_sets_cookie_and_redirects(self):
+        r, _ = Client(self.port, cookie=False).req("GET", f"/?t={TOKEN}")
+        self.assertEqual(r.status, 303)
+        self.assertEqual(r.getheader("Location"), "/")
+        cookie = r.getheader("Set-Cookie")
+        self.assertIn(f"tb={TOKEN}", cookie)
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("SameSite=Strict", cookie)
+        r, _ = Client(self.port, cookie=False).req("GET", "/?t=falsch")
+        self.assertEqual(r.status, 401)
+
+    def test_rejects_foreign_host(self):
+        for host in ["evil.example", f"evil.example:{self.port}", "127.0.0.1:1", f"127.0.0.1.evil:{self.port}"]:
+            r, _ = self.c.req("GET", "/api/vaults", host=host)
+            self.assertEqual(r.status, 403, host)
+        r, _ = self.c.req("GET", "/api/vaults", host=f"localhost:{self.port}")
+        self.assertEqual(r.status, 200)
+
+    def test_write_needs_header(self):
+        r, _ = self.c.req("PUT", "/api/state", body={"active_vault": "x"}, headers={"X-TheBrain": ""})
+        self.assertEqual(r.status, 403)
+        status, data = self.c.json("PUT", "/api/state", {"active_vault": "x"})
+        self.assertEqual((status, data["active_vault"]), (200, "x"))
+
+    def test_csp_and_nosniff_headers(self):
+        for path in ["/", "/api/vaults", "/gibtsnicht"]:
+            r, _ = self.c.req("GET", path)
+            csp = r.getheader("Content-Security-Policy")
+            self.assertIn("default-src 'self'", csp, path)
+            self.assertIn("script-src 'self'", csp)
+            self.assertIn("frame-ancestors 'none'", csp)
+            self.assertEqual(r.getheader("X-Content-Type-Options"), "nosniff")
+        r, _ = self.c.req("GET", "/api/vaults")
+        self.assertEqual(r.getheader("Cache-Control"), "no-store")
+
+    def test_note_and_search_endpoints(self):
+        v = f"/api/v/{self.vid}"
+        status, n = self.c.json("GET", f"{v}/note?id=Haus")
+        self.assertEqual(status, 200)
+        self.assertIn('data-note="Garten"', n["html"])
+        status, hits = self.c.json("GET", f"{v}/search?q=haus")
+        self.assertEqual(status, 200)
+        self.assertTrue(any(h["id"] == "Garten" for h in hits))
+        status, t = self.c.json("GET", f"{v}/tree")
+        self.assertEqual([x["id"] for x in t["notes"]], ["Garten", "Haus"])
+        status, h = self.c.json("GET", f"{v}/home")
+        self.assertEqual(h["stats"]["notes"], 2)
+        status, err = self.c.json("GET", f"{v}/note?id=fehlt")
+        self.assertEqual(status, 404)
+        self.assertIn("neu einlesen", err["error"])
+        status, err = self.c.json("GET", "/api/v/unbekannt/tree")
+        self.assertEqual(status, 404)
+        status, data = self.c.json("POST", f"{v}/index?force=1")
+        self.assertEqual((status, data["skipped"]), (200, False))
+        status, vs = self.c.json("GET", "/api/vaults")
+        self.assertEqual(vs[0]["id"], self.vid)
+        status, upd = self.c.json("PATCH", v, {"name": "Umbenannt"})
+        self.assertEqual(upd["name"], "Umbenannt")
+
+    def test_file_endpoint_traversal_blocked(self):
+        r, data = self.c.req("GET", f"/api/v/{self.vid}/file/bild.png")
+        self.assertEqual((r.status, data), (200, b"\x89PNG-bild"))
+        self.assertEqual(r.getheader("Content-Type"), "image/png")
+        for bad in ["../geheim.png", "%2e%2e%2fgeheim.png", "..%2fgeheim.png", "%2e%2e/geheim.png",
+                    "/etc/hosts", "%2Fetc%2Fhosts", "Haus.md"]:
+            r, _ = self.c.req("GET", f"/api/v/{self.vid}/file/{bad}")
+            self.assertEqual(r.status, 404, bad)
+
+    def test_static_index_served(self):
+        r, data = self.c.req("GET", "/")
+        self.assertEqual(r.status, 200)
+        self.assertIn("text/html", r.getheader("Content-Type"))
+        self.assertIn(b"<html", data)
+        r, _ = self.c.req("GET", "/static/../server.py")
+        self.assertEqual(r.status, 404)
+        r, _ = self.c.req("GET", "/static/%2e%2e%2fserver.py")
+        self.assertEqual(r.status, 404)
+
+    def test_state_survives_new_server(self):
+        self.c.json("PUT", "/api/state", {"active_vault": self.vid, "recent": {self.vid: ["Haus"]}})
+        old = self.port
+        self.server.shutdown()
+        self.server.server_close()
+        self.start()
+        self.assertNotEqual(self.port, old)
+        status, s = self.c.json("GET", "/api/state")
+        self.assertEqual(s, {"active_vault": self.vid, "recent": {self.vid: ["Haus"]}})
+
+    def test_bad_json_400(self):
+        r, data = self.c.req("PUT", "/api/state", headers={"Content-Type": "application/json"})
+        self.assertIn(r.status, (200, 400))
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request("POST", "/api/vaults", body=b"{kaputt", headers={
+            "Host": f"127.0.0.1:{self.port}", "Cookie": f"tb={TOKEN}", "X-TheBrain": "1"})
+        r = c.getresponse()
+        self.assertEqual(r.status, 400)
+        self.assertIn("error", json.loads(r.read()))
+        c.close()
+
+
+class ServeProcessTests(unittest.TestCase):
+    def test_ready_line_subprocess(self):
+        with tempfile.TemporaryDirectory() as t:
+            env = dict(os.environ, THEBRAIN_HOME=t, THEBRAIN_TOKEN=TOKEN)
+            p = subprocess.Popen([sys.executable, "-m", "thebrain", "serve", "--port", "0"], cwd=REPO, env=env,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+            try:
+                line = p.stdout.readline().strip()
+                self.assertRegex(line, r"^THEBRAIN_READY port=\d+$")
+                port = int(line.split("=")[1])
+                r, _ = Client(port).req("GET", "/api/vaults")
+                self.assertEqual(r.status, 200)
+            finally:
+                p.terminate()
+                p.wait(timeout=10)
+                p.stdout.close()
+                p.stderr.close()
+            self.assertEqual(p.returncode, 0)
+            self.assertTrue((Path(t) / "logs" / "core.log").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

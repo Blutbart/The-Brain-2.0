@@ -1,0 +1,299 @@
+"""Lokaler Webserver: liefert Oberfläche und API, nur auf 127.0.0.1 und nur mit dem Start-Token."""
+import hmac
+import json
+import logging
+import os
+import secrets
+import shutil
+import signal
+import sys
+import threading
+import traceback
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from . import api, state
+from .config import load_registry
+
+WEB_DIR = Path(__file__).resolve().parent / "web"
+CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+       "frame-ancestors 'none'")
+SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+                ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png"}
+MAX_BODY = 1024 * 1024
+log = logging.getLogger("thebrain")
+
+
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = False
+
+    def __init__(self, addr, handler, home: Path, token: str):
+        super().__init__(addr, handler)
+        self.home = Path(home)
+        self.token = token
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "TheBrain"
+    sys_version = ""
+    protocol_version = "HTTP/1.1"
+
+    # --- Ausgabe ---------------------------------------------------------------
+    def log_message(self, fmt, *args):
+        log.info("%s %s", self.command, urlsplit(self.path).path[:200])
+
+    def _headers(self, status: int, ctype: str, length: int, extra=None, csp: str = CSP):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Content-Security-Policy", csp)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+
+    def _send(self, status: int, body: bytes, ctype: str, extra=None):
+        self._headers(status, ctype, len(body), extra)
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, status: int, data):
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self._send(status, body, "application/json; charset=utf-8", {"Cache-Control": "no-store"})
+
+    def _error(self, status: int, message: str):
+        self._json(status, {"error": message})
+
+    # --- Schutz ----------------------------------------------------------------
+    def _host_ok(self) -> bool:
+        port = self.server.server_address[1]
+        return self.headers.get("Host", "") in (f"127.0.0.1:{port}", f"localhost:{port}")
+
+    def _cookie_ok(self) -> bool:
+        raw = self.headers.get("Cookie", "")
+        try:
+            c = SimpleCookie(raw)
+        except Exception:
+            return False
+        tb = c.get("tb")
+        return tb is not None and hmac.compare_digest(tb.value.encode(), self.server.token.encode())
+
+    def _guard(self, write: bool) -> bool:
+        if not self._host_ok():
+            self._error(403, "Zugriff verweigert.")
+            return False
+        if not self._cookie_ok():
+            self._send(401, "Bitte über die App öffnen.".encode("utf-8"), "text/plain; charset=utf-8",
+                       {"Cache-Control": "no-store"})
+            return False
+        if write and self.headers.get("X-TheBrain") != "1":
+            self._error(403, "Zugriff verweigert.")
+            return False
+        return True
+
+    def _read_raw(self) -> None:
+        """Liest den Rumpf immer vollständig, damit die Verbindung danach sauber weiterläuft."""
+        self._raw, self._raw_error = b"", None
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            self._raw_error = api.ApiError(400, "Ungültige Anfrage.")
+            self.close_connection = True
+            return
+        if n > MAX_BODY:
+            self._raw_error = api.ApiError(413, "Anfrage zu groß.")
+            self.close_connection = True
+            return
+        if n > 0:
+            self._raw = self.rfile.read(n)
+
+    def _body(self):
+        if self._raw_error:
+            raise self._raw_error
+        raw = self._raw
+        if not raw:
+            return {}
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            raise api.ApiError(400, "Ungültige Anfrage (kein JSON).") from None
+
+    # --- Verteilung ------------------------------------------------------------
+    def do_GET(self):
+        self._dispatch(write=False)
+
+    def do_HEAD(self):
+        self._dispatch(write=False)
+
+    def do_POST(self):
+        self._dispatch(write=True)
+
+    def do_PUT(self):
+        self._dispatch(write=True)
+
+    def do_PATCH(self):
+        self._dispatch(write=True)
+
+    def do_DELETE(self):
+        self._dispatch(write=True)
+
+    def _dispatch(self, write: bool):
+        try:
+            self._read_raw()
+            url = urlsplit(self.path)
+            query = parse_qs(url.query)
+            if self.command == "GET" and url.path == "/" and "t" in query:
+                if not self._host_ok():
+                    return self._error(403, "Zugriff verweigert.")
+                if not hmac.compare_digest(query["t"][0].encode(), self.server.token.encode()):
+                    return self._send(401, "Bitte über die App öffnen.".encode("utf-8"), "text/plain; charset=utf-8")
+                return self._send(303, b"", "text/plain", {
+                    "Location": "/", "Cache-Control": "no-store",
+                    "Set-Cookie": f"tb={self.server.token}; HttpOnly; SameSite=Strict; Path=/"})
+            if not self._guard(write):
+                return
+            self._route(url.path, query)
+        except api.ApiError as e:
+            self._error(e.status, e.message)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception:
+            log.error("Fehler bei %s %s\n%s", self.command, urlsplit(self.path).path[:200], traceback.format_exc())
+            try:
+                self._error(500, "Interner Fehler. Einzelheiten stehen im Protokoll.")
+            except OSError:
+                pass
+
+    def _route(self, path: str, query: dict):
+        home = self.server.home
+        m = self.command
+        q = lambda k, d="": query.get(k, [d])[0]
+        if m in ("GET", "HEAD") and (path == "/" or path.startswith("/static/")):
+            return self._static("index.html" if path == "/" else unquote(path[len("/static/"):]))
+        if path == "/api/state":
+            if m == "GET":
+                return self._json(200, state.load_state(home))
+            if m == "PUT":
+                return self._json(200, state.save_state(home, self._body()))
+        if path == "/api/vaults":
+            if m == "GET":
+                return self._json(200, api.list_vaults(home))
+            if m == "POST":
+                b = self._body()
+                if not isinstance(b, dict):
+                    raise api.ApiError(400, "Ungültige Anfrage.")
+                return self._json(200, api.add_vault(home, b.get("path"), b.get("name"), b.get("catalog", True)))
+        if path.startswith("/api/v/"):
+            rest = path[len("/api/v/"):]
+            vid_raw, _, sub = rest.partition("/")
+            vid = unquote(vid_raw)
+            if sub == "":
+                if m == "PATCH":
+                    return self._json(200, api.update_vault(home, vid, self._body()))
+                if m == "DELETE":
+                    api.remove_vault(home, vid)
+                    return self._json(200, {"ok": True})
+            elif sub == "index" and m == "POST":
+                return self._json(200, api.reindex(home, vid, force=q("force") == "1"))
+            elif m in ("GET", "HEAD"):
+                if sub == "home":
+                    return self._json(200, api.home_view(home, vid))
+                if sub == "tree":
+                    return self._json(200, api.tree_view(home, vid))
+                if sub == "search":
+                    return self._json(200, api.search_view(home, vid, q("q")))
+                if sub == "note":
+                    return self._json(200, api.note_view(home, vid, q("id")))
+                if sub.startswith("file/"):
+                    return self._file(vid, unquote(sub[len("file/"):]))
+        raise api.ApiError(404, "Nicht gefunden.")
+
+    def _static(self, name: str):
+        allowed = {p.name for p in WEB_DIR.iterdir() if p.is_file()} if WEB_DIR.is_dir() else set()
+        if name not in allowed:
+            raise api.ApiError(404, "Nicht gefunden.")
+        p = WEB_DIR / name
+        ctype = STATIC_TYPES.get(p.suffix.lower(), "application/octet-stream")
+        self._send(200, p.read_bytes(), ctype, {"Cache-Control": "no-cache"})
+
+    def _file(self, vid: str, rel: str):
+        p, ctype = api.resolve_file(self.server.home, vid, rel)
+        size = p.stat().st_size
+        csp = SVG_CSP if ctype == "image/svg+xml" else CSP
+        self._headers(200, ctype, size, {"Cache-Control": "no-cache"}, csp=csp)
+        if self.command != "HEAD":
+            with open(p, "rb") as f:
+                shutil.copyfileobj(f, self.wfile)
+
+
+def make_server(home: Path, token: str, port: int = 0) -> ThreadingHTTPServer:
+    return _Server(("127.0.0.1", port), Handler, home, token)
+
+
+def _setup_log(home: Path) -> None:
+    d = Path(home) / "logs"
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / "core.log"
+    try:
+        if f.exists() and f.stat().st_size > 1024 * 1024:
+            data = f.read_bytes()[-512 * 1024:]
+            f.write_bytes(data)
+    except OSError:
+        pass
+    h = logging.FileHandler(f, encoding="utf-8")
+    h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    log.handlers[:] = [h]
+    log.setLevel(logging.INFO)
+    log.propagate = False
+
+
+def _index_all(home: Path) -> None:
+    try:
+        vaults = load_registry(home)
+    except ValueError as e:
+        log.error("vaults.json: %s", e)
+        return
+    for v in vaults:
+        try:
+            r = api.reindex(home, v.id, force=True)
+            log.info("Tresor %s eingelesen: %s Notizen", v.id, r.get("report", {}).get("notes"))
+        except Exception:
+            log.error("Einlesen %s fehlgeschlagen\n%s", v.id, traceback.format_exc())
+
+
+def serve(home: Path, port: int = 0, token: "str | None" = None, open_browser: bool = False) -> int:
+    home = Path(home)
+    home.mkdir(parents=True, exist_ok=True)
+    _setup_log(home)
+    token = token or os.environ.get("THEBRAIN_TOKEN") or ""
+    generated = not token
+    if generated:
+        token = secrets.token_urlsafe(32)
+    server = make_server(home, token, port)
+    real_port = server.server_address[1]
+    print(f"THEBRAIN_READY port={real_port}", flush=True)
+    url = f"http://127.0.0.1:{real_port}/?t={token}"
+    if generated:
+        print(f"Im Browser öffnen: {url}", flush=True)
+    log.info("Server gestartet auf Port %s", real_port)
+
+    def stop(*_):
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    threading.Thread(target=_index_all, args=(home,), daemon=True).start()
+    if open_browser:
+        import webbrowser
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+        log.info("Server beendet")
+    return 0

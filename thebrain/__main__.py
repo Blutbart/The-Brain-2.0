@@ -28,6 +28,9 @@ def _build_parser() -> argparse.ArgumentParser:
     se = sub.add_parser("search", help="Im Tresor suchen")
     se.add_argument("id")
     se.add_argument("suchtext", nargs="+")
+    sv = sub.add_parser("serve", help="Oberfläche über einen lokalen Webserver bereitstellen")
+    sv.add_argument("--port", type=int, default=0)
+    sv.add_argument("--open", action="store_true", help="im Standardbrowser öffnen")
     return p
 
 
@@ -70,6 +73,9 @@ def main(argv=None) -> int:
             if r.catalog.startswith("Konflikt"):
                 return 2
             return 1 if r.catalog.startswith("Fehler") else 0
+        if args.cmd == "serve":
+            from .server import serve
+            return serve(home, port=args.port, open_browser=args.open)
         if args.cmd == "search":
             get_vault(home, args.id)
             hits = search(vault_data_dir(home, args.id) / "index.sqlite", " ".join(args.suchtext))
