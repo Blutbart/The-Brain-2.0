@@ -227,6 +227,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.claude_key_delete(home, self.server.runner))
         if path == "/api/claude/sharpen" and m == "POST":
             return self._json(200, api.claude_sharpen(home, self._body(), self.server.runner, self.server.urlopen))
+        if path == "/api/setup/templates" and m == "GET":
+            return self._json(200, api.setup_templates())
+        if path == "/api/setup/preview" and m == "POST":
+            return self._json(200, api.setup_preview(home, self._body()))
+        if path == "/api/setup/apply" and m == "POST":
+            return self._json(200, api.setup_apply(home, self._body()))
         if path == "/api/vaults":
             if m == "GET":
                 return self._json(200, api.list_vaults(home))

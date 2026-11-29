@@ -316,6 +316,7 @@
     if (h.startsWith("#/einstellungen/darstellung")) return { view: "appearance" };
     if (h.startsWith("#/einstellungen/prompt")) return { view: "promptSettings" };
     if (h.startsWith("#/einstellungen")) return { view: "settings" };
+    if (h.startsWith("#/einrichtung/assistent")) return { view: "wizard" };
     if (h.startsWith("#/einrichtung")) return { view: "setup" };
     if (h.startsWith("#/waisen")) return { view: "orphans" };
     if (h.startsWith("#/erfassen")) return { view: "capture", mini: h.includes("klein") };
@@ -350,7 +351,8 @@
         (a.getAttribute("href") === "#/einstellungen" && (r.view === "settings" || r.view === "appearance" || r.view === "promptSettings")));
     });
     if (r.view !== "home") stopOverview();
-    if (!S.vaults.length && r.view !== "setup") { location.replace("#/einrichtung"); return; }
+    S.onFolderPicked = null;
+    if (!S.vaults.length && r.view !== "setup" && r.view !== "wizard") { location.replace("#/einrichtung"); return; }
     if (r.view === "note") {
       if (S.current && S.current.id === r.id) { scrollToAnchor(r.anchor); return; }
       return showNote(r.id, r.anchor);
@@ -364,6 +366,7 @@
     if (r.view === "appearance") return showAppearance();
     if (r.view === "promptSettings") return showPlanner(r);
     if (r.view === "setup") return showSetup();
+    if (r.view === "wizard") return showWizard();
     return showHome();
   }
 
@@ -735,8 +738,30 @@
       el("label", { class: "field" }, el("span", {}, "Name"), name),
       el("label", { class: "check" }, cat, el("span", {}, "Katalog INDEX.md im Tresor anlegen",
         el("br"), el("small", { class: "help" }, "Eine Übersichtsdatei mit allen Bereichen und wichtigen Notizen. Sie ist die einzige Datei, die The Brain in den Ordner schreibt. Eine vorhandene fremde INDEX.md wird nie überschrieben."))),
-      el("div", { class: "row" }, go), status));
+      el("div", { class: "row" }, go), status,
+      el("h2", {}, "Neu anfangen?"),
+      el("p", { class: "help" }, "Der Einrichtungs-Assistent legt einen neuen Tresor mit Ordnerstruktur und CLAUDE.md an oder ergänzt einen vorhandenen Ordner. Vorhandenes bleibt unverändert."),
+      el("a", { class: "btn", href: "#/einrichtung/assistent" }, "Einrichtungs-Assistent öffnen")));
     if (shell) path.addEventListener("click", () => shell.postMessage({ cmd: "pickFolder" }));
+  }
+
+  // --- Einrichtungs-Assistent (setup.js) ----------------------------------------------
+  function showWizard() {
+    const view = $("tb-view");
+    setView(el("p", { class: "help" }, "Wird geladen …"));
+    return window.TBSetup.show(view, {
+      el, api, errorBox, shell, segmented, setCrumbs, toast,
+      onFolderPicked: (fn) => { S.onFolderPicked = fn; },
+      vaultCreated: async (v) => {
+        S.active = v.id;
+        S.ui.active_vault = v.id;
+        saveUi();
+        await loadVaults();
+        await loadTree();
+        toast("Tresor „" + v.name + "“ angelegt und eingebunden.");
+        location.hash = "#/";
+      },
+    });
   }
 
   // --- Einstellungen ----------------------------------------------------------
@@ -1230,6 +1255,7 @@
     reindex: () => reindex(true, false),
     windowFocused: maybeReindex,
     folderPicked(path) {
+      if (S.onFolderPicked) { S.onFolderPicked(path); return; }
       if (parseHash().view !== "setup") { S.pendingSetup = path; location.hash = "#/einrichtung"; return; }
       if (setupPath) setupPath.value = path;
       const name = $("tb-setup-name");

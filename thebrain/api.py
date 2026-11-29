@@ -776,3 +776,42 @@ def project_create(home, vault_id: str, plan_id: str, body, now=None) -> dict:
         if e.status == 400 and "gibt es schon" in e.message:
             raise ApiError(409, e.message) from None
         raise
+
+
+# --- Einrichtungs-Assistent -------------------------------------------------------------
+def _setup_args(body):
+    if not isinstance(body, dict):
+        raise ApiError(400, "Ungültige Anfrage.")
+    return (body.get("mode"), body.get("path"), body.get("name"), body.get("template"), body.get("claude_md"))
+
+
+def _setup_call(fn, *args):
+    try:
+        return fn(*args)
+    except FileExistsError as e:
+        raise ApiError(409, str(e)) from None
+    except FileNotFoundError as e:
+        raise ApiError(404, str(e)) from None
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    except OSError as e:
+        raise ApiError(500, f"Dateifehler: {e.strerror or e}") from None
+
+
+def setup_templates() -> dict:
+    from . import setup
+    return {"templates": setup.list_templates()}
+
+
+def setup_preview(home, body) -> dict:
+    from . import setup
+    return _setup_call(setup.preview, home, *_setup_args(body))
+
+
+def setup_apply(home, body) -> dict:
+    from . import setup
+    res = _setup_call(setup.apply, home, *_setup_args(body))
+    reindex(home, res["vault_id"], force=True)
+    out = _vault_dict(home, _vault(home, res["vault_id"]))
+    out.update({"created": res["created"], "kept": res["kept"]})
+    return out
