@@ -20,6 +20,11 @@ class WebAssetTests(unittest.TestCase):
         refs = re.findall(r'(?:src|href)="([^"#][^"]*)"', html)
         self.assertIn("/static/app.js", refs)
         self.assertIn("/static/app.css", refs)
+        self.assertIn("/static/overview.js", refs)
+        self.assertIn("/static/figures.js", refs)
+        # Reihenfolge: Figuren und Überblick vor app.js (alle mit defer)
+        self.assertLess(refs.index("/static/figures.js"), refs.index("/static/app.js"))
+        self.assertLess(refs.index("/static/overview.js"), refs.index("/static/app.js"))
         for ref in refs:
             self.assertTrue(ref.startswith("/static/"), ref)
             self.assertTrue((WEB / ref[len("/static/"):]).is_file(), ref)
@@ -27,6 +32,7 @@ class WebAssetTests(unittest.TestCase):
     def test_no_external_urls_in_web(self):
         for p in WEB.iterdir():
             text = strip_comments(p.read_text(encoding="utf-8"), p.suffix)
+            text = text.replace('"http://www.w3.org/2000/svg"', "")  # Namensraum für SVG-Elemente, kein Netzzugriff
             self.assertNotRegex(text, r"https?://", p.name)
             self.assertNotIn("@import", text, p.name)
 
@@ -40,15 +46,44 @@ class WebAssetTests(unittest.TestCase):
             text = p.read_text(encoding="utf-8")
             self.assertNotIn("style=", text, p.name)
             self.assertNotRegex(text, r"\bon[a-z]+=\"", p.name)
-        js = (WEB / "app.js").read_text(encoding="utf-8")
-        self.assertNotIn("eval(", js)
-        self.assertNotIn("confirm(", js)
-        self.assertNotIn("localStorage", js)
+        for name in ("app.js", "overview.js", "figures.js"):
+            js = (WEB / name).read_text(encoding="utf-8")
+            self.assertNotIn("eval(", js, name)
+            self.assertNotIn("confirm(", js, name)
+            self.assertNotIn("localStorage", js, name)
+            self.assertNotIn("new Function", js, name)
+
+    def test_no_innerhtml_with_titles(self):
+        # Titel und Namen nur über textContent/fillText. Ausnahmen in app.js: HTML, das der Kern erzeugt und bereinigt.
+        for name in ("overview.js", "figures.js"):
+            text = (WEB / name).read_text(encoding="utf-8")
+            self.assertNotIn("innerHTML", text, name)
+            self.assertNotIn("insertAdjacentHTML", text, name)
+            self.assertNotIn("outerHTML", text, name)
+        allowed = ("content.innerHTML = n.html;", "snip.innerHTML = h.snippet_html;")
+        for line in (WEB / "app.js").read_text(encoding="utf-8").splitlines():
+            if "innerHTML" in line:
+                self.assertTrue(any(a in line for a in allowed) or "esc(" in line, line.strip())
+        self.assertNotIn("insertAdjacentHTML", (WEB / "app.js").read_text(encoding="utf-8"))
 
     def test_shell_api_exposed(self):
         js = (WEB / "app.js").read_text(encoding="utf-8")
-        for name in ("openSearch", "folderPicked", "reindex", "windowFocused"):
+        for name in ("openSearch", "folderPicked", "folderDropped", "notice", "reindex", "windowFocused", "setAppearance"):
             self.assertIn(name, js)
+
+    def test_overview_limits(self):
+        js = (WEB / "overview.js").read_text(encoding="utf-8")
+        self.assertRegex(js, r"DUST_MAX = 20000;")
+        self.assertRegex(js, r"FPS = 30;")
+        self.assertIn("document.hidden", js)
+        self.assertIn("prefers-reduced-motion", (WEB / "app.js").read_text(encoding="utf-8"))
+        for v in ("layers", "cloud", "list"):
+            self.assertIn(f'"{v}"', js)
+
+    def test_dark_theme_follows_switch(self):
+        css = (WEB / "app.css").read_text(encoding="utf-8")
+        self.assertIn(':root[data-theme="dark"]', css)
+        self.assertIn(':root:not([data-theme="light"])', css)
 
 
 if __name__ == "__main__":

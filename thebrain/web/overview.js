@@ -1,0 +1,799 @@
+/* The Brain 2.0 – Überblick mit drei Ansichten: Schichten, Wolke, Liste.
+   Die Wolke zeichnet nur, was der Kern berechnet hat (/overview). Schmuck (Sterne, Nebel, Staub) entsteht
+   aus einem Zufallsgenerator mit festem Startwert aus der Kennung, sieht also bei jedem Öffnen gleich aus.
+   Titel und Namen gehen nur über textContent bzw. fillText in die Seite, nie als HTML. */
+"use strict";
+
+(function () {
+  const DARK = ["#4fd1ff", "#a78bfa", "#f472b6", "#fbbf24", "#a3e635", "#2dd4bf", "#fb923c", "#60a5fa", "#fb7185", "#4ade80", "#c084fc", "#facc15"];
+  const LIGHT = ["#0b7fb3", "#6d4fd8", "#c42f86", "#b7790a", "#5f8f12", "#0f8f80", "#c8580f", "#2a62d6", "#c93a52", "#1e8f4a", "#8b3fd1", "#a68406"];
+  const EL = 1.3, EU = 1.15;          // Nebel längs des Rings und in Richtung Mitte gestreckt (wie layout.py)
+  const DUST_MAX = 20000;             // Staubkörner insgesamt
+  const STARS = 1400;
+  const FPS = 30;
+  const MODES = [["layers", "Schichten"], ["cloud", "Wolke"], ["list", "Liste"]];
+  const memory = new Map();           // Tresor -> Ausschnitt, Zoom und Auswahl, für die Sitzung
+  const fmt = (n) => Number(n || 0).toLocaleString("de-DE");
+
+  function hash(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0) % 2147483646 + 1;
+  }
+  function rng(seedText) {
+    let s = hash(seedText);
+    return () => (s = s * 16807 % 2147483647) / 2147483647;
+  }
+  // replaceChildren ohne leere Einträge (null, false), sonst stünde „null“ als Text da
+  function fill(node, ...children) {
+    node.replaceChildren(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  }
+  const svgNS = "http://www.w3.org/2000/svg";
+  const ICONS = {
+    tag: [["path", { d: "M3 12V4h8l10 10-8 8z" }], ["circle", { cx: 7.5, cy: 8, r: 1.5 }]],
+    link: [["path", { d: "M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1" }], ["path", { d: "M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" }]],
+    broken: [["path", { d: "M10 14a5 5 0 0 0 7 0l1-1M14 10a5 5 0 0 0-7 0l-1 1M4 4l16 16" }]],
+    orphan: [["circle", { cx: 12, cy: 12, r: 4 }], ["path", { d: "M12 2v3M12 19v3M2 12h3M19 12h3" }]],
+    twin: [["circle", { cx: 8, cy: 12, r: 4 }], ["circle", { cx: 16, cy: 12, r: 4 }]],
+    img: [["rect", { x: 3, y: 4, width: 18, height: 16, rx: 2 }], ["circle", { cx: 9, cy: 10, r: 2 }], ["path", { d: "M21 17l-5-5-9 8" }]],
+    doc: [["path", { d: "M6 2h9l5 5v15H6z" }], ["path", { d: "M14 2v6h6M9 13h8M9 17h6" }]],
+    spark: [["path", { d: "M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6" }]],
+    tpl: [["rect", { x: 4, y: 3, width: 16, height: 18, rx: 2 }], ["path", { d: "M8 8h8M8 12h8M8 16h4" }]],
+    term: [["rect", { x: 3, y: 4, width: 18, height: 16, rx: 2 }], ["path", { d: "M7 9l3 3-3 3M12 15h5" }]],
+    api: [["path", { d: "M4 15a4 4 0 0 1 2-7.5A6 6 0 0 1 17.5 9 3.5 3.5 0 0 1 18 16H6" }]],
+    paper: [["path", { d: "M5 3h10l4 4v14H5z" }], ["path", { d: "M8 10h8M8 14h8M8 18h5" }]],
+    key: [["circle", { cx: 8, cy: 15, r: 4 }], ["path", { d: "M11 12l9-9M17 6l3 3M15 8l2 2" }]],
+  };
+  function icon(name) {
+    const s = document.createElementNS(svgNS, "svg");
+    s.setAttribute("viewBox", "0 0 24 24");
+    s.setAttribute("aria-hidden", "true");
+    for (const [tag, attrs] of ICONS[name] || []) {
+      const e = document.createElementNS(svgNS, tag);
+      for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+      s.append(e);
+    }
+    return s;
+  }
+
+  function mount(root, host) {
+    const { el, api, vpath } = host;
+    const vid = host.vaultId;
+    const st = {
+      mode: host.ui().overview_mode || "cloud",
+      data: null, layers: null, alive: true,
+      view: null, W: 0, H: 0, dpr: 1, fitK: 1,
+      sel: -1, hov: -1, hovFig: false, raf: 0, lastFrame: 0, t0: performance.now(), t: 0,
+      staticBase: "", staticView: null, staticTimer: 0, lastInteract: 0, previewSeq: 0, customBroken: false,
+    };
+
+    // --- Gerüst ---------------------------------------------------------------
+    const canvas = el("canvas", { class: "ov-canvas", role: "img", "aria-label": "Wolke aller Notizen" });
+    const ctx = canvas.getContext("2d");
+    const stat = document.createElement("canvas");
+    const sctx = stat.getContext("2d");
+    const figImg = el("img", { class: "ov-fig", alt: "", hidden: true });
+    const tip = el("div", { class: "ov-tip", hidden: true });
+    const panel = el("aside", { class: "ov-panel", hidden: true, "aria-label": "Vorschau" });
+    const empty = el("div", { class: "ov-empty", hidden: true });
+    const stage = el("div", { class: "ov-stage" }, canvas, figImg, tip, panel, empty);
+    const layersPane = el("div", { class: "ov-pane ov-layers", hidden: true });
+    const listPane = el("div", { class: "ov-pane ov-list", hidden: true });
+    const box = el("div", { class: "ov" }, stage, layersPane, listPane);
+    fill(root, box);
+
+    const stats = el("span", { class: "ov-stats" });
+    const modeSeg = host.segmented(MODES, st.mode, (m) => setMode(m), "ov-modes", "Ansicht");
+    fill(host.barTools, stats, modeSeg.node);
+
+    const P = () => (host.dark() ? DARK : LIGHT);
+    const scr = (x, y) => [st.view.x + x * st.view.k, st.view.y + y * st.view.k];
+    const appearance = () => host.appearance();
+    const motion = () => host.motion();
+
+    // --- Daten ----------------------------------------------------------------
+    function prepare(o) {
+      const nodes = o.nodes, clusters = o.clusters;
+      const out = nodes.map(() => []), back = nodes.map(() => []);
+      for (const [i, j] of o.edges) { if (nodes[i] && nodes[j]) { out[i].push(j); back[j].push(i); } }
+      const idx = new Map(nodes.map((n, i) => [n.id, i]));
+      clusters.forEach((c) => { c.members = []; });
+      nodes.forEach((n, i) => { if (clusters[n.c]) clusters[n.c].members.push(i); });
+      clusters.forEach((c) => c.members.sort((a, b) => (nodes[b].in - nodes[a].in) || (nodes[a].id < nodes[b].id ? -1 : 1)));
+      const center = o.center_r || 150;
+      let world = center * 1.6;
+      clusters.forEach((c) => { world = Math.max(world, Math.hypot(c.x, c.y) + c.r * 1.5 + 60); });
+      // Schmuck: Nebelflecken und Staub je Bereich, Startwert aus der Bereichs-Kennung
+      const want = clusters.reduce((s, c) => s + Math.round(c.count * 2.2 + 60), 0);
+      const dustScale = want > DUST_MAX ? DUST_MAX / want : 1;
+      clusters.forEach((c) => {
+        const r = rng("nebel:" + c.id), a = c.angle;
+        const map = (lx, ly) => [-Math.sin(a) * lx * EL + Math.cos(a) * ly * EU, Math.cos(a) * lx * EL + Math.sin(a) * ly * EU];
+        c.blobs = [{ dx: 0, dy: 0, r: c.r * 1.5, a: "14" }];
+        for (let k = 0; k < 10; k++) {
+          const [dx, dy] = map((r() - 0.5) * c.r * 1.2, (r() - 0.5) * c.r * 1.1);
+          c.blobs.push({ dx, dy, r: c.r * (0.5 + r() * 0.4), a: "36" });
+        }
+        const nd = Math.round((c.count * 2.2 + 60) * dustScale);
+        c.dust = new Array(nd);
+        for (let k = 0; k < nd; k++) {
+          const b = c.blobs[1 + Math.floor(r() * 10)], u = r() * 2 * Math.PI, v = Math.sqrt(r()) * b.r * 0.95;
+          c.dust[k] = { x: c.x + b.dx + Math.cos(u) * v, y: c.y + b.dy + Math.sin(u) * v, a: 0.25 + r() * 0.6, s: 0.5 + r() * 0.7 };
+        }
+        c.lineStar = null; // Sternbild-Linien erst bei Bedarf
+      });
+      const sr = rng("sterne:" + vid);
+      const stars = new Array(STARS);
+      for (let k = 0; k < STARS; k++) {
+        stars[k] = { x: (sr() - 0.5) * world * 4, y: (sr() - 0.5) * world * 3, a: 0.15 + sr() ** 2 * 0.75, s: 0.4 + sr() ** 3 * 1.4, ph: sr() * 6.3 };
+      }
+      // Bei großen Tresoren ist der Ring weit; die Figur wächst dann mit in den freien Innenraum
+      let inner = Infinity;
+      clusters.forEach((c) => { inner = Math.min(inner, Math.hypot(c.x, c.y) - c.r * 1.4); });
+      const figR = Number.isFinite(inner) ? Math.max(center, Math.min(inner * 0.55, center * 4)) : center;
+      return { ...o, out, back, idx, world, center, figR, stars };
+    }
+
+    function starLines(c) {
+      // Sternbild: jede Notiz an die nächstgelegene schon gesetzte Notiz desselben Bereichs (bei großen Bereichen gedeckelt)
+      if (c.lineStar) return c.lineStar;
+      const N = st.data.nodes, m = c.members, pairs = [];
+      for (let i = 1; i < m.length; i++) {
+        const n = N[m[i]];
+        let best = -1, bd = Infinity;
+        for (let k = Math.max(0, i - 200); k < i; k++) {
+          const q = N[m[k]], d = (q.x - n.x) ** 2 + (q.y - n.y) ** 2;
+          if (d < bd) { bd = d; best = m[k]; }
+        }
+        pairs.push([m[i], best]);
+      }
+      c.lineStar = pairs;
+      return pairs;
+    }
+
+    function statsText(s) {
+      if (!s) return "";
+      return `${fmt(s.notes)} Notizen · ${fmt(s.edges)} Verweise · ${fmt(s.clusters)} Bereiche` +
+        (s.broken ? ` · ${fmt(s.broken)} ins Leere` : "");
+    }
+
+    // --- Ausschnitt -------------------------------------------------------------
+    function fit() {
+      // Rand für die Beschriftung links und rechts der Bereiche
+      const k = Math.min(Math.max(st.W - 180, st.W * 0.6), Math.max(st.H - 30, st.H * 0.8)) / (2 * st.data.world);
+      st.fitK = k;
+      st.view = { x: st.W / 2, y: st.H / 2, k };
+    }
+    function remember() {
+      if (!st.view || !st.W) return;
+      memory.set(vid, {
+        wx: (st.W / 2 - st.view.x) / st.view.k, wy: (st.H / 2 - st.view.y) / st.view.k, k: st.view.k,
+        sel: st.sel >= 0 ? st.data.nodes[st.sel].id : "",
+      });
+    }
+    function restore() {
+      const m = memory.get(vid);
+      fit();
+      if (!m) return "";
+      st.view = { k: m.k, x: st.W / 2 - m.wx * m.k, y: st.H / 2 - m.wy * m.k };
+      return m.sel;
+    }
+    function resize() {
+      const r = stage.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) return;
+      const old = st.view && st.W ? { wx: (st.W / 2 - st.view.x) / st.view.k, wy: (st.H / 2 - st.view.y) / st.view.k } : null;
+      st.W = r.width; st.H = r.height; st.dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(st.W * st.dpr); canvas.height = Math.round(st.H * st.dpr);
+      stat.width = canvas.width; stat.height = canvas.height;
+      st.staticView = null;
+      if (!st.data) return;
+      if (!st.view) {
+        const selId = restore();
+        if (selId && st.data.idx.has(selId)) select(st.data.idx.get(selId), true);
+      } else if (old) {
+        st.fitK = Math.min(Math.max(st.W - 180, st.W * 0.6), Math.max(st.H - 30, st.H * 0.8)) / (2 * st.data.world);
+        st.view.x = st.W / 2 - old.wx * st.view.k; st.view.y = st.H / 2 - old.wy * st.view.k;
+      }
+      requestDraw();
+    }
+    const kBounds = () => [st.fitK * 0.4, Math.max(8, st.fitK * 60)];
+    function zoomAt(mx, my, f) {
+      const [lo, hi] = kBounds();
+      const k2 = Math.min(Math.max(st.view.k * f, lo), hi), q = k2 / st.view.k;
+      st.view.x = mx - (mx - st.view.x) * q; st.view.y = my - (my - st.view.y) * q; st.view.k = k2;
+      st.lastInteract = performance.now();
+      requestDraw();
+    }
+    function focusCluster(ci) {
+      const c = st.data.clusters[ci];
+      if (!c) return;
+      const k = Math.min(st.W, st.H) / (c.r * 4.2);
+      st.view = { k, x: st.W / 2 - c.x * k, y: st.H / 2 - c.y * k };
+      if (c.members.length) select(c.members[0]);
+      requestDraw();
+    }
+
+    // --- Zeichnen ----------------------------------------------------------------
+    function isDark() { return host.dark(); }
+    function glowRGB(D) {
+      return appearance().glow === "orange" ? (D ? "255,160,70" : "230,120,30") : (D ? "110,180,255" : "60,110,220");
+    }
+    const zs = () => Math.max(0.7, Math.min(1.8, st.view.k * 2.2));
+
+    // Zwischenspeicher für Nebel, Staub und Punkte. Während Ziehen oder Zoomen wird das letzte Bild nur verschoben
+    // bzw. skaliert; neu gezeichnet wird, sobald die Bewegung kurz ruht. Rückgabe: Umrechnung oder null.
+    function ensureStatic(D) {
+      const base = [st.W, st.H, st.dpr, D, appearance().style].join("|");
+      const v = st.view, sv = st.staticView;
+      if (sv && base === st.staticBase && sv.x === v.x && sv.y === v.y && sv.k === v.k) return null;
+      if (sv && base === st.staticBase && performance.now() - st.lastInteract < 140) {
+        clearTimeout(st.staticTimer);
+        st.staticTimer = setTimeout(requestDraw, 160);
+        const q = v.k / sv.k;
+        return { q, ox: v.x - sv.x * q, oy: v.y - sv.y * q };
+      }
+      drawStatic(D);
+      st.staticBase = base;
+      st.staticView = { x: v.x, y: v.y, k: v.k };
+      return null;
+    }
+
+    function drawStatic(D) {
+      const a = appearance();
+      const g = sctx, d = st.data, pal = D ? DARK : LIGHT, k = st.view.k, W = st.W, H = st.H;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, stat.width, stat.height);
+      g.setTransform(st.dpr, 0, 0, st.dpr, 0, 0);
+      const vis = (x, y, m) => x > -m && y > -m && x < W + m && y < H + m;
+      // feine Linien von der Mitte zu den Bereichen
+      g.lineWidth = 1;
+      g.strokeStyle = D ? "rgba(200,210,230,.22)" : "rgba(40,50,70,.18)";
+      const C = d.center;
+      d.clusters.forEach((c) => {
+        const dd = Math.hypot(c.x, c.y) || 1, ux = c.x / dd, uy = c.y / dd;
+        const [x1, y1] = scr(ux * C * 0.55, uy * C * 0.55), [x2, y2] = scr(c.x - ux * c.r * 0.6, c.y - uy * c.r * 0.6);
+        const [mx, my] = scr((ux * C * 0.55 + c.x) / 2 - uy * 20, (uy * C * 0.55 + c.y) / 2 + ux * 20);
+        g.beginPath(); g.moveTo(x1, y1); g.quadraticCurveTo(mx, my, x2, y2); g.stroke();
+      });
+      // Nebel oder Sternbild
+      g.globalCompositeOperation = D ? "lighter" : "source-over";
+      d.clusters.forEach((c) => {
+        const col = pal[c.color % 12];
+        const [cx, cy] = scr(c.x, c.y);
+        if (!vis(cx, cy, c.r * k * 2.5)) return;
+        if (a.style === "nebula") {
+          c.blobs.forEach((b) => {
+            const [x, y] = scr(c.x + b.dx, c.y + b.dy), r = Math.max(0.5, b.r * k);
+            const gr = g.createRadialGradient(x, y, 0, x, y, r);
+            gr.addColorStop(0, col + (D ? b.a : "18")); gr.addColorStop(1, col + "00");
+            g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+          });
+        } else {
+          const r = Math.max(0.5, c.r * k * 1.15);
+          const gr = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+          gr.addColorStop(0, col + (D ? "18" : "12")); gr.addColorStop(1, col + "00");
+          g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill();
+          g.strokeStyle = col + (D ? "55" : "66"); g.lineWidth = 0.8; g.beginPath();
+          for (const [i, j] of starLines(c)) {
+            const [x1, y1] = scr(d.nodes[i].x, d.nodes[i].y), [x2, y2] = scr(d.nodes[j].x, d.nodes[j].y);
+            g.moveTo(x1, y1); g.lineTo(x2, y2);
+          }
+          g.stroke();
+        }
+      });
+      // Staub
+      const ds = Math.max(0.8, k * 1.4);
+      d.clusters.forEach((c) => {
+        const col = pal[c.color % 12];
+        const [cx, cy] = scr(c.x, c.y);
+        if (!vis(cx, cy, c.r * k * 2.5)) return;
+        for (const p of c.dust) {
+          const [x, y] = scr(p.x, p.y);
+          if (!vis(x, y, 3)) continue;
+          g.fillStyle = D ? (p.a > 0.6 ? "rgba(255,255,255," + (p.a * 0.7).toFixed(2) + ")" : col + Math.round(p.a * 200).toString(16).padStart(2, "0")) : col + "55";
+          g.beginPath(); g.arc(x, y, p.s * ds, 0, 7); g.fill();
+        }
+      });
+      // Punkte, nur sichtbare
+      const z = zs();
+      d.nodes.forEach((n) => {
+        const [x, y] = scr(n.x, n.y);
+        if (!vis(x, y, 12)) return;
+        const r = n.s * z, col = pal[d.clusters[n.c].color % 12];
+        if (D) {
+          g.fillStyle = col + "1c"; g.beginPath(); g.arc(x, y, r * 2.4, 0, 7); g.fill();
+          g.fillStyle = col + "dd"; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+          if (n.in > 8) { g.fillStyle = "rgba(255,255,255,.8)"; g.beginPath(); g.arc(x, y, r * 0.45, 0, 7); g.fill(); }
+        } else {
+          g.fillStyle = col + "cc"; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+        }
+      });
+      g.globalCompositeOperation = "source-over";
+    }
+
+    function draw() {
+      if (!st.alive || !st.data || !st.view || st.mode !== "cloud" || !st.W) return;
+      const D = isDark(), a = appearance(), k = st.view.k, W = st.W, H = st.H, d = st.data, mot = motion();
+      const t = mot ? st.t : 2;
+      const T = ensureStatic(D);
+      ctx.setTransform(st.dpr, 0, 0, st.dpr, 0, 0);
+      const [cx, cy] = scr(0, 0);
+      if (D) {
+        ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+        for (const s of d.stars) {
+          const x = st.view.x + s.x * k * 0.6, y = st.view.y + s.y * k * 0.6;
+          if (x < -2 || y < -2 || x > W + 2 || y > H + 2) continue;
+          const tw = mot ? 0.75 + 0.25 * Math.sin(t * 0.5 + s.ph) : 1;
+          ctx.fillStyle = `rgba(225,232,255,${(s.a * tw).toFixed(3)})`;
+          ctx.beginPath(); ctx.arc(x, y, s.s, 0, 7); ctx.fill();
+        }
+      } else {
+        const bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H));
+        bg.addColorStop(0, "#ffffff"); bg.addColorStop(1, "#e6ebf4");
+        ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+      }
+      // Halo der Mitte
+      const pulse = mot ? 0.5 + 0.5 * Math.sin(t * 1.1) : 0.5, hr = d.figR * k * 0.8, hc = glowRGB(D);
+      const hg = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(1, hr));
+      hg.addColorStop(0, `rgba(${hc},${D ? 0.28 + 0.10 * pulse : 0.16 + 0.05 * pulse})`); hg.addColorStop(1, `rgba(${hc},0)`);
+      ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(cx, cy, Math.max(1, hr), 0, 7); ctx.fill();
+      // Nebel, Staub, Punkte aus dem Zwischenspeicher
+      if (T) ctx.setTransform(T.q, 0, 0, T.q, T.ox * st.dpr, T.oy * st.dpr);
+      else ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(stat, 0, 0);
+      ctx.setTransform(st.dpr, 0, 0, st.dpr, 0, 0);
+      // Figur
+      const fig = a.figure === "custom" && st.customBroken ? "ship" : a.figure;
+      if (fig === "custom") {
+        const fs = 260 * (d.figR / 150) * k;
+        figImg.style.width = fs + "px"; figImg.style.height = fs + "px";
+        figImg.style.left = cx + "px"; figImg.style.top = cy + "px";
+      } else if (cx > -W && cx < 2 * W && cy > -H && cy < 2 * H) {
+        window.TBFigures.draw(fig, ctx, cx, cy, d.figR * k, t, D, a.glow, mot);
+      }
+      // Auswahl mit Verweislinien
+      const z = zs();
+      if (st.sel >= 0) {
+        const n = d.nodes[st.sel], [x, y] = scr(n.x, n.y);
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = D ? "rgba(255,255,255,.55)" : "rgba(20,30,50,.45)";
+        for (const j of d.out[st.sel].concat(d.back[st.sel])) {
+          const m = d.nodes[j], [ax, ay] = scr(m.x, m.y);
+          const mx = (x + ax) / 2 + (cy - (y + ay) / 2) * 0.12, my = (y + ay) / 2 + ((x + ax) / 2 - cx) * 0.12;
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(mx, my, ax, ay); ctx.stroke();
+          ctx.beginPath(); ctx.arc(ax, ay, m.s * z + 2.5, 0, 7); ctx.stroke();
+        }
+        ctx.strokeStyle = D ? "#fff" : "#111"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(x, y, n.s * z + 5, 0, 7); ctx.stroke();
+      }
+      if (st.hov >= 0 && st.hov !== st.sel) {
+        const n = d.nodes[st.hov], [x, y] = scr(n.x, n.y);
+        ctx.strokeStyle = D ? "rgba(255,255,255,.8)" : "rgba(0,0,0,.6)"; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(x, y, n.s * z + 4, 0, 7); ctx.stroke();
+      }
+      // Beschriftung der Bereiche
+      ctx.font = "600 13px -apple-system,BlinkMacSystemFont,sans-serif"; ctx.textBaseline = "middle";
+      ctx.lineWidth = 4;
+      d.clusters.forEach((c) => {
+        const dist = c.r * EU + 18, [x, y] = scr(c.x + Math.cos(c.angle) * dist, c.y + Math.sin(c.angle) * dist);
+        if (x < -300 || y < -20 || x > W + 300 || y > H + 20) return;
+        const ca = Math.cos(c.angle);
+        ctx.textAlign = ca > 0.3 ? "left" : ca < -0.3 ? "right" : "center";
+        const txt = c.label + "  " + fmt(c.count);
+        ctx.strokeStyle = D ? "rgba(3,6,15,.85)" : "rgba(243,245,250,.9)"; ctx.strokeText(txt, x, y);
+        ctx.fillStyle = D ? "rgba(235,242,255,.9)" : "#1c2533"; ctx.fillText(txt, x, y);
+      });
+    }
+
+    // Bewegung: höchstens FPS Bilder pro Sekunde; steht still bei „Bewegung aus“, verdecktem Fenster oder anderer Ansicht
+    function running() { return st.alive && motion() && !document.hidden && st.mode === "cloud" && st.data; }
+    function frame(now) {
+      st.raf = 0;
+      if (!running()) return;
+      if (now - st.lastFrame >= 1000 / FPS - 2) {
+        st.lastFrame = now;
+        st.t = (now - st.t0) / 1000;
+        draw();
+      }
+      st.raf = requestAnimationFrame(frame);
+    }
+    function requestDraw() {
+      if (st.raf) return; // läuft ohnehin oder ist schon angefordert
+      if (running()) { st.raf = requestAnimationFrame(frame); return; }
+      st.raf = requestAnimationFrame(() => { st.raf = 0; draw(); });
+    }
+    function restartLoop() {
+      if (st.raf) { cancelAnimationFrame(st.raf); st.raf = 0; }
+      requestDraw();
+    }
+
+    // --- Bedienung ---------------------------------------------------------------
+    function hit(mx, my) {
+      const d = st.data, z = zs();
+      let best = -1, bd = Infinity;
+      for (let i = 0; i < d.nodes.length; i++) {
+        const n = d.nodes[i], x = st.view.x + n.x * st.view.k, y = st.view.y + n.y * st.view.k;
+        const dd = (x - mx) ** 2 + (y - my) ** 2, lim = (n.s * z + 6) ** 2;
+        if (dd < lim && dd < bd) { bd = dd; best = i; }
+      }
+      return best;
+    }
+    function local(e) {
+      const r = stage.getBoundingClientRect();
+      return [e.clientX - r.left, e.clientY - r.top];
+    }
+    function showTip(mx, my, title, small) {
+      fill(tip, el("span", {}, title), small ? el("small", {}, small) : null);
+      tip.hidden = false;
+      const w = tip.offsetWidth || 200;
+      tip.style.left = Math.max(4, Math.min(mx + 14, st.W - w - 8)) + "px";
+      tip.style.top = Math.min(my + 14, st.H - 40) + "px";
+    }
+
+    let down = null, moved = false;
+    canvas.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      down = { x: e.clientX, y: e.clientY, vx: st.view.x, vy: st.view.y };
+      moved = false;
+      canvas.setPointerCapture(e.pointerId);
+      stage.classList.add("drag");
+    });
+    canvas.addEventListener("pointerup", (e) => {
+      down = null;
+      stage.classList.remove("drag");
+      if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    });
+    canvas.addEventListener("pointercancel", () => { down = null; stage.classList.remove("drag"); });
+    canvas.addEventListener("pointerleave", () => {
+      tip.hidden = true;
+      if (st.hov >= 0) { st.hov = -1; requestDraw(); }
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      if (!st.data || !st.view) return;
+      const [mx, my] = local(e);
+      if (down) {
+        const dx = e.clientX - down.x, dy = e.clientY - down.y;
+        if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
+        if (moved) {
+          st.view.x = down.vx + dx; st.view.y = down.vy + dy;
+          st.lastInteract = performance.now();
+          tip.hidden = true;
+          requestDraw();
+          return;
+        }
+      }
+      const h = hit(mx, my);
+      const [fx, fy] = scr(0, 0);
+      st.hovFig = h < 0 && Math.hypot(mx - fx, my - fy) < st.data.figR * st.view.k * 0.75;
+      if (h !== st.hov) { st.hov = h; requestDraw(); }
+      stage.classList.toggle("hot", h >= 0);
+      if (st.hovFig) {
+        showTip(mx, my, host.vaultName(), statsText(st.data.stats));
+      } else if (h >= 0) {
+        const n = st.data.nodes[h];
+        showTip(mx, my, n.title, st.data.clusters[n.c].label + " · " + fmt(n.in) + " Rückverweise");
+      } else {
+        tip.hidden = true;
+      }
+    });
+    canvas.addEventListener("click", (e) => {
+      if (moved || !st.data) return;
+      if (st.hovFig) return; // Klick auf die Figur macht bewusst nichts
+      const [mx, my] = local(e);
+      const h = hit(mx, my);
+      select(h);
+    });
+    canvas.addEventListener("dblclick", (e) => {
+      if (!st.data) return;
+      const [mx, my] = local(e);
+      const h = hit(mx, my);
+      if (h >= 0) host.openNote(st.data.nodes[h].id);
+      else { fit(); select(-1); }
+    });
+    canvas.addEventListener("wheel", (e) => {
+      if (!st.view) return;
+      e.preventDefault();
+      const [mx, my] = local(e);
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+      zoomAt(mx, my, Math.exp(-e.deltaY * unit * (e.ctrlKey ? 0.01 : 0.0015)));
+    }, { passive: false });
+
+    function onKey(e) {
+      if (st.mode !== "cloud" || !st.view || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target && e.target.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || host.searchOpen()) return;
+      if (e.key === "Escape" && !panel.hidden) { e.preventDefault(); select(-1); }
+      else if (e.key === "+" || e.key === "=") { e.preventDefault(); zoomAt(st.W / 2, st.H / 2, 1.25); }
+      else if (e.key === "-") { e.preventDefault(); zoomAt(st.W / 2, st.H / 2, 0.8); }
+      else if (e.key === "0") { e.preventDefault(); fit(); requestDraw(); }
+    }
+    document.addEventListener("keydown", onKey);
+    function onVisible() { restartLoop(); }
+    document.addEventListener("visibilitychange", onVisible);
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const mqMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    function onScheme() { appearanceChanged(); }
+    mq.addEventListener("change", onScheme);
+    mqMotion.addEventListener("change", onScheme);
+    const ro = new ResizeObserver(() => resize());
+    ro.observe(stage);
+
+    // --- Vorschau -----------------------------------------------------------------
+    function select(i, keepView) {
+      st.sel = i;
+      if (i < 0) { panel.hidden = true; requestDraw(); return; }
+      const n = st.data.nodes[i];
+      if (!keepView) {
+        const [sx, sy] = scr(n.x, n.y);
+        if (st.W > 720 && sx > st.W - 380) st.view.x -= sx - (st.W - 420);
+        if (sx < 20 || sy < 20 || sy > st.H - 20) { st.view.x += st.W / 2 - sx; st.view.y += st.H / 2 - sy; }
+      }
+      tip.hidden = true;
+      requestDraw();
+      showPreview(n);
+    }
+    async function showPreview(n) {
+      const seq = ++st.previewSeq;
+      const close = el("button", { type: "button", class: "ov-x", "aria-label": "Vorschau schließen", onclick: () => select(-1) }, "×");
+      fill(panel, close, el("h3", {}, n.title), el("p", { class: "ov-meta" }, "Wird geladen …"));
+      panel.hidden = false;
+      let p;
+      try {
+        p = await api("GET", vpath("preview?id=" + encodeURIComponent(n.id)));
+      } catch (e) {
+        if (seq !== st.previewSeq) return;
+        fill(panel, close, el("h3", {}, n.title), el("p", {}, e.message),
+          e.status === 404 ? el("button", { type: "button", class: "btn", onclick: () => host.reindex() }, "Neu einlesen") : null);
+        return;
+      }
+      if (seq !== st.previewSeq || !st.alive) return;
+      const col = P()[st.data.clusters[n.c].color % 12];
+      const dot = el("i", { class: "ov-dot" });
+      dot.style.background = col;
+      const links = (list) => list.length
+        ? list.slice(0, 8).map((x) => el("button", { type: "button", class: "ov-lnk", title: x.id, onclick: () => goTo(x.id) }, x.title))
+        : [el("small", { class: "ov-meta" }, "keine")];
+      fill(panel, close,
+        el("h3", {}, p.title),
+        el("div", { class: "ov-meta" }, p.path),
+        el("div", { class: "ov-chips" }, el("span", { class: "ov-chip" }, dot, p.cluster),
+          p.tags.map((t) => el("span", { class: "ov-chip" }, "#" + t))),
+        el("p", { class: "ov-excerpt" }, p.excerpt || "Kein Text am Anfang der Notiz."),
+        el("h5", {}, `Verweist auf (${p.out.length})`), ...links(p.out),
+        el("h5", {}, `Rückverweise (${p.back.length})`), ...links(p.back),
+        el("button", { type: "button", class: "ov-primary", onclick: () => host.openNote(p.id) }, "In Leseansicht öffnen"));
+    }
+    function goTo(id) {
+      const i = st.data.idx.get(id);
+      if (i === undefined) { host.openNote(id); return; }
+      if (st.mode !== "cloud") setMode("cloud");
+      select(i);
+    }
+
+    // --- Schichten -----------------------------------------------------------------
+    function item(ic, label, value, opts) {
+      const o = opts || {};
+      const tag = o.onclick ? "button" : "div";
+      return el(tag, { class: "ov-it" + (o.off ? " off" : "") + (o.onclick ? " click" : ""), type: o.onclick ? "button" : null, onclick: o.onclick || null, title: o.title || null },
+        icon(ic), el("b", {}, String(value)), el("span", {}, label));
+    }
+    function layer(color, title, sub, ...body) {
+      const s = el("section", { class: "ov-layer" + (title ? "" : " top") },
+        title ? el("h6", {}, title, el("small", {}, sub)) : null, ...body);
+      s.style.setProperty("--lc", color);
+      return s;
+    }
+    async function showLayers() {
+      fill(layersPane, el("p", { class: "ov-meta ov-pad" }, "Wird geladen …"));
+      let L;
+      try {
+        L = st.layers || await api("GET", vpath("layers"));
+      } catch (e) {
+        fill(layersPane, host.errorBox(e.message, false));
+        return;
+      }
+      if (!st.alive) return;
+      st.layers = L;
+      if (!L.indexed) { fill(layersPane, host.errorBox("Dieser Tresor ist noch nicht eingelesen.", true)); return; }
+      const D = isDark(), pal = D ? DARK : LIGHT;
+      const cs = D ? ["#4fd1ff", "#a78bfa", "#fb923c", "#4ade80", "#60a5fa"] : ["#0b7fb3", "#6d4fd8", "#c8580f", "#1e8f4a", "#2a62d6"];
+      const glow = appearance().glow === "orange" ? (D ? "#ff9a3c" : "#c4620c") : (D ? "#7cb4ff" : "#2a56b8");
+      const bub = el("canvas", { class: "ov-bub", role: "img", "aria-label": "Wissensbereiche als Kugel-Säulen" });
+      const careList = el("div", { class: "ov-carelist", hidden: true });
+      const lists = L.lists || { broken: [], orphans: [] };
+      function showCare(kind) {
+        const rows = kind === "broken" ? lists.broken : lists.orphans;
+        if (!careList.hidden && careList.dataset.kind === kind) { careList.hidden = true; return; }
+        careList.dataset.kind = kind;
+        const total = kind === "broken" ? L.care.broken : L.care.orphans;
+        fill(careList,
+          el("h6", {}, kind === "broken" ? `Verweise ins Leere (${fmt(total)})` : `Notizen ohne Rückverweis (${fmt(total)})`),
+          rows.length ? el("ul", {}, rows.map((r) => el("li", {},
+            el("a", { href: host.noteHref(r.id), title: r.id }, r.title),
+            r.target ? el("span", { class: "ov-meta" }, " → " + r.target) : null))) : el("p", { class: "ov-meta" }, "Keine."),
+          total > rows.length ? el("p", { class: "ov-meta" }, `Die ersten ${fmt(rows.length)} von ${fmt(total)}.`) : null);
+        careList.hidden = false;
+      }
+      const care = L.care;
+      const ins = L.instructions;
+      const baseFig = el("canvas", { class: "ov-basefig", width: 280, height: 220, role: "img", "aria-label": "Figur" });
+      fill(layersPane,
+        el("div", { class: "ov-lay-h" }, el("b", {}, host.vaultName()), el("small", {}, "Schichtenansicht · alles aus dem letzten Einlesen")),
+        layer(cs[0], "", "", el("h6", { class: "ov-lay-title" }, "Wissensbereiche",
+          el("small", {}, "Jede Kugel ist eine Notiz, große Kugeln haben viele Rückverweise. Klick öffnet den Bereich in der Wolke.")), bub),
+        layer(cs[1], "Tags", "häufigste", el("div", { class: "ov-items" },
+          L.tags.length ? L.tags.map(([t, n]) => item("tag", "#" + t, fmt(n))) : el("p", { class: "ov-meta" }, "Keine Tags gefunden."))),
+        layer(cs[2], "Pflege", "Zustand der Verweise", el("div", { class: "ov-items" },
+          item("link", "Verweise", fmt(care.edges)),
+          item("broken", "ins Leere", fmt(care.broken), { onclick: () => showCare("broken"), title: "Betroffene Notizen zeigen" }),
+          item("twin", "mehrdeutig", fmt(care.ambiguous)),
+          item("orphan", "ohne Rückverweis", fmt(care.orphans), { onclick: () => showCare("orphans"), title: "Betroffene Notizen zeigen" }),
+          item("img", "Anhänge", fmt(care.assets))), careList),
+        layer(cs[3], "Anweisungen", "für Claude, im Tresor gefunden", el("div", { class: "ov-items" },
+          item("doc", "CLAUDE.md", fmt(ins.claude_md)), item("doc", "AGENTS.md", fmt(ins.agents_md)),
+          item("spark", "Skills", fmt(ins.skills)), item("tpl", "Vorlagen", fmt(ins.templates)))),
+        layer(cs[4], "Anbindungen", "im Profil, ab Stufe 4 (Paperless falls nötig)", el("div", { class: "ov-items" },
+          L.connections.map((c) => item({ "Claude Code": "term", "Claude API": "api", "Schlüsselbund": "key", "Paperless": "paper" }[c.name] || "api",
+            c.name, "–", { off: true, title: c.status })))),
+        layer(glow, "", "", el("div", { class: "ov-base" }, baseFig, el("div", {},
+          el("h6", { class: "ov-lay-title" }, "Fundament: Markdown-Tresor"),
+          el("p", { class: "ov-meta" }, `${fmt(L.base.notes)} Notizen in ${fmt(L.base.clusters)} Bereichen · Markdown ist die einzige Wahrheit · die App liest nur und ändert nichts`)))));
+      drawColumns(bub, L.clusters, pal, D);
+      const bg = baseFig.getContext("2d");
+      const a = appearance();
+      if (a.figure === "custom" && !st.customBroken) {
+        const im = new Image();
+        im.onload = () => { const s = Math.min(200 / im.width, 200 / im.height); bg.drawImage(im, 140 - im.width * s / 2, 110 - im.height * s / 2, im.width * s, im.height * s); };
+        im.src = host.figureUrl();
+      } else {
+        window.TBFigures.drawBox(a.figure === "custom" ? "ship" : a.figure, bg, 140, 112, 190, 2, D, a.glow, false);
+      }
+    }
+
+    function drawColumns(cv, clusters, pal, D) {
+      const W2 = cv.clientWidth || 600, n = clusters.length;
+      const colW = n ? Math.max(14, Math.min(70, (W2 - 20) / n - 8)) : 70;
+      const rotate = colW < 48;
+      const H2 = cv.clientHeight || 230, foot = rotate ? 64 : 26, base = H2 - foot;
+      const dpr = window.devicePixelRatio || 1;
+      cv.width = Math.round(W2 * dpr); cv.height = Math.round(H2 * dpr);
+      const g = cv.getContext("2d");
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (!n) { g.fillStyle = D ? "#c9d3e4" : "#3a4555"; g.font = "13px -apple-system,sans-serif"; g.fillText("Keine Bereiche.", 10, 30); return; }
+      const gap = Math.max(4, (W2 - n * colW) / (n + 1));
+      const lay1 = (c, x0, rr) => {
+        const out = [];
+        let y = base, x = x0, rowH = 0;
+        for (const inn of c.in) {
+          const r = (2.8 + Math.min(6.5, Math.sqrt(inn) * 1.9)) * rr;
+          if (x + 2 * r > x0 + colW + 0.5) { x = x0; y -= rowH * 0.86; rowH = 0; }
+          out.push([x + r, y - r, r]);
+          x += 2 * r * 0.92; rowH = Math.max(rowH, 2 * r);
+        }
+        return out;
+      };
+      // Kugelgröße so wählen, dass auch die höchste Säule hineinpasst
+      let rr = Math.max(0.6, Math.min(1.15, colW / 52));
+      for (let k = 0; k < 12; k++) {
+        const top = clusters.reduce((m, c) => Math.min(m, ...lay1(c, 0, rr).map((q) => q[1] - q[2])), base);
+        if (top >= 10) break;
+        rr *= Math.max(0.5, Math.sqrt((base - 10) / (base - top)));
+      }
+      const cols = [];
+      clusters.forEach((c, ci) => {
+        const x0 = gap + ci * (colW + gap);
+        cols.push([x0, x0 + colW, c]);
+        const oc = st.data && st.data.clusters.find((q) => q.id === c.id);
+        const col = pal[(oc ? oc.color : ci) % 12];
+        for (const [bx, by, r] of lay1(c, x0, rr)) {
+          const gr = g.createRadialGradient(bx - r * 0.35, by - r * 0.4, r * 0.1, bx, by, r);
+          gr.addColorStop(0, D ? "#ffffffcc" : "#ffffff"); gr.addColorStop(0.35, col); gr.addColorStop(1, col + (D ? "88" : "aa"));
+          if (D && r > 1.5) { g.fillStyle = col + "30"; g.beginPath(); g.arc(bx, by, r * 1.6, 0, 7); g.fill(); }
+          g.fillStyle = gr; g.beginPath(); g.arc(bx, by, r, 0, 7); g.fill();
+        }
+        g.fillStyle = D ? "#c9d3e4" : "#3a4555";
+        g.font = "12px -apple-system,BlinkMacSystemFont,sans-serif";
+        const label = c.label.length > 14 ? c.label.slice(0, 13) + "…" : c.label;
+        if (rotate) {
+          g.save(); g.translate(x0 + colW / 2, base + 10); g.rotate(-Math.PI / 4); g.textAlign = "right"; g.fillText(label, 0, 0); g.restore();
+        } else {
+          g.textAlign = "center";
+          g.fillText(c.label.length > 11 ? c.label.slice(0, 10) + "…" : c.label, x0 + colW / 2, H2 - 8);
+        }
+      });
+      g.strokeStyle = D ? "rgba(255,255,255,.12)" : "rgba(0,0,0,.12)";
+      g.beginPath(); g.moveTo(gap * 0.5, base + 2); g.lineTo(W2 - gap * 0.5, base + 2); g.stroke();
+      const pick = (e) => {
+        const r = cv.getBoundingClientRect(), mx = e.clientX - r.left;
+        return cols.find(([a, b]) => mx >= a - gap / 2 && mx <= b + gap / 2);
+      };
+      cv.onclick = (e) => {
+        const h = pick(e);
+        if (!h || !st.data) return;
+        const ci = st.data.clusters.findIndex((q) => q.id === h[2].id);
+        setMode("cloud");
+        resize();
+        if (ci >= 0) focusCluster(ci);
+      };
+      cv.onmousemove = (e) => {
+        const h = pick(e);
+        cv.title = h ? `${h[2].label}: ${fmt(h[2].count)} Notizen` : "";
+        cv.classList.toggle("hot", !!h);
+      };
+    }
+
+    // --- Ansichten ----------------------------------------------------------------
+    function setMode(m, initial) {
+      if (!MODES.some(([v]) => v === m)) m = "cloud";
+      st.mode = m;
+      modeSeg.set(m);
+      stage.hidden = m !== "cloud";
+      layersPane.hidden = m !== "layers";
+      listPane.hidden = m !== "list";
+      tip.hidden = true;
+      if (m === "layers") showLayers();
+      if (m === "list") host.renderList(listPane);
+      if (m === "cloud") { resize(); restartLoop(); }
+      if (!initial && host.ui().overview_mode !== m) { host.ui().overview_mode = m; host.saveUi(); }
+    }
+
+    function appearanceChanged() {
+      st.staticView = null;
+      const a = appearance();
+      if (a.figure === "custom") {
+        st.customBroken = false;
+        figImg.src = host.figureUrl();
+        figImg.hidden = false;
+      } else {
+        figImg.hidden = true;
+      }
+      if (st.mode === "layers" && st.layers) showLayers();
+      restartLoop();
+    }
+    figImg.addEventListener("error", () => { st.customBroken = true; figImg.hidden = true; requestDraw(); });
+
+    async function load() {
+      let o;
+      try {
+        o = await api("GET", vpath("overview"));
+      } catch (e) {
+        fill(stage, host.errorBox(e.message, false));
+        return;
+      }
+      if (!st.alive) return;
+      if (!o.indexed) {
+        fill(root, host.errorBox("Dieser Tresor ist noch nicht eingelesen.", true));
+        return;
+      }
+      st.data = prepare(o);
+      stats.textContent = statsText(o.stats);
+      if (!o.nodes.length) {
+        empty.textContent = "In diesem Tresor gibt es noch keine Notizen. Lege Markdown-Dateien an und lies neu ein (⌘R).";
+        empty.hidden = false;
+      }
+      appearanceChanged();
+      setMode(st.mode, true);
+    }
+
+    load();
+
+    return {
+      appearanceChanged,
+      unmount() {
+        remember();
+        st.alive = false;
+        if (st.raf) cancelAnimationFrame(st.raf);
+        st.raf = 0;
+        clearTimeout(st.staticTimer);
+        ro.disconnect();
+        document.removeEventListener("keydown", onKey);
+        document.removeEventListener("visibilitychange", onVisible);
+        mq.removeEventListener("change", onScheme);
+        mqMotion.removeEventListener("change", onScheme);
+        fill(host.barTools);
+      },
+    };
+  }
+
+  window.TBOverview = { mount, MODES };
+})();

@@ -9,13 +9,19 @@
   const S = {
     vaults: [],
     active: "",
-    ui: { active_vault: "", recent: {} },
+    ui: { active_vault: "", recent: {}, appearance: {}, overview_mode: "cloud" },
     tree: null,
     titles: new Map(),
     open: new Set(),
     current: null,
     lastReindex: 0,
+    overview: null,      // laufender Überblick (Wolke/Schichten/Liste)
+    pendingSetup: null,  // Pfad für die Einrichtung (Ordner gewählt oder hineingezogen)
+    figureVersion: 0,
   };
+  const APPEARANCE_DEFAULT = { theme: "system", figure: "ship", glow: "orange", style: "nebula", motion: true };
+  const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
+  const mqReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   // --- Hilfen -----------------------------------------------------------------
   function el(tag, attrs, ...children) {
@@ -73,6 +79,45 @@
 
   function saveUi() {
     api("PUT", "/api/state", S.ui).then((s) => { S.ui = s; }).catch(() => {});
+  }
+
+  // Umschalter aus einzeln klickbaren Feldern. options: [[wert, beschriftung], …]
+  function segmented(options, value, onChange, cls, label) {
+    const buttons = options.map(([v, text]) => el("button", {
+      type: "button", "data-v": v, "aria-pressed": v === value ? "true" : "false",
+      onclick: () => { set(v); onChange(v); },
+    }, text));
+    const node = el("div", { class: "seg" + (cls ? " " + cls : ""), role: "group", "aria-label": label || null }, buttons);
+    function set(v) { buttons.forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === v ? "true" : "false")); }
+    return { node, set };
+  }
+
+  // --- Darstellung ----------------------------------------------------------------
+  function appearance() {
+    return Object.assign({}, APPEARANCE_DEFAULT, S.ui.appearance || {});
+  }
+  function isDark() {
+    const t = appearance().theme;
+    return t === "dark" || (t === "system" && mqDark.matches);
+  }
+  function motionOn() {
+    return appearance().motion && !mqReduce.matches;
+  }
+  const figureUrl = () => "/api/figure?v=" + S.figureVersion;
+  let themeSeg = null;
+  function applyAppearance() {
+    const a = appearance();
+    const root = document.documentElement;
+    root.dataset.theme = a.theme;
+    root.dataset.glow = a.glow;
+    if (themeSeg) themeSeg.set(a.theme);
+    if (shell) shell.postMessage({ cmd: "setAppearance", theme: a.theme });
+    if (S.overview) S.overview.appearanceChanged();
+  }
+  function setAppearance(changes) {
+    S.ui.appearance = Object.assign(appearance(), changes);
+    applyAppearance();
+    saveUi();
   }
 
   // --- Tresore und Baum ---------------------------------------------------------
@@ -162,6 +207,7 @@
       try { id = raw.split("/").map(decodeURIComponent).join("/"); } catch (e) { id = raw; }
       return { view: "note", id, anchor: params.get("a") || "" };
     }
+    if (h.startsWith("#/einstellungen/darstellung")) return { view: "appearance" };
     if (h.startsWith("#/einstellungen")) return { view: "settings" };
     if (h.startsWith("#/einrichtung")) return { view: "setup" };
     return { view: "home" };
@@ -172,8 +218,9 @@
     setOutline([]);
     document.querySelectorAll(".side-link").forEach((a) => {
       a.classList.toggle("active", (a.getAttribute("href") === "#/" && r.view === "home") ||
-        (a.getAttribute("href") === "#/einstellungen" && r.view === "settings"));
+        (a.getAttribute("href") === "#/einstellungen" && (r.view === "settings" || r.view === "appearance")));
     });
+    if (r.view !== "home") stopOverview();
     if (!S.vaults.length && r.view !== "setup") { location.replace("#/einrichtung"); return; }
     if (r.view === "note") {
       if (S.current && S.current.id === r.id) { scrollToAnchor(r.anchor); return; }
@@ -182,14 +229,22 @@
     S.current = null;
     renderTree();
     if (r.view === "settings") return showSettings();
+    if (r.view === "appearance") return showAppearance();
     if (r.view === "setup") return showSetup();
     return showHome();
   }
 
   function setView(...nodes) {
     const v = $("tb-view");
+    setFull(false);
     v.replaceChildren(...nodes);
     $("tb-scroller").scrollTop = 0;
+  }
+
+  // Der Überblick füllt den ganzen Bereich unter der Kopfzeile, ohne Rand und ohne Scrollen
+  function setFull(on) {
+    $("tb-scroller").classList.toggle("full", on);
+    $("tb-view").classList.toggle("full", on);
   }
 
   function setCrumbs(parts) {
@@ -264,37 +319,63 @@
     saveUi();
   }
 
-  // --- Übersicht --------------------------------------------------------------
-  async function showHome() {
+  // --- Überblick: Schichten, Wolke, Liste --------------------------------------
+  function stopOverview() {
+    if (S.overview) { S.overview.unmount(); S.overview = null; }
+    $("tb-bar-tools").replaceChildren();
+  }
+
+  function showHome() {
     document.title = "The Brain 2.0";
     const v = S.vaults.find((x) => x.id === S.active);
     setCrumbs([v ? v.name : ""]);
+    stopOverview();
+    const view = $("tb-view");
+    view.replaceChildren();
+    setFull(true);
+    $("tb-scroller").scrollTop = 0;
+    S.overview = window.TBOverview.mount(view, {
+      el, api, vpath, noteHref, toast, segmented, errorBox,
+      vaultId: S.active,
+      vaultName: () => (S.vaults.find((x) => x.id === S.active) || {}).name || "",
+      barTools: $("tb-bar-tools"),
+      ui: () => S.ui,
+      saveUi,
+      appearance,
+      dark: isDark,
+      motion: motionOn,
+      figureUrl,
+      openNote: (id) => { location.hash = noteHref(id); },
+      reindex: () => reindex(true, false),
+      searchOpen: () => !$("tb-search").hidden,
+      renderList,
+    });
+  }
+
+  // Liste: die Bereichs-Karten aus Stufe 2
+  async function renderList(box) {
+    box.replaceChildren(el("p", { class: "help" }, "Wird geladen …"));
     let h;
     try {
       h = await api("GET", vpath("home"));
     } catch (e) {
-      setView(errorBox(e.message, false));
+      box.replaceChildren(errorBox(e.message, false));
       return;
     }
     if (!h.indexed) {
-      setView(errorBox("Dieser Tresor ist noch nicht eingelesen.", true));
+      box.replaceChildren(errorBox("Dieser Tresor ist noch nicht eingelesen.", true));
       return;
     }
-    const st = h.stats;
     const recent = (S.ui.recent[S.active] || []).filter((id) => S.titles.has(id)).slice(0, 12);
-    setView(el("div", { class: "home" },
-      el("div", { class: "home-head" },
-        el("h1", { class: "home-title" }, h.name),
-        el("span", { class: "home-stats" },
-          `${st.notes} Notizen, ${st.edges} Verweise, ${st.clusters} Bereiche` +
-          (st.broken ? `, ${st.broken} Verweise ins Leere` : ""))),
+    box.replaceChildren(el("div", { class: "home" },
       recent.length ? el("section", { class: "recent" }, el("h2", {}, "Zuletzt geöffnet"),
         el("ul", {}, recent.map((id) => el("li", {}, el("a", { href: noteHref(id) }, titleOf(id)))))) : null,
-      el("div", { class: "home-grid" }, h.clusters.map((c) => el("section", { class: "cluster" },
+      h.clusters.length ? el("div", { class: "home-grid" }, h.clusters.map((c) => el("section", { class: "cluster" },
         el("h2", {}, c.label, el("span", {}, String(c.count))),
         el("ol", {}, c.top.map((n) => el("li", {},
           el("a", { href: noteHref(n.id), title: n.id }, n.title),
-          el("span", { class: "in", title: "Verweise auf diese Notiz" }, String(n.in))))))))));
+          el("span", { class: "in", title: "Verweise auf diese Notiz" }, String(n.in)))))))) :
+        el("p", { class: "help" }, "In diesem Tresor gibt es noch keine Notizen.")));
   }
 
   // --- Einrichtung ------------------------------------------------------------
@@ -305,6 +386,11 @@
     const path = el("input", { type: "text", id: "tb-setup-path", placeholder: "/Pfad/zum/Ordner", readonly: shell ? true : null });
     setupPath = path;
     const name = el("input", { type: "text", id: "tb-setup-name", placeholder: "wird aus dem Ordnernamen gebildet" });
+    if (S.pendingSetup) {
+      path.value = S.pendingSetup;
+      name.placeholder = basename(S.pendingSetup.replace(/\/+$/, "")) || name.placeholder;
+      S.pendingSetup = null;
+    }
     const cat = el("input", { type: "checkbox", id: "tb-setup-cat", checked: true });
     const status = el("div", { class: "status", role: "status" });
     const go = el("button", { type: "button", class: "btn primary" }, "Einbinden und einlesen");
@@ -353,6 +439,12 @@
   }
 
   // --- Einstellungen ----------------------------------------------------------
+  function settingsTabs(active) {
+    return el("nav", { class: "tabs", "aria-label": "Einstellungen" },
+      el("a", { href: "#/einstellungen", class: active === "vault" ? "active" : null, "aria-current": active === "vault" ? "page" : null }, "Tresor"),
+      el("a", { href: "#/einstellungen/darstellung", class: active === "appearance" ? "active" : null, "aria-current": active === "appearance" ? "page" : null }, "Darstellung"));
+  }
+
   async function showSettings() {
     document.title = "Einstellungen – The Brain 2.0";
     setCrumbs(["Einstellungen"]);
@@ -365,6 +457,11 @@
     const depth = el("input", { type: "number", min: "1", max: "10", value: String(v.cluster_depth) });
     const minSize = el("input", { type: "number", min: "1", max: "1000", value: String(v.cluster_min_size) });
     const cat = el("input", { type: "checkbox", checked: v.catalog });
+    let clusterMode = v.cluster_mode || "folder";
+    const modeSeg = segmented([["folder", "Ordnern"], ["tag", "Tags"]], clusterMode, (m) => {
+      clusterMode = m;
+      folderOpts.hidden = m !== "folder";
+    }, null, "Bereiche bilden nach");
     const ruleList = el("ul", { class: "rules" });
     const newRule = el("input", { type: "text", class: "input", placeholder: "/Archiv/  oder  .git/  oder  *.tmp.md" });
 
@@ -388,7 +485,7 @@
       try {
         await api("PATCH", "/api/v/" + encodeURIComponent(v.id), {
           name: name.value, exclude: rules, cluster_depth: parseInt(depth.value, 10),
-          cluster_min_size: parseInt(minSize.value, 10), catalog: cat.checked,
+          cluster_min_size: parseInt(minSize.value, 10), catalog: cat.checked, cluster_mode: clusterMode,
         });
         status.textContent = "Gespeichert. Wird neu eingelesen …";
         await reindex(true, true);
@@ -424,8 +521,15 @@
         } }, "Endgültig entfernen"),
         el("button", { type: "button", class: "btn", onclick: () => { confirmBox.hidden = true; } }, "Abbrechen")));
 
+    const folderOpts = el("div", { hidden: clusterMode !== "folder" },
+      el("p", { class: "help" }, "Die Tiefe sagt, wie viele Ordnerebenen zählen. Kleinere Bereiche als die Mindestgröße gehen im übergeordneten Ordner auf."),
+      el("div", { class: "row" },
+        el("label", { class: "field" }, el("span", {}, "Ordnertiefe"), depth),
+        el("label", { class: "field" }, el("span", {}, "Mindestgröße"), minSize)));
+
     setView(el("div", { class: "panel" },
       el("h1", {}, "Einstellungen"),
+      settingsTabs("vault"),
       el("p", { class: "lead" }, "Gilt für den Tresor „" + v.name + "“."),
       el("label", { class: "field" }, el("span", {}, "Name"), name),
       el("div", { class: "field" }, el("span", {}, "Ordner"), el("small", {}, v.path)),
@@ -433,11 +537,10 @@
       el("p", { class: "help" }, "Ausgeschlossene Ordner und Dateien werden nicht eingelesen. „/Archiv/“ meint einen Ordner direkt im Tresor, „.git/“ einen Ordnernamen überall, „*.tmp.md“ ein Muster für Dateinamen."),
       ruleList,
       el("div", { class: "row" }, newRule, el("button", { type: "button", class: "btn", onclick: addRule }, "Hinzufügen")),
-      el("h2", {}, "Bereiche in der Übersicht"),
-      el("p", { class: "help" }, "Bereiche entstehen aus den Ordnern. Die Tiefe sagt, wie viele Ordnerebenen zählen. Kleinere Bereiche als die Mindestgröße gehen im übergeordneten Ordner auf."),
-      el("div", { class: "row" },
-        el("label", { class: "field" }, el("span", {}, "Ordnertiefe"), depth),
-        el("label", { class: "field" }, el("span", {}, "Mindestgröße"), minSize)),
+      el("h2", {}, "Bereiche im Überblick"),
+      el("div", { class: "field" }, el("span", {}, "Bereiche bilden nach"), modeSeg.node,
+        el("small", {}, "Nach Tags: jede Notiz kommt in den Bereich ihres ersten Tags (alphabetisch), Notizen ohne Tag in einen eigenen Bereich.")),
+      folderOpts,
       el("label", { class: "check" }, cat, el("span", {}, "Katalog INDEX.md im Tresor pflegen")),
       el("div", { class: "row" },
         el("button", { type: "button", class: "btn primary", onclick: save }, "Speichern und neu einlesen"),
@@ -452,6 +555,110 @@
       el("h2", {}, "Tresor entfernen"),
       el("button", { type: "button", class: "btn danger", onclick: () => { confirmBox.hidden = false; } }, "Tresor entfernen …"),
       confirmBox));
+  }
+
+  // --- Darstellung (gilt für alle Tresore) ----------------------------------------
+  const FIGURES = [["ship", "Raumschiff"], ["brain", "Gehirn"], ["reaper", "Reaper"], ["core", "Atomkern"]];
+
+  function showAppearance() {
+    document.title = "Darstellung – The Brain 2.0";
+    setCrumbs(["Einstellungen", "Darstellung"]);
+    const a = appearance();
+    const status = el("div", { class: "status", role: "status" });
+    const figCards = [];
+    function drawPreviews() {
+      const cur = appearance();
+      const D = isDark();
+      figCards.forEach(({ name, canvas, card }) => {
+        card.setAttribute("aria-pressed", cur.figure === name ? "true" : "false");
+        if (!canvas) return;
+        const g = canvas.getContext("2d");
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.clearRect(0, 0, canvas.width, canvas.height);
+        g.fillStyle = D ? "#000" : "#f3f5fa";
+        g.fillRect(0, 0, canvas.width, canvas.height);
+        window.TBFigures.drawBox(name, g, canvas.width / 2, canvas.height / 2, canvas.width * 0.72, 2, D, cur.glow, false);
+      });
+    }
+    const pickFigure = (name) => { setAppearance({ figure: name }); drawPreviews(); };
+    FIGURES.forEach(([name, label]) => {
+      const canvas = el("canvas", { width: 220, height: 180, "aria-hidden": "true" });
+      const card = el("button", { type: "button", class: "fig-card", "aria-pressed": "false", onclick: () => pickFigure(name) },
+        canvas, el("span", {}, label));
+      figCards.push({ name, canvas, card });
+    });
+    // Eigenes Bild: PNG oder SVG, höchstens 2 MB, wird in den App-Daten abgelegt (nie im Tresor)
+    const customImg = el("img", { alt: "", class: "fig-custom" });
+    const customCard = el("button", { type: "button", class: "fig-card", "aria-pressed": "false", onclick: () => {
+      if (customImg.dataset.ok === "1") pickFigure("custom"); else file.click();
+    } }, customImg, el("span", {}, "Eigenes Bild"));
+    figCards.push({ name: "custom", canvas: null, card: customCard });
+    function loadCustom() {
+      customImg.dataset.ok = "0";
+      customImg.onload = () => { customImg.dataset.ok = "1"; remove.hidden = false; };
+      customImg.onerror = () => { customImg.dataset.ok = "0"; customImg.removeAttribute("src"); remove.hidden = true; };
+      customImg.src = figureUrl();
+    }
+    const file = el("input", { type: "file", accept: "image/png,image/svg+xml,.png,.svg", class: "visually-hidden", tabindex: "-1" });
+    file.addEventListener("change", async () => {
+      const f = file.files && file.files[0];
+      file.value = "";
+      if (!f) return;
+      const type = f.type || (f.name.toLowerCase().endsWith(".svg") ? "image/svg+xml" : "image/png");
+      if (f.size > 2 * 1024 * 1024) { status.textContent = "Das Bild ist größer als 2 MB."; return; }
+      status.textContent = "Wird hochgeladen …";
+      try {
+        const res = await fetch("/api/figure", { method: "PUT", headers: { "X-TheBrain": "1", "Content-Type": type }, body: f });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Das Bild konnte nicht gespeichert werden.");
+        S.figureVersion++;
+        S.ui = await api("GET", "/api/state"); // der Kern stellt die Figur auf „eigenes Bild“
+        applyAppearance();
+        loadCustom();
+        drawPreviews();
+        status.textContent = "Eigenes Bild gespeichert.";
+      } catch (e) {
+        status.textContent = e.message;
+      }
+    });
+    const choose = el("button", { type: "button", class: "btn", onclick: () => file.click() }, "Bild wählen …");
+    const remove = el("button", { type: "button", class: "btn danger", hidden: true, onclick: async () => {
+      try {
+        await api("DELETE", "/api/figure");
+        S.figureVersion++;
+        S.ui = await api("GET", "/api/state");
+        applyAppearance();
+        loadCustom();
+        drawPreviews();
+        status.textContent = "Eigenes Bild entfernt.";
+      } catch (e) { status.textContent = e.message; }
+    } }, "Entfernen");
+    loadCustom();
+
+    const themeS = segmented([["system", "System"], ["light", "Hell"], ["dark", "Dunkel"]], a.theme,
+      (v) => { setAppearance({ theme: v }); drawPreviews(); }, null, "Erscheinung");
+    const glowS = segmented([["orange", "Orange"], ["blue", "Blau"]], a.glow, (v) => { setAppearance({ glow: v }); drawPreviews(); }, null, "Leuchtfarbe");
+    const styleS = segmented([["nebula", "Nebel"], ["stars", "Sternbild"]], a.style, (v) => setAppearance({ style: v }), null, "Stil");
+    const motionS = segmented([["on", "An"], ["off", "Aus"]], a.motion ? "on" : "off", (v) => setAppearance({ motion: v === "on" }), null, "Bewegung");
+
+    setView(el("div", { class: "panel" },
+      el("h1", {}, "Einstellungen"),
+      settingsTabs("appearance"),
+      el("p", { class: "lead" }, "Gilt für alle Tresore."),
+      el("div", { class: "field" }, el("span", {}, "Erscheinung"), themeS.node,
+        el("small", {}, "„System“ folgt der Einstellung von macOS. Der Schalter steht auch unten in der Seitenleiste.")),
+      el("div", { class: "field" }, el("span", {}, "Figur in der Mitte der Wolke"),
+        el("div", { class: "fig-grid" }, figCards.map((c) => c.card)),
+        el("div", { class: "row" }, choose, remove, file),
+        el("small", {}, "Eigenes Bild: PNG oder SVG mit durchsichtigem Hintergrund, höchstens 2 MB. Es bleibt in den App-Daten, nie im Tresor.")),
+      el("div", { class: "field" }, el("span", {}, "Leuchtfarbe"), glowS.node),
+      el("div", { class: "field" }, el("span", {}, "Stil der Wolke"), styleS.node),
+      el("div", { class: "field" }, el("span", {}, "Bewegung"), motionS.node,
+        el("small", {}, mqReduce.matches
+          ? "macOS ist auf „Bewegung reduzieren“ gestellt. Die Wolke bleibt deshalb ruhig."
+          : "Figur schwebt, Sterne funkeln. Bei „Aus“ zeichnet die Wolke nur nach einer Änderung neu.")),
+      status));
+    drawPreviews();
   }
 
   // --- Einlesen ---------------------------------------------------------------
@@ -589,6 +796,21 @@
     }, 80);
   }
 
+  // Anhänge wie PDF öffnen im Standardprogramm (macOS: Vorschau). Der Kern prüft den Pfad.
+  async function openFile(a) {
+    const url = new URL(a.href, location.href);
+    const marker = "/file/";
+    const at = url.pathname.indexOf(marker);
+    if (at < 0) return;
+    let rel;
+    try { rel = decodeURIComponent(url.pathname.slice(at + marker.length)); } catch (e) { return; }
+    try {
+      await api("POST", vpath("open?path=" + encodeURIComponent(rel)));
+    } catch (e) {
+      toast(e.message);
+    }
+  }
+
   // --- Ereignisse --------------------------------------------------------------
   function bind() {
     $("tb-back").addEventListener("click", () => history.back());
@@ -621,7 +843,13 @@
         $("tb-lightbox").hidden = false;
         return;
       }
-      const a = e.target.closest("a.ext, a.file");
+      const file = e.target.closest("a.file");
+      if (file) {
+        e.preventDefault();
+        openFile(file);
+        return;
+      }
+      const a = e.target.closest("a.ext");
       if (a && !shell) {
         e.preventDefault();
         window.open(a.href, "_blank", "noopener");
@@ -634,6 +862,10 @@
       else if (e.key === "Escape") { closeSearch(); $("tb-lightbox").hidden = true; }
     });
     document.addEventListener("visibilitychange", () => { if (!document.hidden) maybeReindex(); });
+    themeSeg = segmented([["system", "System"], ["light", "Hell"], ["dark", "Dunkel"]], appearance().theme,
+      (v) => setAppearance({ theme: v }), "theme-seg", "Erscheinung");
+    $("tb-theme").replaceChildren(themeSeg.node);
+    mqDark.addEventListener("change", () => { if (S.overview) S.overview.appearanceChanged(); });
     window.addEventListener("hashchange", route);
   }
 
@@ -643,19 +875,44 @@
     reindex: () => reindex(true, false),
     windowFocused: maybeReindex,
     folderPicked(path) {
-      if (parseHash().view !== "setup") location.hash = "#/einrichtung";
-      setTimeout(() => {
-        if (setupPath) setupPath.value = path;
-        const name = $("tb-setup-name");
-        if (name && !name.value) name.placeholder = basename(path.replace(/\/+$/, ""));
-      }, 0);
+      if (parseHash().view !== "setup") { S.pendingSetup = path; location.hash = "#/einrichtung"; return; }
+      if (setupPath) setupPath.value = path;
+      const name = $("tb-setup-name");
+      if (name && !name.value) name.placeholder = basename(path.replace(/\/+$/, ""));
     },
+    // Ordner aus dem Finder aufs Fenster oder Dock-Symbol gezogen. note: Hinweis der Hülle (z. B. mehrere Ordner)
+    async folderDropped(path, note) {
+      await started;
+      if (note) toast(note);
+      const norm = (p) => String(p || "").normalize("NFC").replace(/\/+$/, "");
+      let vaults = [];
+      try { vaults = await api("GET", "/api/vaults"); } catch (e) { toast(e.message); return; }
+      const known = vaults.find((v) => norm(v.path) === norm(path));
+      if (known) {
+        S.vaults = vaults;
+        if (known.id !== S.active) {
+          S.active = known.id;
+          S.ui.active_vault = known.id;
+          S.open.clear();
+          saveUi();
+          renderVaultPicker();
+          await loadTree();
+        }
+        toast(`„${known.name}“ ist schon eingebunden.`);
+        if (parseHash().view === "home") route(); else location.hash = "#/";
+        return;
+      }
+      TheBrainApi.folderPicked(path);
+    },
+    notice(msg) { toast(String(msg || "")); },
   };
+  const TheBrainApi = window.TheBrain;
 
   async function start() {
     bind();
     try {
       S.ui = await api("GET", "/api/state");
+      applyAppearance();
       await loadVaults();
       await loadTree();
     } catch (e) {
@@ -666,5 +923,7 @@
     route();
   }
 
-  document.addEventListener("DOMContentLoaded", start);
+  let markStarted;
+  const started = new Promise((res) => { markStarted = res; });
+  document.addEventListener("DOMContentLoaded", () => start().finally(markStarted));
 })();

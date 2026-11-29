@@ -6,6 +6,8 @@
   <meta name="color-scheme" content="light dark">
   <title>The Brain 2.0</title>
   <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/figures.js" defer></script>
+  <script src="/static/overview.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body>
@@ -19,8 +21,12 @@
       </div>
       <nav class="tree" id="tb-tree" aria-label="Ordner"></nav>
       <div class="side-foot">
-        <a class="side-link" href="#/">Übersicht</a>
+        <a class="side-link" href="#/">Überblick</a>
         <a class="side-link" href="#/einstellungen">Einstellungen</a>
+      </div>
+      <div class="side-theme">
+        <span class="side-theme-label" id="tb-theme-label">Erscheinung</span>
+        <div id="tb-theme"></div>
       </div>
     </aside>
 
@@ -31,6 +37,7 @@
           <button type="button" class="icon-btn" id="tb-fwd" title="Vor (⌘])" aria-label="Vor">›</button>
         </div>
         <ol class="crumbs" id="tb-crumbs" aria-label="Pfad"></ol>
+        <div class="bar-tools" id="tb-bar-tools"></div>
         <button type="button" class="search-btn" id="tb-search-btn">Suchen <kbd>⌘K</kbd></button>
       </header>
       <div class="scroller" id="tb-scroller">
