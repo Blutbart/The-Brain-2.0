@@ -38,6 +38,8 @@ Nachbesserung aus der Abnahme (29.11.2026, ersetzt E5 und E6 teilweise):
 | E11 | Figur | Nur noch Schmuck außerhalb der Wolke: oben in der Seitenleiste und im Fundament der Schichten. Auswahl bleibt unter Einstellungen → Darstellung. |
 | E12 | Zahlen in der Wolke | Schalter „Zahlen in der Wolke“ unter Einstellungen → Darstellung, Standard aus. Die Zahlen stehen schon in der Seitenleiste neben den Ordnern. |
 | E13 | Maus-Seitentasten | Zurück- und Vor-Taste der Maus wirken wie ⌘[ und ⌘]. |
+| E14 | Größe und Aussehen der Mitte (zweite Abnahme) | Die Tresor-Wolke wird wie jeder Bereich nach ihren eigenen Notizen bemessen (etwas größer, kleine Mindestgröße) und sieht aus wie die Bereiche (Nebel oder Sternbild), nur rund, in der Leuchtfarbe und mit feinem Ring. Sie überdeckt keinen Bereich. |
+| E15 | Beenden | Wird die App von außen beendet, räumt sie auf wie bei ⌘Q (Rückgabewert 0, kein Neustart durch launchd). Der Kern beendet sich selbst, wenn die App weg ist. |
 
 Meine Vorschläge (im Thread genannt, nicht widersprochen; bitte beim Lesen prüfen):
 
@@ -230,7 +232,7 @@ Meine Vorschläge (im Thread genannt, nicht widersprochen; bitte beim Lesen prü
 ## Abnahme Stufe 3 (auf dem Mac)
 
 1. `sh mac/build.sh install` läuft durch, die App startet mit Version 0.3.0 (Über-Fenster).
-2. Startseite ist die Wolke: schwarzer Sternenhimmel, in der Mitte AI_OS als große Wolke in der Leuchtfarbe, die Bereiche als farbige Nebel im Kreis darum, feine Linien von der Mitte zu den Bereichen. Namen ohne Zahlen; mit „Zahlen in der Wolke: An“ erscheinen die Zahlen und stimmen mit der Seitenleiste überein. Das Raumschiff steht oben in der Seitenleiste.
+2. Startseite ist die Wolke: schwarzer Sternenhimmel, in der Mitte AI_OS als kleine Wolke in der Leuchtfarbe mit feinem Ring (Größe nach den Notizen direkt in AI_OS), die Bereiche als farbige Nebel im Kreis darum, feine Linien von der Mitte zu den Bereichen. Namen ohne Zahlen; mit „Zahlen in der Wolke: An“ erscheinen die Zahlen und stimmen mit der Seitenleiste überein. Das Raumschiff steht oben in der Seitenleiste.
 3. Zweimal neu einlesen (⌘R): jede Notiz bleibt an derselben Stelle.
 4. Maus über die Tresor-Wolke in der Mitte: Popup mit Kennzahlen. Maus über einen Punkt: Titel. Klick: Vorschau rechts mit Anfang der Notiz und Verweisen. Doppelklick: Leseansicht; ⌘[ und die Zurück-Taste der Maus führen zurück zur Wolke an dieselbe Stelle, die Vor-Taste wieder zur Notiz.
 5. Umschalter Schichten · Wolke · Liste: jede Ansicht erscheint, Klick auf eine Kugel-Säule springt zum Bereich in der Wolke. Nach Neustart ist die zuletzt gewählte Ansicht wieder da.
@@ -239,4 +241,4 @@ Meine Vorschläge (im Thread genannt, nicht widersprochen; bitte beim Lesen prü
 8. Einen Ordner aus dem Finder aufs Fenster ziehen: Einrichtung mit fertigem Pfad, erst „Einbinden“ bindet ein. Dasselbe aufs Dock-Symbol. AI_OS erneut ziehen: die App wechselt nur zum Tresor.
 9. Tresor-Einstellungen: Bereiche nach Tags, neu einlesen: die Wolke zeigt Tag-Bereiche.
 10. Kleinpunkte: Wikipedia-Link mit Klammern funktioniert; PDF-Link öffnet in Vorschau; eine Notiz mit offenem `<details>` zeigt den Rest; erstes Einlesen eines großen Ordners zeigt einen Balken; Suche ohne Index zeigt den Hinweis.
-11. App beenden: `pgrep -fl "thebrain serve"` zeigt nichts.
+11. App beenden: `pgrep -fl "thebrain serve"` zeigt nichts. Ebenso nach `pkill -TERM -x TheBrain` (die App startet nicht neu) und nach Sofort beenden in der Aktivitätsanzeige (der Kern verschwindet nach etwa einer Sekunde).

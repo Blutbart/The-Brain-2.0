@@ -103,8 +103,8 @@
       let world = center * 1.6;
       clusters.forEach((c) => { world = Math.max(world, Math.hypot(c.x, c.y) + c.r * 1.5 + 60); });
       // Schmuck: Nebelflecken und Staub je Bereich, Startwert aus der Bereichs-Kennung
-      // Die Tresor-Wolke in der Mitte bekommt Staub nach ihrer Fläche, damit sie auch mit wenigen Notizen groß wirkt
-      const dustWant = (c) => Math.round(c.center ? Math.max(c.count * 2.2 + 60, (c.r / 16) ** 2 * 3) : c.count * 2.2 + 60);
+      // Die Tresor-Wolke in der Mitte sieht aus wie ein Bereich (nur rund statt gestreckt, in der Leuchtfarbe)
+      const dustWant = (c) => Math.round(c.count * 2.2 + 60);
       const want = clusters.reduce((s, c) => s + dustWant(c), 0);
       const dustScale = want > DUST_MAX ? DUST_MAX / want : 1;
       clusters.forEach((c) => {
@@ -251,7 +251,7 @@
       // feine Linien vom Rand der Tresor-Wolke zu den Bereichen
       g.lineWidth = 1;
       g.strokeStyle = D ? "rgba(200,210,230,.22)" : "rgba(40,50,70,.18)";
-      const C = d.center * 0.85;
+      const C = d.center * 1.15; // ab dem feinen Ring um die Mitte
       d.clusters.forEach((c) => {
         if (c.center) return;
         const dd = Math.hypot(c.x, c.y) || 1, ux = c.x / dd, uy = c.y / dd;
@@ -336,11 +336,14 @@
         bg.addColorStop(0, "#ffffff"); bg.addColorStop(1, "#e6ebf4");
         ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
       }
-      // sanftes Leuchten der Tresor-Wolke
-      const pulse = mot ? 0.5 + 0.5 * Math.sin(t * 1.1) : 0.5, hr = d.center * k * 1.25, hc = glowRGB(D);
+      // sanftes Leuchten der Tresor-Wolke, reicht nicht über CENTER_CLEAR (layout.py) hinaus
+      const pulse = mot ? 0.5 + 0.5 * Math.sin(t * 1.1) : 0.5, hr = d.center * k * 1.35, hc = glowRGB(D);
       const hg = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(1, hr));
-      hg.addColorStop(0, `rgba(${hc},${D ? 0.28 + 0.10 * pulse : 0.16 + 0.05 * pulse})`); hg.addColorStop(1, `rgba(${hc},0)`);
+      hg.addColorStop(0, `rgba(${hc},${D ? 0.14 + 0.06 * pulse : 0.09 + 0.03 * pulse})`); hg.addColorStop(1, `rgba(${hc},0)`);
       ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(cx, cy, Math.max(1, hr), 0, 7); ctx.fill();
+      // feiner Ring hebt die Mitte als Tresor hervor
+      ctx.strokeStyle = `rgba(${hc},${D ? 0.35 : 0.4})`; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(cx, cy, Math.max(2, d.center * k * 1.15), 0, 7); ctx.stroke();
       // Nebel, Staub, Punkte aus dem Zwischenspeicher
       if (T) ctx.setTransform(T.q, 0, 0, T.q, T.ox * st.dpr, T.oy * st.dpr);
       else ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -379,9 +382,9 @@
         ctx.strokeStyle = D ? "rgba(3,6,15,.85)" : "rgba(243,245,250,.9)"; ctx.strokeText(txt, x, y);
         ctx.fillStyle = D ? "rgba(235,242,255,.9)" : "#1c2533"; ctx.fillText(txt, x, y);
       });
-      // Name des Tresors unten in der Tresor-Wolke
+      // Name des Tresors knapp unter der Tresor-Wolke
       if (d.mid) {
-        const [x, y] = scr(0, d.mid.r * 0.78);
+        const [x, y0] = scr(0, d.mid.r * 1.15), y = y0 + 13;
         if (x > -300 && x < W + 300 && y > -20 && y < H + 20) {
           ctx.font = "700 16px -apple-system,BlinkMacSystemFont,sans-serif"; ctx.textAlign = "center";
           const txt = appearance().counts ? d.mid.label + "  " + fmt(d.stats ? d.stats.notes : d.mid.count) : d.mid.label;

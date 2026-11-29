@@ -8,7 +8,8 @@ from pathlib import Path
 from tests.helpers import make_vault
 from thebrain.config import add_vault, vault_data_dir
 from thebrain.indexer import run_index
-from thebrain.layout import CENTER_MIN, GAP, STRETCH_R, STRETCH_T, VERSION, compute_layout, ring_order
+from thebrain.layout import (CENTER_CLEAR, CENTER_GROW, CENTER_MIN, GAP, K, NEIGHBOUR_CLEAR, R_PAD, STRETCH_R,
+                             STRETCH_T, VERSION, compute_layout, ring_order)
 
 
 def make_graph(sizes: dict, seed: int = 1) -> dict:
@@ -67,9 +68,9 @@ class LayoutTests(unittest.TestCase):
             by_id = {c["id"]: c for c in ring(lay)}
             order = [by_id[c["id"]] for c in ring_order(ring(lay))]
             mid = center(lay)
-            for c in order:  # kein Bereich ragt in die Tresor-Wolke
-                self.assertGreaterEqual(math.hypot(c["x"], c["y"]) - c["r"] * STRETCH_R + 0.02,
-                                        mid["r"] + GAP, sizes)
+            for c in order:  # kein Bereich (samt Nebelrand) ragt in die Tresor-Wolke samt Leuchten
+                self.assertGreaterEqual(math.hypot(c["x"], c["y"]) - c["r"] * STRETCH_R * NEIGHBOUR_CLEAR + 0.02,
+                                        mid["r"] * CENTER_CLEAR + GAP, sizes)
             if len(order) < 2:
                 continue
             for j in range(len(order)):
@@ -127,9 +128,9 @@ class LayoutTests(unittest.TestCase):
         mid = center(lay)
         self.assertEqual((mid["id"], mid["label"], mid["count"], mid["x"], mid["y"]), ("", "Mein Tresor", 30, 0, 0))
         self.assertEqual(lay["center_r"], mid["r"])
-        # groß: mindestens so groß wie der größte Bereich im Ring
-        self.assertGreaterEqual(mid["r"], max(c["r"] for c in ring(lay)))
-        self.assertGreaterEqual(mid["r"], CENTER_MIN)
+        # Größe nach eigener Notizzahl wie jeder Bereich, etwas hervorgehoben, nicht nach den Nachbarn
+        self.assertAlmostEqual(mid["r"], max(CENTER_MIN, (K * math.sqrt(30) + R_PAD) * CENTER_GROW), places=1)
+        self.assertLess(mid["r"], max(c["r"] for c in ring(lay)))
         # Notizen direkt im Tresor liegen in der Mitte, ungestreckt im Kreis
         root_ids = {n["id"] for n in g["nodes"] if n["cluster"] == ""}
         for n in lay["nodes"]:
@@ -143,6 +144,11 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual((mid["id"], mid["label"], mid["count"], mid["x"], mid["y"]), ("", "Wissen", 0, 0, 0))
         g.pop("vault")
         self.assertEqual(center(compute_layout(g))["label"], "Tresor")
+
+    def test_center_small_with_few_root_notes(self):
+        lay = compute_layout(make_graph({"": 2, "riesig": 2000, "klein": 3}))
+        self.assertEqual(center(lay)["r"], CENTER_MIN)
+        self.assertLess(CENTER_MIN, K * math.sqrt(10) + R_PAD)  # Mindestgröße wie ein Bereich mit 10 Notizen
 
     def test_center_grows_with_root_notes(self):
         small = center(compute_layout(make_graph({"": 10, "a": 5})))["r"]

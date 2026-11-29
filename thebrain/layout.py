@@ -8,8 +8,10 @@ import hashlib
 import math
 
 VERSION = 2
-CENTER_MIN = 120    # kleinster Radius der Tresor-Wolke in der Mitte
-CENTER_GROW = 1.15  # die Tresor-Wolke ist mindestens so groß wie der größte Bereich, etwas größer
+CENTER_MIN = 50     # kleinster Radius der Tresor-Wolke in der Mitte (etwa ein Bereich mit 8 Notizen)
+CENTER_GROW = 1.2   # die Tresor-Wolke wird wie ein Bereich nach ihren Notizen bemessen, etwas hervorgehoben
+CENTER_CLEAR = 1.35  # so weit reicht das Leuchten der Mitte (je Radius); dahinter beginnt der Ring
+NEIGHBOUR_CLEAR = 1.3  # so weit reicht der Nebel eines Bereichs zur Mitte hin (je gestrecktem Radius)
 K = 16              # Radius je Bereich: K * sqrt(Anzahl) + R_PAD
 R_PAD = 10
 GAP = 10            # Abstand zwischen Bereichen im Ring
@@ -60,7 +62,7 @@ def compute_layout(graph: dict) -> dict:
 
     radius = {c["id"]: K * math.sqrt(c["count"]) + R_PAD for c in others}
     max_r = max(radius.values(), default=0.0)
-    center_r = max(CENTER_MIN, K * math.sqrt(root["count"]) + R_PAD, max_r * CENTER_GROW)
+    center_r = max(CENTER_MIN, (K * math.sqrt(root["count"]) + R_PAD) * CENTER_GROW)
     radius[""] = center_r
     color = {c["id"]: k % COLORS for k, c in enumerate(sorted(others, key=lambda c: (-c["count"], c["id"])))}
     color[""] = -1
@@ -71,8 +73,8 @@ def compute_layout(graph: dict) -> dict:
         r = radius[c["id"]]
         angles.append((acc + r * SPACE + GAP / 2) / circ * 2 * math.pi - math.pi / 2)
         acc += 2 * r * SPACE + GAP
-    # innerster Bereich (Ring - IN_SHIFT, nach innen gestreckt) bleibt GAP vor dem Rand der Mitte
-    ring = max(circ / (2 * math.pi), center_r + GAP + max_r * STRETCH_R + IN_SHIFT)
+    # innerster Bereich (Ring - IN_SHIFT, nach innen gestreckt, samt Nebelrand) bleibt GAP vor dem Leuchten der Mitte
+    ring = max(circ / (2 * math.pi), center_r * CENTER_CLEAR + GAP + max_r * STRETCH_R * NEIGHBOUR_CLEAR + IN_SHIFT)
     if len(order) > 1:
         # Die Sehne ist kürzer als der Bogen: Ring so weit vergrößern, dass Nachbarn sich nicht überlappen.
         # Abstand zweier Punkte mit Radius >= ring - IN_SHIFT und Winkel t <= π ist >= 2 (ring - IN_SHIFT) sin(t/2).

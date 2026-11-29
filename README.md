@@ -25,6 +25,8 @@ Danach öffnet die App normal per Doppelklick. Über das App-Menü lässt sie si
 | ⌘[ / ⌘] | zurück / vor (auch die Seitentasten der Maus) |
 | ⌘+ / ⌘− / ⌘0 | Schrift größer / kleiner / Originalgröße |
 
+Beendet man die App von außen (Aktivitätsanzeige, `kill`, Abmelden), räumt sie wie bei ⌘Q auf; der Kern beendet sich auch dann, wenn die App abstürzt.
+
 Die App liest den Tresor beim Start, per ⌘R und wenn das Fenster nach vorn kommt (höchstens einmal pro Minute) neu ein. Ausschlüsse, Bereiche des Überblicks und den Katalog stellst du unter **Einstellungen → Tresor** ein.
 
 Weitere Ordner bindest du ein, indem du sie aus dem Finder aufs Fenster oder aufs Dock-Symbol ziehst. Es öffnet sich die Einrichtung mit fertigem Pfad; eingebunden wird erst, wenn du „Einbinden und einlesen“ drückst. Ein schon eingebundener Ordner wechselt nur zu diesem Tresor.
@@ -33,7 +35,7 @@ Weitere Ordner bindest du ein, indem du sie aus dem Finder aufs Fenster oder auf
 
 Die Startseite zeigt den Tresor in drei Ansichten, umschaltbar oben rechts. Die zuletzt gewählte Ansicht merkt sich die App.
 
-- **Wolke** (Standard): jede Notiz ist ein leuchtender Punkt. In der Mitte steht der Tresor selbst als große Wolke (dort liegen die Notizen direkt im Tresor bzw. ohne Tag), die Bereiche umkreisen ihn als farbige Nebel. Die Lage berechnet der Kern fest; nach dem Neu-Einlesen steht jede Notiz an derselben Stelle. Große Punkte haben viele Rückverweise.
+- **Wolke** (Standard): jede Notiz ist ein leuchtender Punkt. In der Mitte steht der Tresor selbst als Wolke in der Leuchtfarbe mit feinem Ring (dort liegen die Notizen direkt im Tresor bzw. ohne Tag; ihre Größe richtet sich wie bei jedem Bereich nach der Zahl dieser Notizen). Die Bereiche umkreisen ihn als farbige Nebel. Die Lage berechnet der Kern fest; nach dem Neu-Einlesen steht jede Notiz an derselben Stelle. Große Punkte haben viele Rückverweise.
   - Maus über einem Punkt: Titel und Bereich. Maus über der Tresor-Wolke: Kennzahlen des Tresors.
   - Klick: Vorschau rechts mit Anfang der Notiz und Verweisen in beide Richtungen. Doppelklick oder „In Leseansicht öffnen“: Leseansicht; ⌘[ führt an dieselbe Stelle der Wolke zurück.
   - Mausrad zoomt um den Zeiger, Ziehen verschiebt, Doppelklick ins Leere zeigt wieder alles. Tasten: `+` / `-` / `0` zoomen, Esc schließt die Vorschau.
