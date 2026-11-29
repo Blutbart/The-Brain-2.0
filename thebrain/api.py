@@ -125,6 +125,7 @@ def remove_vault(home, vault_id: str) -> None:
 _locks: dict = {}
 _last_run: dict = {}
 _progress: dict = {}  # (home, vault_id) -> {"running", "done", "total"}
+_gen: dict = {}  # (home, vault_id) -> Zahl der erfolgreichen Einlese-Läufe (die Oberfläche merkt so Änderungen)
 _locks_guard = threading.Lock()
 
 
@@ -133,7 +134,9 @@ def progress_view(home, vault_id: str) -> dict:
     _vault(home, vault_id)
     with _locks_guard:
         p = _progress.get((str(home), vault_id))
-        return dict(p) if p else {"running": False, "done": 0, "total": 0}
+        out = dict(p) if p else {"running": False, "done": 0, "total": 0}
+        out["gen"] = _gen.get((str(home), vault_id), 0)
+        return out
 
 
 def reindex(home, vault_id: str, *, clock=time.monotonic, min_interval: float = 30.0, force: bool = False) -> dict:
@@ -165,6 +168,8 @@ def reindex(home, vault_id: str, *, clock=time.monotonic, min_interval: float = 
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
         os.replace(tmp, f)
         _last_run[key] = now
+        with _locks_guard:
+            _gen[key] = _gen.get(key, 0) + 1
         return {"skipped": False, "report": data}
     finally:
         with _locks_guard:

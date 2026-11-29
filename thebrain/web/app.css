@@ -611,3 +611,5 @@ details.callout > summary { cursor: default; }
 .plain-list li.empty { color: var(--muted); }
 .plain-list .muted { color: var(--muted); font-size: 12.5px; flex: 1; }
 .plain-list .in { color: var(--muted); font-size: 12.5px; }
+.folder-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+@media (max-width: 760px) { .folder-grid { grid-template-columns: 1fr; } }

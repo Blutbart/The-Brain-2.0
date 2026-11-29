@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import api, state
+from . import api, state, watch
 from .config import load_registry
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -396,13 +396,28 @@ def serve(home: Path, port: int = 0, token: "str | None" = None, open_browser: b
     pid = parent_pid(os.environ)
     if pid:
         threading.Thread(target=watch_parent, args=(pid, stop), daemon=True).start()
-    threading.Thread(target=_index_all, args=(home,), daemon=True).start()
+    watch_stop = threading.Event()
+
+    def start_watch():
+        def reindex(vid: str) -> bool:
+            try:
+                return not api.reindex(home, vid, force=True).get("skipped")
+            except api.ApiError as e:
+                log.error("Einlesen %s fehlgeschlagen: %s", vid, e.message)
+                return False
+        w = watch.Watcher(home, reindex)
+        w.tick()  # Ausgangsstand vor dem ersten Einlesen: Änderungen währenddessen gehen nicht verloren
+        _index_all(home)
+        watch.run(w, watch_stop)
+
+    threading.Thread(target=start_watch, daemon=True).start()
     if open_browser:
         import webbrowser
         webbrowser.open(url)
     try:
         server.serve_forever()
     finally:
+        watch_stop.set()
         server.server_close()
         log.info("Server beendet")
     return 0

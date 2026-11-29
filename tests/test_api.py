@@ -145,10 +145,18 @@ class ApiTests(unittest.TestCase):
 
     def test_progress_view_idle(self):
         p = api.progress_view(self.home, self.vid)
-        self.assertEqual(p, {"running": False, "done": 5, "total": 5})
+        self.assertEqual(p, {"running": False, "done": 5, "total": 5, "gen": 1})
         other = make_vault(Path(self.tmp.name) / "Leer", {"a.txt": "x"})
         vid = config.add_vault(self.home, other).id
-        self.assertEqual(api.progress_view(self.home, vid), {"running": False, "done": 0, "total": 0})
+        self.assertEqual(api.progress_view(self.home, vid), {"running": False, "done": 0, "total": 0, "gen": 0})
+
+    def test_progress_has_generation(self):
+        self.assertEqual(api.progress_view(self.home, self.vid)["gen"], 1)
+        api.reindex(self.home, self.vid, force=True)
+        self.assertEqual(api.progress_view(self.home, self.vid)["gen"], 2)
+        api.reindex(self.home, self.vid, clock=lambda: 0.0)  # gedrosselt: kein neuer Lauf
+        api.reindex(self.home, self.vid, clock=lambda: 1.0)
+        self.assertEqual(api.progress_view(self.home, self.vid)["gen"], 3)
         with self.assertRaises(api.ApiError) as cm:
             api.progress_view(self.home, "gibtsnicht")
         self.assertEqual(cm.exception.status, 404)
@@ -172,11 +180,11 @@ class ApiTests(unittest.TestCase):
             t.start()
             try:
                 self.assertTrue(started.wait(10))
-                self.assertEqual(api.progress_view(self.home, self.vid), {"running": True, "done": 0, "total": 5})
+                self.assertEqual(api.progress_view(self.home, self.vid), {"running": True, "done": 0, "total": 5, "gen": 1})
             finally:
                 release.set()
                 t.join(10)
-        self.assertEqual(api.progress_view(self.home, self.vid), {"running": False, "done": 5, "total": 5})
+        self.assertEqual(api.progress_view(self.home, self.vid), {"running": False, "done": 5, "total": 5, "gen": 2})
 
     def test_search_without_index_409(self):
         (self.home / "vaults" / self.vid / "index.sqlite").unlink()

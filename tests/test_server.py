@@ -263,7 +263,7 @@ class ServerTests(unittest.TestCase):
 
     def test_progress_route(self):
         status, p = self.c.json("GET", f"/api/v/{self.vid}/progress")
-        self.assertEqual((status, p), (200, {"running": False, "done": 2, "total": 2}))
+        self.assertEqual((status, p), (200, {"running": False, "done": 2, "total": 2, "gen": 1}))
         status, _ = self.c.json("GET", "/api/v/unbekannt/progress")
         self.assertEqual(status, 404)
 

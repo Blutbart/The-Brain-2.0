@@ -19,6 +19,8 @@
     pendingSetup: null,  // Pfad für die Einrichtung (Ordner gewählt oder hineingezogen)
     figureVersion: 0,
     sideOpen: { fav: true, recent: false },
+    gen: {},             // Tresor -> zuletzt gesehener Einlese-Lauf (für automatisches Neu-Einlesen)
+    busy: false,         // true, solange eine Planung bearbeitet wird: dann nichts von außen neu zeichnen
   };
   const APPEARANCE_DEFAULT = { theme: "system", figure: "ship", glow: "orange", style: "nebula", motion: true, counts: false };
   const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -613,6 +615,13 @@
     const depth = el("input", { type: "number", min: "1", max: "10", value: String(v.cluster_depth) });
     const minSize = el("input", { type: "number", min: "1", max: "1000", value: String(v.cluster_min_size) });
     const cat = el("input", { type: "checkbox", checked: v.catalog });
+    const watchBox = el("input", { type: "checkbox", checked: v.watch !== false });
+    const FOLDERS = [["inbox_dir", "Posteingang", "Hier landet die Schnellerfassung."],
+      ["plan_dir", "Vorplanung", "Hier liegen deine Planungen, je eine Markdown-Datei mit Bilderordner."],
+      ["project_dir", "Projekte", "Hier entstehen neue Projektordner aus einer Planung."],
+      ["template_dir", "Vorlagen", "Liegen hier Projekt-CLAUDE.md oder Projekt-STATUS.md, nutzt die App sie für neue Projekte."]];
+    const folderInputs = {};
+    FOLDERS.forEach(([k]) => { folderInputs[k] = el("input", { type: "text", value: v[k] || "" }); });
     let clusterMode = v.cluster_mode || "folder";
     const modeSeg = segmented([["folder", "Ordnern"], ["tag", "Tags"]], clusterMode, (m) => {
       clusterMode = m;
@@ -642,6 +651,8 @@
         await api("PATCH", "/api/v/" + encodeURIComponent(v.id), {
           name: name.value, exclude: rules, cluster_depth: parseInt(depth.value, 10),
           cluster_min_size: parseInt(minSize.value, 10), catalog: cat.checked, cluster_mode: clusterMode,
+          watch: watchBox.checked,
+          ...Object.fromEntries(FOLDERS.map(([k]) => [k, folderInputs[k].value])),
         });
         status.textContent = "Gespeichert. Wird neu eingelesen …";
         await reindex(true, true);
@@ -698,6 +709,12 @@
         el("small", {}, "Nach Tags: jede Notiz kommt in den Bereich ihres ersten Tags (alphabetisch), Notizen ohne Tag in einen eigenen Bereich.")),
       folderOpts,
       el("label", { class: "check" }, cat, el("span", {}, "Katalog INDEX.md im Tresor pflegen")),
+      el("label", { class: "check" }, watchBox, el("span", {}, "Bei Dateiänderungen automatisch neu einlesen",
+        el("br"), el("small", { class: "help" }, "Die App schaut alle paar Sekunden auf Änderungszeiten, ohne Inhalte zu lesen."))),
+      el("h2", {}, "Ordner für die App"),
+      el("p", { class: "help" }, "In diese Ordner schreibt die App, aber nur nach einem Klick von dir. Sie legt nur neue Dateien an und löscht nie etwas. Fehlt ein Ordner, wird er beim ersten Mal angelegt. Pfade gelten relativ zum Tresor, z. B. „00 Posteingang“."),
+      el("div", { class: "folder-grid" }, FOLDERS.map(([k, label, help]) => el("label", { class: "field" },
+        el("span", {}, label), folderInputs[k], el("small", {}, help)))),
       el("div", { class: "row" },
         el("button", { type: "button", class: "btn primary", onclick: save }, "Speichern und neu einlesen"),
         el("button", { type: "button", class: "btn", onclick: async () => {
@@ -859,6 +876,7 @@
     try {
       const res = await api("POST", vpath("index") + (force ? "?force=1" : "")).finally(stop);
       if (!res.skipped) {
+        S.gen[vid] = undefined; // eigener Lauf: nächste Abfrage nimmt den Stand als Ausgang
         await loadTree();
         await loadVaults();
         if (!quiet) toast(`${res.report.notes} Notizen eingelesen.`);
@@ -871,6 +889,39 @@
     } finally {
       reindexing = false;
     }
+  }
+
+  // Automatisches Neu-Einlesen: der Kern liest bei Dateiänderungen selbst neu ein. Die Oberfläche fragt alle 4 s
+  // (nur sichtbar), ob ein neuer Lauf fertig ist, und aktualisiert dann Seitenleiste und Überblick.
+  let pollTimer = 0;
+  function pollChanges() {
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(async () => {
+      const vid = S.active;
+      if (vid && !document.hidden && !reindexing) {
+        try {
+          const p = await api("GET", vpath("progress"));
+          const seen = S.gen[vid];
+          if (seen === undefined || p.gen < seen) S.gen[vid] = p.gen;
+          else if (p.gen > seen && !p.running && vid === S.active) {
+            S.gen[vid] = p.gen;
+            await changedOutside();
+          }
+        } catch (e) { /* nur eine Zugabe */ }
+      }
+      pollChanges();
+    }, 4000);
+  }
+
+  async function changedOutside() {
+    await loadTree();
+    await loadVaults();
+    if (S.busy) return;
+    const r = parseHash();
+    if (r.view === "home") showHome();
+    else if (r.view === "orphans") showOrphans();
+    else if (r.view === "plans") route();
+    else if (r.view === "note" && !S.titles.has(r.id)) showNote(r.id, r.anchor);
   }
 
   function maybeReindex() {
@@ -1082,6 +1133,7 @@
     }
     S.lastReindex = Date.now(); // der Kern liest beim Start ohnehin alles ein
     route();
+    pollChanges();
   }
 
   let markStarted;
