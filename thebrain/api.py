@@ -531,6 +531,66 @@ def delete_figure(home) -> dict:
     return {"ok": True}
 
 
+# --- Vorplanung -----------------------------------------------------------------------
+def _plan_call(fn, *args, **kw):
+    from . import plans, vaultwrite
+    try:
+        return fn(*args, **kw)
+    except plans.NotAPlan as e:
+        raise ApiError(403, str(e)) from None
+    except vaultwrite.WriteConflict as e:
+        raise ApiError(409, str(e) + " Bitte neu laden, deine Änderungen sind noch im Fenster.") from None
+    except FileNotFoundError as e:
+        raise ApiError(404, str(e) if str(e) else "Nicht gefunden.") from None
+    except (ValueError, FileExistsError) as e:
+        raise ApiError(400, str(e)) from None
+    except OSError as e:
+        raise ApiError(500, f"Dateifehler: {e.strerror or e}") from None
+
+
+def plans_view(home, vault_id: str) -> dict:
+    from . import plans
+    v = _vault(home, vault_id)
+    return {"folder": v.plan_dir, "plans": _plan_call(plans.list_plans, Path(v.path), v)}
+
+
+def plan_create(home, vault_id: str, body, now=None) -> dict:
+    from datetime import datetime
+    from . import plans
+    v = _vault(home, vault_id)
+    title = body.get("title", "") if isinstance(body, dict) else ""
+    if not isinstance(title, str):
+        raise ApiError(400, "Ungültiger Titel.")
+    return _plan_call(plans.create_plan, Path(v.path), v, title, now or datetime.now())
+
+
+def plan_view(home, vault_id: str, plan_id: str) -> dict:
+    from . import plans
+    v = _vault(home, vault_id)
+    return _plan_call(plans.load_plan, Path(v.path), v, plan_id)
+
+
+def plan_save(home, vault_id: str, plan_id: str, body) -> dict:
+    from . import plans
+    v = _vault(home, vault_id)
+    if not isinstance(body, dict) or not isinstance(body.get("fp"), str):
+        raise ApiError(400, "Ungültige Anfrage.")
+    return _plan_call(plans.save_plan, Path(v.path), v, plan_id, body.get("blocks"), body["fp"],
+                      title=body.get("title"), status=body.get("status"))
+
+
+def plan_add_image(home, vault_id: str, plan_id: str, data: bytes) -> dict:
+    from . import plans
+    v = _vault(home, vault_id)
+    return _plan_call(plans.add_image, Path(v.path), v, plan_id, data)
+
+
+def plan_image(home, vault_id: str, plan_id: str, name: str):
+    from . import plans
+    v = _vault(home, vault_id)
+    return _plan_call(plans.image_path, Path(v.path), v, plan_id, name)
+
+
 # --- Schnellerfassung -----------------------------------------------------------------
 CAPTURE_MAX_BODY = 30 * 1024 * 1024
 

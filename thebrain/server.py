@@ -233,6 +233,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.reindex(home, vid, force=q("force") == "1"))
             elif sub == "open" and m == "POST":
                 return self._open(vid, q("path"))
+            elif sub == "plans" and m == "POST":
+                return self._json(200, api.plan_create(home, vid, self._body()))
+            elif sub == "plan" and m == "PUT":
+                return self._json(200, api.plan_save(home, vid, q("id"), self._body()))
+            elif sub == "plan/image" and m == "PUT":
+                if self._raw_error:
+                    raise self._raw_error
+                return self._json(200, api.plan_add_image(home, vid, q("id"), self._raw))
             elif sub == "capture" and m == "POST":
                 res = api.capture_note(home, vid, self._body())
                 self._reindex_later(vid)
@@ -248,6 +256,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, api.preview_view(home, vid, q("id")))
                 if sub == "layers":
                     return self._json(200, api.layers_view(home, vid))
+                if sub == "plans":
+                    return self._json(200, api.plans_view(home, vid))
+                if sub == "plan":
+                    return self._json(200, api.plan_view(home, vid, q("id")))
+                if sub == "plan/image":
+                    p, ctype = api.plan_image(home, vid, q("id"), q("name"))
+                    return self._send(200, p.read_bytes(), ctype, {"Cache-Control": "no-cache"})
                 if sub == "orphans":
                     return self._json(200, api.orphans_view(home, vid))
                 if sub == "progress":
