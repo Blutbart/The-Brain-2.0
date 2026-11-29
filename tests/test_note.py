@@ -84,3 +84,25 @@ class NoteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CleanTitleTests(unittest.TestCase):
+    def test_title_html_entities(self):
+        self.assertEqual(parse('---\ntitel: "Plan&#32;A"\n---\n').title, "Plan A")
+        self.assertEqual(parse("# Fisch &amp; Chips\n").title, "Fisch & Chips")
+        self.assertEqual(parse("# &amp;#32;Haus\n").title, "Haus")
+
+    def test_title_strips_markdown(self):
+        self.assertEqual(parse("# **Haus** [[Garten|Beet]]\n").title, "Haus Beet")
+        self.assertEqual(parse("# `Code` und [Link](http://x) __fett__ [[Ziel]]\n").title,
+                         "Code und Link fett Ziel")
+
+    def test_title_c_sharp(self):
+        self.assertEqual(parse("# C#\n").title, "C#")
+
+    def test_filename_title_not_cleaned(self):
+        self.assertEqual(parse("text", path="a/**b**.md").title, "**b**")
+
+    def test_clean_title_function(self):
+        from thebrain.note import clean_title
+        self.assertEqual(clean_title("  a \t  b  "), "a b")

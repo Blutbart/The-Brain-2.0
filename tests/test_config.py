@@ -80,3 +80,14 @@ class NfdNameTests(unittest.TestCase):
             v = config.add_vault(Path(t) / "home", folder)
             self.assertEqual(v.id, "groesse")
             self.assertEqual(v.name, "Größe")
+
+
+class ClusterFieldTests(unittest.TestCase):
+    def test_old_registry_without_cluster_fields_loads(self):
+        import json
+        with tempfile.TemporaryDirectory() as t:
+            home = Path(t)
+            (home / "vaults.json").write_text(json.dumps({"vaults": [{"id": "a", "name": "A", "path": "/x"}]}),
+                                              encoding="utf-8")
+            v = config.load_registry(home)[0]
+            self.assertEqual((v.cluster_depth, v.cluster_min_size), (2, 3))

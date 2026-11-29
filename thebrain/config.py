@@ -26,6 +26,8 @@ class VaultConfig:
     path: str
     exclude: list = field(default_factory=lambda: list(DEFAULT_EXCLUDE))
     cluster_mode: str = "folder"
+    cluster_depth: int = 2
+    cluster_min_size: int = 3
     catalog_path: "str | None" = "INDEX.md"
     catalog_top_n: int = 10
     title_keys: list = field(default_factory=lambda: ["titel", "title"])

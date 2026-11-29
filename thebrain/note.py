@@ -1,4 +1,5 @@
 """Notiz-Parser: liest Kopfbereich, Titel, Tags und Verweise aus Markdown-Bytes."""
+import html
 import posixpath
 import re
 import unicodedata
@@ -99,10 +100,10 @@ _EMBED = re.compile(r"!\[\[([^\]\n]+?)\]\]")
 _MDLINK = re.compile(r"(?<!!)\[[^\]\n]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 _TAG = re.compile(r"(?<![\w#/&])#([^\W\d][\w/-]*)")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s")
-_H1 = re.compile(r"^#\s+(.+?)\s*#*\s*$")
+_H1 = re.compile(r"^#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
 
 
-def _strip_code(body: str) -> str:
+def _strip_code(body: str, inline: bool = True) -> str:
     """Ersetzt Code-Blöcke und Inline-Code durch Leerzeilen/Leerraum."""
     out, in_fence, marker = [], False, ""
     for line in body.splitlines():
@@ -114,8 +115,24 @@ def _strip_code(body: str) -> str:
                 in_fence = False
             out.append("")
             continue
-        out.append("" if in_fence else _INLINE_CODE.sub(" ", line))
+        out.append("" if in_fence else (_INLINE_CODE.sub(" ", line) if inline else line))
     return "\n".join(out)
+
+
+_ENTITY_LEFT = re.compile(r"&#\d+;|&#x[0-9a-fA-F]+;|&[a-zA-Z]+;")
+_T_WIKI = re.compile(r"\[\[([^\]\n|]*)(?:\|([^\]\n]*))?\]\]")
+_T_MDLINK = re.compile(r"\[([^\]\n]*)\]\([^)\n]*\)")
+
+
+def clean_title(s: str) -> str:
+    """HTML-Zeichen auflösen, Markdown entfernen, Leerraum zusammenfassen."""
+    s = html.unescape(s)
+    if _ENTITY_LEFT.search(s):
+        s = html.unescape(s)
+    s = _T_WIKI.sub(lambda m: m.group(2) if m.group(2) is not None else m.group(1), s)
+    s = _T_MDLINK.sub(lambda m: m.group(1), s)
+    s = s.replace("**", "").replace("__", "").replace("`", "")
+    return " ".join(s.split())
 
 
 def _tag_values(value) -> list:
@@ -157,13 +174,13 @@ def parse_note(path: str, raw: bytes, title_keys: Sequence[str], tag_keys: Seque
         if isinstance(val, list):
             val = ", ".join(val)
         if val:
-            title = _nfc(str(val).strip())
+            title = clean_title(_nfc(str(val).strip()))
             break
     if not title:
-        for line in clean.splitlines():
+        for line in _strip_code(body, inline=False).splitlines():
             m = _H1.match(line)
             if m:
-                title = _nfc(m.group(1).strip())
+                title = clean_title(_nfc(m.group(1).strip()))
                 break
     if not title:
         title = posixpath.basename(note_id)

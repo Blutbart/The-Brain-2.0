@@ -66,14 +66,55 @@ def resolve_links(notes: list) -> Resolution:
     )
 
 
-def cluster_of(note: Note, mode: str) -> str:
-    if mode == "tag":
-        return sorted(note.tags, key=str.casefold)[0] if note.tags else ""
-    return posixpath.dirname(note.path)
+def _parent(c: str) -> str:
+    return c.rsplit("/", 1)[0] if "/" in c else ""
 
 
-def _label(cluster_id: str, vault_name: str) -> str:
-    return cluster_id.rsplit("/", 1)[-1] if cluster_id else vault_name
+def cluster_map(notes: list, vault: VaultConfig) -> dict:
+    """Notiz-id -> Cluster-id. Ordner bis cluster_depth, zu kleine Cluster gehen im Oberordner auf."""
+    if vault.cluster_mode == "tag":
+        return {n.id: (sorted(n.tags, key=str.casefold)[0] if n.tags else "") for n in notes}
+    depth = max(int(vault.cluster_depth), 1)
+    result = {}
+    for n in notes:
+        d = posixpath.dirname(n.path)
+        result[n.id] = "/".join(d.split("/")[:depth]) if d else ""
+    min_size = int(vault.cluster_min_size)
+    while True:
+        counts: dict = {}
+        for c in result.values():
+            counts[c] = counts.get(c, 0) + 1
+        small = [c for c in counts if c and counts[c] < min_size]
+        if not small:
+            return result
+        # tiefste zuerst, dann alphabetisch; ein Schritt pro Runde, dann neu zählen
+        victim = sorted(small, key=lambda c: (-c.count("/"), c))[0]
+        target = _parent(victim)
+        for k, c in result.items():
+            if c == victim:
+                result[k] = target
+
+
+def cluster_labels(cluster_ids, vault_name: str) -> dict:
+    ids = sorted(set(cluster_ids))
+    level = {c: 1 for c in ids if c}
+    def label(c):
+        parts = c.split("/")
+        return " / ".join(parts[-level[c]:])
+    while True:
+        seen: dict = {}
+        for c in level:
+            seen.setdefault(label(c), []).append(c)
+        grow = [c for group in seen.values() if len(group) > 1 for c in group
+                if level[c] < len(c.split("/"))]
+        if not grow:
+            break
+        for c in grow:
+            level[c] += 1
+    out = {c: label(c) for c in level}
+    if "" in ids:
+        out[""] = vault_name
+    return out
 
 
 def build_graph(vault: VaultConfig, notes: list, res: Resolution) -> dict:
@@ -84,14 +125,16 @@ def build_graph(vault: VaultConfig, notes: list, res: Resolution) -> dict:
         indeg[t] = indeg.get(t, 0) + 1
     counts: dict = {}
     nodes = []
+    cmap = cluster_map(notes, vault)
     for n in sorted(notes, key=lambda x: x.id):
-        c = cluster_of(n, vault.cluster_mode)
+        c = cmap[n.id]
         counts[c] = counts.get(c, 0) + 1
         nodes.append({
             "id": n.id, "title": n.title, "cluster": c, "size": n.size, "words": n.words,
             "tags": list(n.tags), "in": indeg.get(n.id, 0), "out": outdeg.get(n.id, 0),
         })
-    clusters = [{"id": c, "label": _label(c, vault.name), "count": counts[c]} for c in sorted(counts)]
+    labels = cluster_labels(counts, vault.name)
+    clusters = [{"id": c, "label": labels[c], "count": counts[c]} for c in sorted(counts)]
     return {
         "version": 1,
         "vault": {"id": vault.id, "name": vault.name},

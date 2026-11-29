@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .catalog import CatalogConflict, render_catalog, write_catalog
 from .config import get_vault, vault_data_dir
-from .graph import build_graph, cluster_of, dump_json, resolve_links
+from .graph import build_graph, cluster_map, dump_json, resolve_links
 from .note import parse_note
 from .scan import scan_vault
 from .store import build_store
@@ -72,7 +72,7 @@ def run_index(home: Path, vault_id: str) -> IndexReport:
     graph = build_graph(vault, notes, res)
     data_dir = vault_data_dir(home, vault.id)
     _write_if_changed(data_dir / "graph.json", dump_json(graph))
-    clusters = {n.id: cluster_of(n, vault.cluster_mode) for n in notes}
+    clusters = cluster_map(notes, vault)
     build_store(data_dir / "index.sqlite", notes, clusters)
 
     catalog = "nicht gewünscht"
