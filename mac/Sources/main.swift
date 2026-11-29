@@ -1,0 +1,420 @@
+// The Brain 2.0 – Mac-Hülle.
+// Startet den Python-Kern aus dem Paket, zeigt die Oberfläche in einem WKWebView und liefert
+// Dock-Symbol, globales Kürzel ⌥⌘K, Ordner-Dialog und Menüs. Gebaut mit swiftc, ohne Xcode.
+
+import AppKit
+import Carbon.HIToolbox
+import ServiceManagement
+import WebKit
+
+private let appName = "The Brain 2.0"
+private let readyPrefix = "THEBRAIN_READY port="
+private let startTimeout: TimeInterval = 15
+
+private func logDir() -> URL {
+    let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    let dir = base.appendingPathComponent(appName).appendingPathComponent("logs")
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
+}
+
+private func randomToken() -> String {
+    var gen = SystemRandomNumberGenerator()
+    return (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &gen)) }.joined()
+}
+
+private func jsString(_ s: String) -> String {
+    guard let data = try? JSONSerialization.data(withJSONObject: [s]),
+          let json = String(data: data, encoding: .utf8) else { return "\"\"" }
+    return String(json.dropFirst().dropLast())
+}
+
+private func htmlEscape(_ s: String) -> String {
+    s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+        .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+}
+
+// Carbon ruft diese Funktion beim globalen Kürzel auf.
+private func hotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?, _ data: UnsafeMutableRawPointer?) -> OSStatus {
+    DispatchQueue.main.async { AppDelegate.shared?.hotKeyPressed() }
+    return noErr
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate,
+                         WKUIDelegate, WKScriptMessageHandler {
+    static weak var shared: AppDelegate?
+
+    private var window: NSWindow!
+    private var webView: WKWebView!
+    private var core: Process?
+    private var token = ""
+    private var port = 0
+    private var outBuffer = ""
+    private var ready = false
+    private var quitting = false
+    private var startTimer: Timer?
+    private var hotKeyRef: EventHotKeyRef?
+    private var loginItem: NSMenuItem?
+
+    // MARK: Start und Ende
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        AppDelegate.shared = self
+        NSApp.setActivationPolicy(.regular)
+        buildMenu()
+        buildWindow()
+        registerHotKey()
+        startCore()
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showWindow()
+        return true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        quitting = true
+        stopCore()
+    }
+
+    // MARK: Fenster
+
+    private func buildWindow() {
+        let config = WKWebViewConfiguration()
+        config.userContentController.add(self, name: "thebrain")
+        config.preferences.isElementFullscreenEnabled = false
+        webView = WKWebView(frame: .zero, configuration: config)
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsBackForwardNavigationGestures = true
+
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 820),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                          backing: .buffered, defer: false)
+        window.title = appName
+        window.minSize = NSSize(width: 640, height: 420)
+        window.isReleasedWhenClosed = false
+        window.contentView = webView
+        window.delegate = self
+        window.center()
+        window.setFrameAutosaveName("TheBrainMainWindow")
+        window.makeKeyAndOrderFront(nil)
+        showMessage("The Brain 2.0 startet …", detail: nil, restart: false)
+    }
+
+    private func showWindow() {
+        if !window.isVisible { window.makeKeyAndOrderFront(nil) }
+        window.deminiaturize(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        sender.orderOut(nil)
+        return false
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        js("window.TheBrain && window.TheBrain.windowFocused()")
+    }
+
+    private func js(_ code: String) {
+        guard ready else { return }
+        webView.evaluateJavaScript(code, completionHandler: nil)
+    }
+
+    private func showMessage(_ title: String, detail: String?, restart: Bool) {
+        let detailHTML = detail.map { "<p>\(htmlEscape($0))</p>" } ?? ""
+        let button = restart
+            ? "<button onclick=\"webkit.messageHandlers.thebrain.postMessage({cmd:'restart'})\">Neu starten</button>"
+            : ""
+        let html = """
+        <!doctype html><html lang="de"><head><meta charset="utf-8"><style>
+        :root { color-scheme: light dark; }
+        body { font: 14px -apple-system, sans-serif; display: flex; align-items: center; justify-content: center;
+               height: 100vh; margin: 0; background: Canvas; color: CanvasText; }
+        main { max-width: 520px; padding: 24px; }
+        h1 { font: 600 22px ui-serif, serif; } p { color: GrayText; overflow-wrap: anywhere; }
+        button { font: inherit; padding: 6px 14px; }
+        </style></head><body><main><h1>\(htmlEscape(title))</h1>\(detailHTML)\(button)</main></body></html>
+        """
+        webView.loadHTMLString(html, baseURL: nil)
+    }
+
+    // MARK: Kern
+
+    private func startCore() {
+        ready = false
+        port = 0
+        outBuffer = ""
+        token = randomToken()
+        guard let res = Bundle.main.resourceURL else { return }
+        let python = res.appendingPathComponent("python/bin/python3")
+        guard FileManager.default.isExecutableFile(atPath: python.path) else {
+            showMessage("Python fehlt im Programmpaket.", detail: python.path, restart: false)
+            return
+        }
+        let p = Process()
+        p.executableURL = python
+        p.arguments = ["-I", "-m", "thebrain", "serve", "--port", "0"]
+        var env = ProcessInfo.processInfo.environment
+        env["THEBRAIN_TOKEN"] = token
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        p.environment = env
+
+        let out = Pipe()
+        p.standardOutput = out
+        let errURL = logDir().appendingPathComponent("core-stderr.log")
+        FileManager.default.createFile(atPath: errURL.path, contents: nil)
+        p.standardError = (try? FileHandle(forWritingTo: errURL)) ?? FileHandle.nullDevice
+
+        out.fileHandleForReading.readabilityHandler = { [weak self] h in
+            let data = h.availableData
+            guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return }
+            DispatchQueue.main.async { self?.coreOutput(text) }
+        }
+        p.terminationHandler = { [weak self] proc in
+            DispatchQueue.main.async { self?.coreEnded(proc) }
+        }
+        do {
+            try p.run()
+        } catch {
+            showMessage("Der Kern konnte nicht starten.", detail: error.localizedDescription, restart: true)
+            return
+        }
+        core = p
+        startTimer?.invalidate()
+        startTimer = Timer.scheduledTimer(withTimeInterval: startTimeout, repeats: false) { [weak self] _ in
+            guard let self = self, !self.ready else { return }
+            self.stopCore()
+            self.showMessage("Der Kern antwortet nicht.",
+                             detail: "Protokoll: " + logDir().path, restart: true)
+        }
+    }
+
+    private func coreOutput(_ text: String) {
+        guard !ready else { return }
+        outBuffer += text
+        for line in outBuffer.split(separator: "\n") where line.hasPrefix(readyPrefix) {
+            if let n = Int(line.dropFirst(readyPrefix.count).trimmingCharacters(in: .whitespaces)) {
+                port = n
+                ready = true
+                startTimer?.invalidate()
+                load("/?t=\(token)")
+                return
+            }
+        }
+    }
+
+    private func load(_ path: String) {
+        guard let url = URL(string: "http://127.0.0.1:\(port)\(path)") else { return }
+        webView.load(URLRequest(url: url))
+    }
+
+    private func coreEnded(_ proc: Process) {
+        guard proc === core else { return }
+        core = nil
+        ready = false
+        if quitting { return }
+        showMessage("Der Kern wurde beendet.",
+                    detail: "Rückgabewert \(proc.terminationStatus). Protokoll: " + logDir().path, restart: true)
+    }
+
+    private func stopCore() {
+        guard let p = core else { return }
+        (p.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
+        core = nil
+        if p.isRunning {
+            p.terminate()
+            let deadline = Date().addingTimeInterval(3)
+            while p.isRunning && Date() < deadline { usleep(50_000) }
+            if p.isRunning { kill(p.processIdentifier, SIGKILL) }
+        }
+    }
+
+    @objc private func restartCore() {
+        stopCore()
+        showMessage("The Brain 2.0 startet …", detail: nil, restart: false)
+        startCore()
+    }
+
+    // MARK: Globales Kürzel ⌥⌘K
+
+    private func registerHotKey() {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), hotKeyHandler, 1, &spec, nil, nil)
+        let id = EventHotKeyID(signature: OSType(0x5442_524E), id: 1) // "TBRN"
+        let status = RegisterEventHotKey(UInt32(kVK_ANSI_K), UInt32(cmdKey | optionKey), id,
+                                         GetApplicationEventTarget(), 0, &hotKeyRef)
+        if status != noErr && !UserDefaults.standard.bool(forKey: "hotKeyWarned") {
+            UserDefaults.standard.set(true, forKey: "hotKeyWarned")
+            let alert = NSAlert()
+            alert.messageText = "Kürzel ⌥⌘K ist belegt"
+            alert.informativeText = "Ein anderes Programm nutzt ⌥⌘K bereits. The Brain läuft trotzdem; die Suche erreichst du im Fenster mit ⌘K."
+            alert.runModal()
+        }
+    }
+
+    func hotKeyPressed() {
+        showWindow()
+        js("window.TheBrain && window.TheBrain.openSearch()")
+    }
+
+    // MARK: Nachrichten aus der Oberfläche
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
+        switch cmd {
+        case "pickFolder": pickFolder()
+        case "restart": restartCore()
+        default: break
+        }
+    }
+
+    @objc private func pickFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Einbinden"
+        panel.message = "Ordner mit Markdown-Notizen wählen"
+        panel.beginSheetModal(for: window) { [weak self] resp in
+            guard resp == .OK, let url = panel.url else { return }
+            self?.js("window.TheBrain && window.TheBrain.folderPicked(\(jsString(url.path)))")
+        }
+    }
+
+    // MARK: Links
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url else { return decisionHandler(.cancel) }
+        if url.scheme == "about" { return decisionHandler(.allow) }
+        if url.scheme == "http" && url.host == "127.0.0.1" && url.port == port && port != 0 {
+            return decisionHandler(.allow)
+        }
+        if ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
+            NSWorkspace.shared.open(url)
+        }
+        decisionHandler(.cancel)
+    }
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = action.request.url, ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") {
+            if !(url.host == "127.0.0.1" && url.port == port) { NSWorkspace.shared.open(url) }
+        }
+        return nil
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if ready { load("/") }
+    }
+
+    // MARK: Menüs
+
+    private func item(_ title: String, _ action: Selector?, _ key: String = "",
+                      _ mods: NSEvent.ModifierFlags = [.command], target: AnyObject? = nil) -> NSMenuItem {
+        let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        i.keyEquivalentModifierMask = mods
+        if let t = target { i.target = t } else if action != nil { i.target = self }
+        return i
+    }
+
+    private func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
+        let top = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let m = NSMenu(title: title)
+        items.forEach { m.addItem($0) }
+        top.submenu = m
+        return top
+    }
+
+    private func buildMenu() {
+        let main = NSMenu()
+        let login = item("Beim Anmelden starten", #selector(toggleLogin))
+        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        loginItem = login
+        let about = NSMenuItem(title: "Über \(appName)",
+                               action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        let hide = NSMenuItem(title: "\(appName) ausblenden", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let quit = NSMenuItem(title: "\(appName) beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        main.addItem(submenu(appName, [about, .separator(), login, .separator(), hide, quit]))
+
+        main.addItem(submenu("Ablage", [
+            item("Tresor hinzufügen …", #selector(addVault)),
+            item("Neu einlesen", #selector(reindex), "r"),
+            .separator(),
+            NSMenuItem(title: "Fenster schließen", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"),
+        ]))
+
+        main.addItem(submenu("Bearbeiten", [
+            NSMenuItem(title: "Widerrufen", action: Selector(("undo:")), keyEquivalent: "z"),
+            {
+                let i = NSMenuItem(title: "Wiederholen", action: Selector(("redo:")), keyEquivalent: "z")
+                i.keyEquivalentModifierMask = [.command, .shift]
+                return i
+            }(),
+            .separator(),
+            NSMenuItem(title: "Ausschneiden", action: #selector(NSText.cut(_:)), keyEquivalent: "x"),
+            NSMenuItem(title: "Kopieren", action: #selector(NSText.copy(_:)), keyEquivalent: "c"),
+            NSMenuItem(title: "Einsetzen", action: #selector(NSText.paste(_:)), keyEquivalent: "v"),
+            NSMenuItem(title: "Alles auswählen", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"),
+        ]))
+
+        main.addItem(submenu("Darstellung", [
+            item("Größer", #selector(zoomIn), "+"),
+            item("Kleiner", #selector(zoomOut), "-"),
+            item("Originalgröße", #selector(zoomReset), "0"),
+        ]))
+
+        main.addItem(submenu("Gehe zu", [
+            item("Suchen", #selector(openSearch), "k"),
+            item("Zurück", #selector(goBack), "["),
+            item("Vor", #selector(goForward), "]"),
+        ]))
+
+        let windowMenu = submenu("Fenster", [
+            NSMenuItem(title: "Im Dock ablegen", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"),
+            NSMenuItem(title: "Zoomen", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: ""),
+            .separator(),
+            item(appName, #selector(showMainWindow)),
+        ])
+        main.addItem(windowMenu)
+        NSApp.mainMenu = main
+        NSApp.windowsMenu = windowMenu.submenu
+    }
+
+    @objc private func toggleLogin() {
+        do {
+            if SMAppService.mainApp.status == .enabled {
+                try SMAppService.mainApp.unregister()
+            } else {
+                try SMAppService.mainApp.register()
+            }
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Anmeldeobjekt konnte nicht geändert werden"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+        loginItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
+    }
+
+    @objc private func showMainWindow() { showWindow() }
+    @objc private func addVault() { showWindow(); js("location.hash = '#/einrichtung'") }
+    @objc private func reindex() { js("window.TheBrain && window.TheBrain.reindex()") }
+    @objc private func openSearch() { showWindow(); js("window.TheBrain && window.TheBrain.openSearch()") }
+    @objc private func goBack() { if webView.canGoBack { webView.goBack() } }
+    @objc private func goForward() { if webView.canGoForward { webView.goForward() } }
+    @objc private func zoomIn() { webView.pageZoom = min(webView.pageZoom + 0.1, 3.0) }
+    @objc private func zoomOut() { webView.pageZoom = max(webView.pageZoom - 0.1, 0.5) }
+    @objc private func zoomReset() { webView.pageZoom = 1.0 }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.run()

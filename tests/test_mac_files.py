@@ -1,0 +1,45 @@
+"""Prüft die Bau-Dateien der Mac-Hülle, soweit das ohne Mac geht (übersetzt wird im Mac-Job der CI)."""
+import plistlib
+import re
+import unittest
+from pathlib import Path
+
+import thebrain
+
+MAC = Path(__file__).resolve().parent.parent / "mac"
+
+
+class MacFilesTests(unittest.TestCase):
+    def test_info_plist(self):
+        data = plistlib.loads((MAC / "Info.plist").read_bytes())
+        self.assertEqual(data["CFBundleIdentifier"], "io.github.blutbart.thebrain")
+        self.assertEqual(data["CFBundleExecutable"], "TheBrain")
+        self.assertEqual(data["LSMinimumSystemVersion"], "14.0")
+        self.assertEqual(data["CFBundleShortVersionString"], "__VERSION__")
+
+    def test_python_env_complete(self):
+        env = dict(line.split("=", 1) for line in (MAC / "python.env").read_text(encoding="utf-8").splitlines()
+                   if line and not line.startswith("#"))
+        self.assertEqual(set(env), {"PY_VERSION", "PBS_TAG", "PBS_FILE", "PBS_SHA256"})
+        self.assertTrue(env["PY_VERSION"].startswith("3.13."))
+        self.assertEqual(env["PBS_FILE"],
+                         f"cpython-{env['PY_VERSION']}+{env['PBS_TAG']}-aarch64-apple-darwin-install_only_stripped.tar.gz")
+        self.assertRegex(env["PBS_SHA256"], r"^[0-9a-f]{64}$")
+
+    def test_version(self):
+        self.assertRegex(thebrain.__version__, r"^\d+\.\d+\.\d+$")
+
+    def test_shell_and_core_agree(self):
+        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
+        server = (MAC.parent / "thebrain" / "server.py").read_text(encoding="utf-8")
+        self.assertIn('"THEBRAIN_READY port="', swift)
+        self.assertIn("THEBRAIN_READY port=", server)
+        self.assertIn('"THEBRAIN_TOKEN"', swift)
+        self.assertIn('"-I", "-m", "thebrain", "serve", "--port", "0"', swift)
+        for fn in ("openSearch", "folderPicked", "reindex", "windowFocused"):
+            self.assertIn(f"TheBrain.{fn}", swift)
+        self.assertNotRegex(swift, re.compile(r"/Users/"))
+
+
+if __name__ == "__main__":
+    unittest.main()
