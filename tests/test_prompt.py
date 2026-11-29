@@ -334,7 +334,7 @@ class PromptRouteTests(unittest.TestCase):
         url = f"/api/v/{self.v.id}/plan/handoff?id=Plan%20A"
         st, res = self.c.json("POST", url, {"prompt": "Los", "target": "vault"})
         self.assertEqual(st, 200)
-        self.assertEqual(res["folder"], str(self.root.absolute()))
+        self.assertEqual(res["folder"], str(self.root.resolve()))  # macOS: /var → /private/var
         opened = [a for a, _ in self.sec.calls if a[0] == "/usr/bin/open"]
         self.assertEqual(len(opened), 1)
         st, _ = self.c.json("POST", url, {"prompt": "Los", "target": "project"})
