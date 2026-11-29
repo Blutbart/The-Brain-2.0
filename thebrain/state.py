@@ -1,6 +1,7 @@
 """Zustand der Oberfläche (aktiver Tresor, zuletzt geöffnet) in app_home/ui-state.json.
 
 „Zuletzt geöffnet“ wird nur für eingebundene Tresore gemerkt, höchstens MAX_VAULTS Einträge.
+Dazu Darstellung (appearance) und die gewählte Ansicht des Überblicks; ungültige Werte werden zum Standard.
 
 Liegt serverseitig, weil der Port bei jedem Start wechselt und Browser-Speicher dadurch verloren ginge.
 """
@@ -13,6 +14,21 @@ from .config import load_registry
 
 MAX_RECENT = 20
 MAX_VAULTS = 50
+# Darstellung (gilt für alle Tresore): erlaubte Werte, der erste ist der Standard
+APPEARANCE = {
+    "theme": ("system", "light", "dark"),
+    "figure": ("ship", "brain", "reaper", "core", "custom"),
+    "glow": ("orange", "blue"),
+    "style": ("nebula", "stars"),
+}
+OVERVIEW_MODES = ("cloud", "layers", "list")
+
+
+def _appearance(data) -> dict:
+    data = data if isinstance(data, dict) else {}
+    out = {k: (data.get(k) if data.get(k) in allowed else allowed[0]) for k, allowed in APPEARANCE.items()}
+    out["motion"] = data["motion"] if isinstance(data.get("motion"), bool) else True
+    return out
 
 
 def _known_vaults(home: Path):
@@ -24,9 +40,12 @@ def _known_vaults(home: Path):
 
 
 def _clean(data, known=None) -> dict:
-    out = {"active_vault": "", "recent": {}}
+    out = {"active_vault": "", "recent": {}, "appearance": _appearance(None), "overview_mode": OVERVIEW_MODES[0]}
     if not isinstance(data, dict):
         return out
+    out["appearance"] = _appearance(data.get("appearance"))
+    if data.get("overview_mode") in OVERVIEW_MODES:
+        out["overview_mode"] = data["overview_mode"]
     av = data.get("active_vault")
     if isinstance(av, str):
         out["active_vault"] = av[:200]

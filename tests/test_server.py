@@ -13,6 +13,10 @@ from tests.test_store import fts5_available
 from thebrain import api
 from thebrain.server import make_server
 
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+SVG = b'<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>'
+
+
 REPO = Path(__file__).resolve().parent.parent
 TOKEN = "testtoken-" + "x" * 30
 
@@ -22,7 +26,7 @@ class Client:
         self.port = port
         self.cookie = cookie
 
-    def req(self, method, path, body=None, headers=None, host=None):
+    def req(self, method, path, body=None, headers=None, host=None, raw=None):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         h = {"Host": host or f"127.0.0.1:{self.port}"}
         if self.cookie:
@@ -32,6 +36,8 @@ class Client:
         if body is not None:
             body = json.dumps(body).encode("utf-8")
             h["Content-Type"] = "application/json"
+        if raw is not None:
+            body = raw
         h.update(headers or {})
         c.request(method, path, body=body, headers=h)
         r = c.getresponse()
@@ -60,7 +66,8 @@ class ServerTests(unittest.TestCase):
         self.start()
 
     def start(self):
-        self.server = make_server(self.home, TOKEN, 0)
+        self.opened = []
+        self.server = make_server(self.home, TOKEN, 0, opener=self.opened.append)
         self.port = self.server.server_address[1]
         t = threading.Thread(target=self.server.serve_forever, daemon=True)
         t.start()
@@ -166,6 +173,70 @@ class ServerTests(unittest.TestCase):
         status, _ = self.c.json("GET", "/api/v/unbekannt/layers")
         self.assertEqual(status, 404)
 
+    def _put_figure(self, data, ctype):
+        return self.c.req("PUT", "/api/figure", headers={"Content-Type": ctype}, raw=data)
+
+    def test_figure_upload_png_and_svg(self):
+        r, _ = self.c.req("GET", "/api/figure")
+        self.assertEqual(r.status, 404)
+        r, data = self._put_figure(PNG, "image/png")
+        self.assertEqual(r.status, 200, data)
+        self.assertTrue((self.home / "figure.png").exists())
+        r, data = self.c.req("GET", "/api/figure")
+        self.assertEqual((r.status, data, r.getheader("Content-Type")), (200, PNG, "image/png"))
+        self.assertEqual(self.c.json("GET", "/api/state")[1]["appearance"]["figure"], "custom")
+        r, _ = self._put_figure(SVG, "image/svg+xml")
+        self.assertEqual(r.status, 200)
+        self.assertFalse((self.home / "figure.png").exists())
+        r, data = self.c.req("GET", "/api/figure")
+        self.assertEqual((r.status, data, r.getheader("Content-Type")), (200, SVG, "image/svg+xml"))
+        self.assertIn("sandbox", r.getheader("Content-Security-Policy"))
+        r, _ = self._put_figure(b"  <svg/>", "image/svg+xml")
+        self.assertEqual(r.status, 200)
+
+    def test_figure_rejects_big_or_wrong_type(self):
+        big = PNG + b"\x00" * (2 * 1024 * 1024)
+        for data, ctype in [(big, "image/png"), (b"GIF89a....", "image/png"), (PNG, "image/gif"),
+                            (PNG, "image/svg+xml"), (b"<html><script>x</script>", "image/svg+xml"),
+                            (SVG, "image/png"), (b"", "image/png")]:
+            r, _ = self._put_figure(data, ctype)
+            self.assertIn(r.status, (400, 413), (data[:10], ctype))
+        self.assertFalse((self.home / "figure.png").exists())
+        self.assertFalse((self.home / "figure.svg").exists())
+        r, _ = self.c.req("PUT", "/api/figure", headers={"Content-Type": "image/png", "X-TheBrain": ""}, raw=PNG)
+        self.assertEqual(r.status, 403)
+
+    def test_figure_delete_resets(self):
+        self._put_figure(PNG, "image/png")
+        self.c.json("PUT", "/api/state", {"appearance": {"figure": "custom", "theme": "dark"}})
+        status, data = self.c.json("DELETE", "/api/figure")
+        self.assertEqual(status, 200)
+        self.assertFalse((self.home / "figure.png").exists())
+        app = self.c.json("GET", "/api/state")[1]["appearance"]
+        self.assertEqual((app["figure"], app["theme"]), ("ship", "dark"))
+        r, _ = self.c.req("GET", "/api/figure")
+        self.assertEqual(r.status, 404)
+
+    def test_open_file_calls_opener_with_checked_path(self):
+        status, data = self.c.json("POST", f"/api/v/{self.vid}/open?path=bild.png")
+        self.assertEqual((status, data), (200, {"ok": True}))
+        self.assertEqual(len(self.opened), 1)
+        self.assertEqual(Path(self.opened[0]).resolve(), (self.root / "bild.png").resolve())
+        self.assertTrue(Path(self.opened[0]).is_absolute())
+        r, _ = self.c.req("GET", f"/api/v/{self.vid}/open?path=bild.png")
+        self.assertEqual(r.status, 404)
+        r, _ = self.c.req("POST", f"/api/v/{self.vid}/open?path=bild.png", headers={"X-TheBrain": ""})
+        self.assertEqual(r.status, 403)
+        self.assertEqual(len(self.opened), 1)
+
+    def test_open_file_rejects_traversal(self):
+        for bad in ["../geheim.png", "%2e%2e%2fgeheim.png", "/etc/hosts", "Haus.md", "", "fehlt.png"]:
+            status, _ = self.c.json("POST", f"/api/v/{self.vid}/open?path={bad}")
+            self.assertEqual(status, 404, bad)
+        status, _ = self.c.json("POST", "/api/v/unbekannt/open?path=bild.png")
+        self.assertEqual(status, 404)
+        self.assertEqual(self.opened, [])
+
     def test_progress_route(self):
         status, p = self.c.json("GET", f"/api/v/{self.vid}/progress")
         self.assertEqual((status, p), (200, {"running": False, "done": 2, "total": 2}))
@@ -199,7 +270,7 @@ class ServerTests(unittest.TestCase):
         self.start()
         self.assertNotEqual(self.port, old)
         status, s = self.c.json("GET", "/api/state")
-        self.assertEqual(s, {"active_vault": self.vid, "recent": {self.vid: ["Haus"]}})
+        self.assertEqual((s["active_vault"], s["recent"]), (self.vid, {self.vid: ["Haus"]}))
 
     def test_bad_json_400(self):
         r, data = self.c.req("PUT", "/api/state", headers={"Content-Type": "application/json"})

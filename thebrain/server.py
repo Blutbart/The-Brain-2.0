@@ -6,6 +6,7 @@ import os
 import secrets
 import shutil
 import signal
+import subprocess
 import sys
 import threading
 import traceback
@@ -31,10 +32,11 @@ class _Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
 
-    def __init__(self, addr, handler, home: Path, token: str):
+    def __init__(self, addr, handler, home: Path, token: str, opener):
         super().__init__(addr, handler)
         self.home = Path(home)
         self.token = token
+        self.opener = opener
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -109,7 +111,8 @@ class Handler(BaseHTTPRequestHandler):
             self._raw_error = api.ApiError(400, "Ungültige Anfrage.")
             self.close_connection = True
             return
-        if n > MAX_BODY:
+        limit = api.FIGURE_MAX if urlsplit(self.path).path == "/api/figure" else MAX_BODY
+        if n > limit:
             self._raw_error = api.ApiError(413, "Anfrage zu groß.")
             self.close_connection = True
             return
@@ -184,6 +187,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, state.load_state(home))
             if m == "PUT":
                 return self._json(200, state.save_state(home, self._body()))
+        if path == "/api/figure":
+            if m in ("GET", "HEAD"):
+                return self._figure()
+            if m == "PUT":
+                if self._raw_error:
+                    raise self._raw_error
+                return self._json(200, api.save_figure(home, self.headers.get("Content-Type", ""), self._raw))
+            if m == "DELETE":
+                return self._json(200, api.delete_figure(home))
         if path == "/api/vaults":
             if m == "GET":
                 return self._json(200, api.list_vaults(home))
@@ -204,6 +216,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, {"ok": True})
             elif sub == "index" and m == "POST":
                 return self._json(200, api.reindex(home, vid, force=q("force") == "1"))
+            elif sub == "open" and m == "POST":
+                return self._open(vid, q("path"))
             elif m in ("GET", "HEAD"):
                 if sub == "home":
                     return self._json(200, api.home_view(home, vid))
@@ -233,6 +247,24 @@ class Handler(BaseHTTPRequestHandler):
         ctype = STATIC_TYPES.get(p.suffix.lower(), "application/octet-stream")
         self._send(200, p.read_bytes(), ctype, {"Cache-Control": "no-cache"})
 
+    def _figure(self):
+        p, ctype = api.figure_file(self.server.home)
+        data = p.read_bytes()
+        csp = SVG_CSP if ctype == "image/svg+xml" else CSP
+        self._headers(200, ctype, len(data), {"Cache-Control": "no-cache"}, csp=csp)
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def _open(self, vid: str, rel: str):
+        # Nur Anhänge aus der Anhang-Tabelle, mit denselben Prüfungen wie beim Ausliefern
+        p, _ = api.resolve_file(self.server.home, vid, rel)
+        try:
+            self.server.opener(str(Path(p).absolute()))
+        except (OSError, subprocess.SubprocessError) as e:
+            log.error("Öffnen fehlgeschlagen: %s", e)
+            raise api.ApiError(500, "Die Datei konnte nicht geöffnet werden.") from None
+        return self._json(200, {"ok": True})
+
     def _file(self, vid: str, rel: str):
         p, ctype = api.resolve_file(self.server.home, vid, rel)
         size = p.stat().st_size
@@ -243,8 +275,17 @@ class Handler(BaseHTTPRequestHandler):
                 shutil.copyfileobj(f, self.wfile)
 
 
-def make_server(home: Path, token: str, port: int = 0) -> ThreadingHTTPServer:
-    return _Server(("127.0.0.1", port), Handler, home, token)
+def open_with_default_app(path: str) -> None:
+    """Öffnet eine Datei im Standardprogramm (macOS: Vorschau für PDF). Der Pfad ist absolut,
+    kann also nicht als Schalter von „open“ gelesen werden."""
+    if not os.path.isabs(path):
+        raise OSError("Pfad ist nicht absolut")
+    subprocess.run(["open", path], check=False, timeout=30,
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def make_server(home: Path, token: str, port: int = 0, opener=None) -> ThreadingHTTPServer:
+    return _Server(("127.0.0.1", port), Handler, home, token, opener or open_with_default_app)
 
 
 def _setup_log(home: Path) -> None:

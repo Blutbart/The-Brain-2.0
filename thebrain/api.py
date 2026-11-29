@@ -12,7 +12,7 @@ from dataclasses import asdict
 from pathlib import Path
 from urllib.parse import quote
 
-from . import config
+from . import config, state
 from .indexer import run_index
 from .note import parse_note
 from .render import RenderContext, esc, render_markdown
@@ -410,6 +410,62 @@ def layers_view(home, vault_id: str) -> dict:
         "base": {"name": v.name, "notes": stats.get("notes", len(g["nodes"])),
                  "clusters": stats.get("clusters", len(clusters))},
     }
+
+
+# --- Eigenes Bild für die Mitte ---------------------------------------------------
+FIGURE_MAX = 2 * 1024 * 1024
+FIGURE_TYPES = {"image/png": "figure.png", "image/svg+xml": "figure.svg"}
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def _figure_kind(data: bytes) -> str:
+    if data.startswith(PNG_SIGNATURE):
+        return "image/png"
+    head = data[3:] if data.startswith(b"\xef\xbb\xbf") else data
+    head = head.lstrip()
+    if head.startswith(b"<svg") or head.startswith(b"<?xml"):
+        return "image/svg+xml"
+    return ""
+
+
+def save_figure(home, content_type: str, data: bytes) -> dict:
+    """Speichert das eigene Bild (PNG oder SVG, höchstens 2 MB) in app_home, nie im Tresor."""
+    ctype = (content_type or "").split(";")[0].strip().lower()
+    if len(data) > FIGURE_MAX:
+        raise ApiError(413, "Das Bild ist größer als 2 MB.")
+    if ctype not in FIGURE_TYPES or _figure_kind(data) != ctype:
+        raise ApiError(400, "Bitte ein PNG- oder SVG-Bild wählen.")
+    home = Path(home)
+    home.mkdir(parents=True, exist_ok=True)
+    target = home / FIGURE_TYPES[ctype]
+    tmp = target.with_suffix(".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, target)
+    for name in FIGURE_TYPES.values():
+        if name != target.name:
+            (home / name).unlink(missing_ok=True)
+    s = state.load_state(home)
+    s["appearance"]["figure"] = "custom"
+    state.save_state(home, s)
+    return {"ok": True, "type": ctype}
+
+
+def figure_file(home):
+    """(Pfad, Content-Type) des eigenen Bildes oder 404."""
+    for ctype, name in FIGURE_TYPES.items():
+        p = Path(home) / name
+        if p.is_file() and not p.is_symlink():
+            return p, ctype
+    raise ApiError(404, "Kein eigenes Bild hinterlegt.")
+
+
+def delete_figure(home) -> dict:
+    for name in FIGURE_TYPES.values():
+        (Path(home) / name).unlink(missing_ok=True)
+    s = state.load_state(home)
+    s["appearance"]["figure"] = "ship"
+    state.save_state(home, s)
+    return {"ok": True}
 
 
 def resolve_file(home, vault_id: str, rel_path: str):

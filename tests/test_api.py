@@ -321,7 +321,7 @@ class StateTests(unittest.TestCase):
     def test_state_roundtrip_and_limits(self):
         with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as v:
             home = Path(t)
-            self.assertEqual(state.load_state(home), {"active_vault": "", "recent": {}})
+            self.assertEqual(state.load_state(home), state.save_state(home, {}))
             for name in ("a", "b"):
                 config.add_vault(home, make_vault(Path(v) / name, {"x.md": "x"}))
             saved = state.save_state(home, {"active_vault": "a", "recent": {"a": [f"n{i}" for i in range(25)]},
@@ -331,9 +331,36 @@ class StateTests(unittest.TestCase):
             self.assertEqual(state.load_state(home), saved)
             self.assertIn("ui-state.json", [p.name for p in home.iterdir()])
             (home / "ui-state.json").write_text("kaputt", encoding="utf-8")
-            self.assertEqual(state.load_state(home), {"active_vault": "", "recent": {}})
+            self.assertEqual((state.load_state(home)["active_vault"], state.load_state(home)["recent"]), ("", {}))
             s = state.save_state(home, {"active_vault": 5, "recent": {"a": "x", "b": [1, "ok"]}})
-            self.assertEqual(s, {"active_vault": "", "recent": {"b": ["ok"]}})
+            self.assertEqual((s["active_vault"], s["recent"]), ("", {"b": ["ok"]}))
+
+    def test_state_appearance_defaults_and_validation(self):
+        with tempfile.TemporaryDirectory() as t:
+            home = Path(t)
+            default = {"theme": "system", "figure": "ship", "glow": "orange", "style": "nebula", "motion": True}
+            self.assertEqual(state.load_state(home)["appearance"], default)
+            good = {"theme": "dark", "figure": "core", "glow": "blue", "style": "stars", "motion": False}
+            self.assertEqual(state.save_state(home, {"appearance": good})["appearance"], good)
+            self.assertEqual(state.load_state(home)["appearance"], good)
+            bad = {"theme": "lila", "figure": "<script>", "glow": 3, "style": None, "motion": "ja", "x": 1}
+            self.assertEqual(state.save_state(home, {"appearance": bad})["appearance"], default)
+            self.assertEqual(state.save_state(home, {"appearance": "kaputt"})["appearance"], default)
+            part = state.save_state(home, {"appearance": {"theme": "light"}})["appearance"]
+            self.assertEqual(part, dict(default, theme="light"))
+            for fig in ("ship", "brain", "reaper", "core", "custom"):
+                self.assertEqual(state.save_state(home, {"appearance": {"figure": fig}})["appearance"]["figure"], fig)
+
+    def test_state_overview_mode(self):
+        with tempfile.TemporaryDirectory() as t:
+            home = Path(t)
+            self.assertEqual(state.load_state(home)["overview_mode"], "cloud")
+            for mode in ("layers", "cloud", "list"):
+                self.assertEqual(state.save_state(home, {"overview_mode": mode})["overview_mode"], mode)
+            self.assertEqual(state.load_state(home)["overview_mode"], "list")
+            self.assertEqual(state.save_state(home, {"overview_mode": "gitter"})["overview_mode"], "cloud")
+            self.assertEqual(set(state.load_state(home)),
+                             {"active_vault", "recent", "appearance", "overview_mode"})
 
     def test_state_drops_unknown_vaults_and_caps(self):
         with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as v:
