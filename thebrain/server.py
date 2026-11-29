@@ -305,7 +305,8 @@ class Handler(BaseHTTPRequestHandler):
         def run(args):
             code, _ = r(args, None)
             if code != 0:
-                raise OSError("Terminal konnte nicht geöffnet werden.")
+                from . import prompt
+                raise prompt.HandoffError("Das Terminal konnte nicht geöffnet werden.")
         return run
 
     def _reindex_later(self, vid: str):

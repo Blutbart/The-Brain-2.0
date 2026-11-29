@@ -643,9 +643,11 @@ def resolve_file(home, vault_id: str, rel_path: str):
 
 # --- Prompt-Generator -----------------------------------------------------------------
 def _prompt_call(fn, *args, **kw):
-    from . import claude_api, keychain
+    from . import claude_api, keychain, prompt
     try:
         return fn(*args, **kw)
+    except prompt.HandoffError as e:
+        raise ApiError(500, str(e)) from None
     except LookupError as e:
         raise ApiError(404, str(e)) from None
     except FileNotFoundError as e:
@@ -716,7 +718,7 @@ def plan_handoff(home, vault_id: str, plan_id: str, body, runner=None) -> dict:
     def default_runner(args):
         code, _ = keychain.run(args)
         if code != 0:
-            raise OSError("Terminal konnte nicht geöffnet werden.")
+            raise prompt.HandoffError("Das Terminal konnte nicht geöffnet werden.")
     return _prompt_call(prompt.handoff, home, folder, body.get("prompt"), runner or default_runner)
 
 

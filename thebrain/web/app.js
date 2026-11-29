@@ -314,6 +314,7 @@
       return { view: "note", id, anchor: params.get("a") || "" };
     }
     if (h.startsWith("#/einstellungen/darstellung")) return { view: "appearance" };
+    if (h.startsWith("#/einstellungen/prompt")) return { view: "promptSettings" };
     if (h.startsWith("#/einstellungen")) return { view: "settings" };
     if (h.startsWith("#/einrichtung")) return { view: "setup" };
     if (h.startsWith("#/waisen")) return { view: "orphans" };
@@ -346,7 +347,7 @@
     setOutline([]);
     document.querySelectorAll(".side-link").forEach((a) => {
       a.classList.toggle("active", (a.getAttribute("href") === "#/" && r.view === "home") ||
-        (a.getAttribute("href") === "#/einstellungen" && (r.view === "settings" || r.view === "appearance")));
+        (a.getAttribute("href") === "#/einstellungen" && (r.view === "settings" || r.view === "appearance" || r.view === "promptSettings")));
     });
     if (r.view !== "home") stopOverview();
     if (!S.vaults.length && r.view !== "setup") { location.replace("#/einrichtung"); return; }
@@ -361,6 +362,7 @@
     if (r.view === "plans" || r.view === "plan" || r.view === "prompt" || r.view === "project") return showPlanner(r);
     if (r.view === "settings") return showSettings();
     if (r.view === "appearance") return showAppearance();
+    if (r.view === "promptSettings") return showPlanner(r);
     if (r.view === "setup") return showSetup();
     return showHome();
   }
@@ -627,7 +629,7 @@
   // --- Vorplanung, Prompt, Projektordner (planner.js) ----------------------------------
   function plannerCtx() {
     return {
-      el, api, vpath, toast, errorBox, segmented, setCrumbs, onPage, imagesFrom, copyText, shell,
+      el, api, vpath, toast, errorBox, segmented, setCrumbs, onPage, imagesFrom, copyText, shell, settingsTabs,
       setBusy: (b) => { S.busy = b; },
       vault: () => S.vaults.find((x) => x.id === S.active) || {},
       vaultId: S.active,
@@ -642,6 +644,7 @@
     if (r.view === "plan") return P.edit(view, plannerCtx(), r.id);
     if (r.view === "prompt" && P.prompt) return P.prompt(view, plannerCtx(), r.id);
     if (r.view === "project" && P.project) return P.project(view, plannerCtx(), r.id);
+    if (r.view === "promptSettings") return P.settings(view, plannerCtx());
     setView(errorBox("Diese Seite gibt es noch nicht.", false));
   }
 
@@ -740,7 +743,8 @@
   function settingsTabs(active) {
     return el("nav", { class: "tabs", "aria-label": "Einstellungen" },
       el("a", { href: "#/einstellungen", class: active === "vault" ? "active" : null, "aria-current": active === "vault" ? "page" : null }, "Tresor"),
-      el("a", { href: "#/einstellungen/darstellung", class: active === "appearance" ? "active" : null, "aria-current": active === "appearance" ? "page" : null }, "Darstellung"));
+      el("a", { href: "#/einstellungen/darstellung", class: active === "appearance" ? "active" : null, "aria-current": active === "appearance" ? "page" : null }, "Darstellung"),
+      el("a", { href: "#/einstellungen/prompt", class: active === "prompt" ? "active" : null, "aria-current": active === "prompt" ? "page" : null }, "Prompt-Profile"));
   }
 
   async function showSettings() {

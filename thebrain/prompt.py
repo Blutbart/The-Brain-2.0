@@ -28,6 +28,10 @@ _ID = re.compile(r"^[a-z0-9-]{1,40}$")
 PROFILE_FIELDS = ("intro", "limits", "done", "outro")
 HANDOFF_KEEP = 10
 
+
+class HandoffError(Exception):
+    """Das Terminal ließ sich nicht öffnen."""
+
 DEFAULT_PROFILES = [
     {"id": "umsetzung", "name": "Claude Code – Umsetzung",
      "intro": "Du arbeitest in diesem Ordner als Entwickler. Lies zuerst die genannten Dateien, "

@@ -284,5 +284,187 @@
     draw();
   }
 
-  window.TBPlanner = { list, edit };
+  // --- Prompt aus einer Planung -----------------------------------------------------
+  async function promptView(view, ctx, planId) {
+    const { el, api, vpath, toast, errorBox, copyText } = ctx;
+    let plan, settings;
+    try {
+      [plan, settings] = await Promise.all([
+        api("GET", vpath("plan?id=" + encodeURIComponent(planId))), api("GET", "/api/prompt")]);
+    } catch (e) { view.replaceChildren(errorBox(e.message, false)); return; }
+    const planHref = "#/vorplanung/" + encodeURIComponent(plan.id);
+    ctx.setCrumbs(["Vorplanung", plan.title, "Prompt"]);
+    document.title = "Prompt – " + plan.title;
+    const profileSel = el("select", { "aria-label": "Profil" },
+      settings.profiles.map((p) => el("option", { value: p.id }, p.name)));
+    const out = el("textarea", { class: "prompt-text", spellcheck: "false", "aria-label": "Prompt" });
+    const info = el("p", { class: "help" });
+    const sources = el("ul", { class: "plain-list prompt-sources" });
+    const status = el("div", { class: "status", role: "status" });
+    const targetSel = el("select", { "aria-label": "Ordner für Claude Code" });
+    const sharpenOut = el("textarea", { class: "prompt-text", spellcheck: "false", "aria-label": "Geschärfter Prompt" });
+    const sharpenBox = el("div", { class: "sharpen", hidden: true },
+      el("h2", {}, "Vorschlag von Claude"), sharpenOut,
+      el("div", { class: "row" },
+        el("button", { type: "button", class: "btn", onclick: () => { out.value = sharpenOut.value; count(); sharpenBox.hidden = true; toast("Übernommen."); } }, "Übernehmen"),
+        el("button", { type: "button", class: "btn", onclick: () => { sharpenBox.hidden = true; } }, "Verwerfen")));
+    const count = () => { info.textContent = out.value.length.toLocaleString("de-DE") + " Zeichen. Du kannst den Text hier noch ändern."; };
+    out.addEventListener("input", count);
+
+    async function build() {
+      status.textContent = "Wird erzeugt …";
+      try {
+        const r = await api("POST", vpath("plan/prompt?id=" + encodeURIComponent(plan.id)), { profile: profileSel.value });
+        out.value = r.prompt;
+        count();
+        sources.replaceChildren(...r.sources.map((s) => el("li", {},
+          el("code", {}, s.path), " ", s.found ? (s.cut ? "eingefügt, gekürzt auf 20.000 Zeichen" : "eingefügt") : el("span", { class: "muted" }, "nicht gefunden"))));
+        sources.hidden = !r.sources.length;
+        targetSel.replaceChildren(
+          el("option", { value: "project", disabled: !r.project_exists, selected: r.project_exists }, "im Projektordner „" + r.project + "“" + (r.project_exists ? "" : " (gibt es noch nicht)")),
+          el("option", { value: "vault", selected: !r.project_exists }, "im Tresor-Ordner"));
+        status.textContent = "";
+      } catch (e) { status.textContent = e.message; }
+    }
+    profileSel.addEventListener("change", build);
+
+    async function handoff() {
+      status.textContent = "Terminal wird geöffnet …";
+      try {
+        const r = await api("POST", vpath("plan/handoff?id=" + encodeURIComponent(plan.id)), { prompt: out.value, target: targetSel.value });
+        status.textContent = "Claude Code startet im Terminal in „" + r.folder + "“.";
+      } catch (e) { status.textContent = e.message; }
+    }
+    async function sharpen() {
+      status.textContent = "Claude überarbeitet den Entwurf … das kann eine Minute dauern.";
+      sharpenBtn.disabled = true;
+      try {
+        const r = await api("POST", "/api/claude/sharpen", { prompt: out.value });
+        sharpenOut.value = r.text;
+        sharpenBox.hidden = false;
+        status.textContent = "Fertig (" + r.model + ").";
+      } catch (e) { status.textContent = e.message; }
+      finally { sharpenBtn.disabled = !settings.key; }
+    }
+    const sharpenBtn = el("button", { type: "button", class: "btn", disabled: !settings.key, onclick: sharpen,
+      title: settings.key ? "Schickt den Entwurf an die Claude-API" : "Erst einen API-Schlüssel in den Einstellungen eintragen" }, "Mit Claude schärfen");
+    view.replaceChildren(el("div", { class: "panel wide" },
+      el("p", {}, el("a", { href: planHref }, "‹ Zur Planung")),
+      el("h1", {}, "Prompt erzeugen"),
+      el("p", { class: "lead" }, "Aus deiner Planung und einem Profil entsteht ein gegliederter Prompt: Ziel, Kontext, Aufgabe, Grenzen, Fertig wenn, Offene Punkte."),
+      el("div", { class: "row" }, el("label", { class: "field inline" }, el("span", {}, "Profil"), profileSel),
+        el("a", { href: "#/einstellungen/prompt", class: "help" }, "Profile anpassen")),
+      out, info, sources,
+      el("div", { class: "row" },
+        el("button", { type: "button", class: "btn primary", onclick: () => copyText(out.value, "Prompt") }, "Kopieren"),
+        el("button", { type: "button", class: "btn", onclick: handoff }, "An Claude Code übergeben"), targetSel,
+        sharpenBtn),
+      settings.key ? null : el("p", { class: "help" }, "„Mit Claude schärfen“ braucht einen API-Schlüssel (Einstellungen → Prompt-Profile). Kopieren und Übergeben gehen ohne."),
+      status, sharpenBox));
+    build();
+  }
+
+  // --- Einstellungen: Prompt-Profile und API ------------------------------------------
+  async function settingsView(view, ctx) {
+    const { el, api, toast, errorBox, settingsTabs } = ctx;
+    ctx.setCrumbs(["Einstellungen", "Prompt-Profile"]);
+    document.title = "Prompt-Profile – The Brain 2.0";
+    let s;
+    try { s = await api("GET", "/api/prompt"); } catch (e) { view.replaceChildren(errorBox(e.message, false)); return; }
+    const status = el("div", { class: "status", role: "status" });
+    const keyStatus = el("div", { class: "status", role: "status" });
+    const list = el("div", { class: "profile-list" });
+    let rows = [];
+    const lines = (a) => (Array.isArray(a) ? a.join("\n") : a || "");
+
+    function card(p, open) {
+      const f = {
+        name: el("input", { type: "text", value: p.name || "", maxlength: "80" }),
+        intro: el("textarea", { rows: "3" }), limits: el("textarea", { rows: "3" }),
+        done: el("textarea", { rows: "2" }), sources: el("textarea", { rows: "2", spellcheck: "false" }),
+        outro: el("textarea", { rows: "2" }),
+      };
+      f.intro.value = p.intro || ""; f.limits.value = p.limits || ""; f.done.value = p.done || "";
+      f.sources.value = lines(p.sources); f.outro.value = p.outro || "";
+      const title = el("span", {}, p.name || "Neues Profil");
+      f.name.addEventListener("input", () => { title.textContent = f.name.value || "Neues Profil"; });
+      const row = { id: p.id, f };
+      const node = el("details", { class: "profile", open: open || null },
+        el("summary", {}, title),
+        el("label", { class: "field" }, el("span", {}, "Name"), f.name),
+        el("label", { class: "field" }, el("span", {}, "Vorspann"), f.intro, el("small", {}, "Steht ganz oben, z. B. die Rolle für Claude.")),
+        el("label", { class: "field" }, el("span", {}, "Grenzen"), f.limits, el("small", {}, "Eine Regel je Zeile. Wird unter „Grenzen“ angehängt.")),
+        el("label", { class: "field" }, el("span", {}, "Fertig, wenn …"), f.done, el("small", {}, "Ein Kriterium je Zeile.")),
+        el("label", { class: "field" }, el("span", {}, "Quellen aus dem Tresor"), f.sources,
+          el("small", {}, "Ein Pfad je Zeile, relativ zum Tresor, z. B. „CLAUDE.md“ oder „{projekt}/STATUS.md“. {projekt} steht für den Projektordner der Planung. Je Datei höchstens 20.000 Zeichen.")),
+        el("label", { class: "field" }, el("span", {}, "Schluss"), f.outro),
+        el("button", { type: "button", class: "btn danger", onclick: () => {
+          if (rows.length <= 1) { toast("Ein Profil muss bleiben."); return; }
+          rows = rows.filter((r) => r !== row); node.remove();
+        } }, "Profil löschen"));
+      row.node = node;
+      return row;
+    }
+    function draw() {
+      rows = s.profiles.map((p) => card(p, false));
+      list.replaceChildren(...rows.map((r) => r.node));
+    }
+    draw();
+    const model = el("input", { type: "text", value: s.model, spellcheck: "false" });
+
+    async function save() {
+      status.textContent = "Wird gespeichert …";
+      try {
+        s = await api("PUT", "/api/prompt", {
+          model: model.value.trim(),
+          profiles: rows.map((r) => ({ id: r.id, name: r.f.name.value, intro: r.f.intro.value, limits: r.f.limits.value,
+            done: r.f.done.value, sources: r.f.sources.value, outro: r.f.outro.value })),
+        });
+        draw();
+        status.textContent = "Gespeichert.";
+      } catch (e) { status.textContent = e.message; }
+    }
+    function addProfile() {
+      const r = card({ name: "", sources: [] }, true);
+      rows.push(r); list.append(r.node); r.f.name.focus();
+    }
+
+    const keyIn = el("input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: "Schlüssel einfügen", "aria-label": "API-Schlüssel" });
+    const showKey = () => { keyStatus.textContent = s.key ? "Ein Schlüssel ist im Schlüsselbund eingetragen." : "Kein Schlüssel eingetragen."; };
+    showKey();
+    async function setKey() {
+      keyStatus.textContent = "Wird eingetragen …";
+      try {
+        const r = await api("PUT", "/api/claude/key", { key: keyIn.value });
+        s.key = r.key;
+        showKey();
+      } catch (e) { keyStatus.textContent = e.message; }
+      keyIn.value = "";
+    }
+    async function delKey() {
+      try { const r = await api("DELETE", "/api/claude/key"); s.key = r.key; showKey(); }
+      catch (e) { keyStatus.textContent = e.message; }
+    }
+    keyIn.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); setKey(); } });
+
+    view.replaceChildren(el("div", { class: "panel" },
+      el("h1", {}, "Einstellungen"),
+      settingsTabs("prompt"),
+      el("p", { class: "lead" }, "Profile bestimmen, was der Prompt-Generator um deine Planung herum ergänzt. Sie gelten für alle Tresore."),
+      list,
+      el("div", { class: "row" },
+        el("button", { type: "button", class: "btn primary", onclick: save }, "Speichern"),
+        el("button", { type: "button", class: "btn", onclick: addProfile }, "Neues Profil")),
+      status,
+      el("h2", {}, "Claude-API (wahlweise)"),
+      el("p", { class: "help" }, "Nur für „Mit Claude schärfen“. Der Schlüssel liegt im macOS-Schlüsselbund unter „The Brain 2.0 – Claude API“, nie in einer Datei der App. Hier siehst du nur, ob einer eingetragen ist."),
+      keyStatus,
+      el("div", { class: "row" }, keyIn,
+        el("button", { type: "button", class: "btn", onclick: setKey }, "Eintragen"),
+        el("button", { type: "button", class: "btn danger", onclick: delKey }, "Entfernen")),
+      el("label", { class: "field" }, el("span", {}, "Modell"), model,
+        el("small", {}, "Standard: " + s.default_model + ". Ändern und oben „Speichern“ drücken."))));
+  }
+
+  window.TBPlanner = { list, edit, prompt: promptView, settings: settingsView };
 })();

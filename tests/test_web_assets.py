@@ -106,3 +106,12 @@ class WebAssetTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PromptUiTests(unittest.TestCase):
+    def test_key_field_never_prefilled_or_shown(self):
+        js = (WEB / "planner.js").read_text(encoding="utf-8")
+        self.assertIn('type: "password"', js)
+        self.assertIn('autocomplete: "off"', js)
+        self.assertIn('keyIn.value = ""', js)  # Feld wird nach dem Eintragen geleert
+        self.assertIn("window.TBPlanner = { list, edit, prompt: promptView, settings: settingsView", js)
