@@ -1,0 +1,176 @@
+import hashlib
+import os
+import tempfile
+import unicodedata
+import unittest
+from pathlib import Path
+
+from tests.helpers import make_vault
+from tests.test_store import fts5_available
+from thebrain import api, state
+
+NFD_DIR = unicodedata.normalize("NFD", "Ördner")
+FILES = {
+    "Start.md": "---\ntitel: Start\ntags: [a, b]\nstatus: offen\n---\n# Start\nSiehe [[Haus]] und ![[Bild 1.png]]\n\n## Teil\n",
+    "Haus.md": "# Haus\nZurück zu [[Start]]. <b>Haus</b> steht hier.",
+    "unter/Garten.md": "# Garten\n[[Haus]]",
+    f"{NFD_DIR}/" + unicodedata.normalize("NFD", "Ä b#c?.md"): "# Sonder\n[[Start]]",
+    f"{NFD_DIR}/Bild 1.png": b"\x89PNG\r\n\x1a\nbild",
+    "zzz/aaa.md": "# aaa",
+}
+
+
+def tree_hash(root):
+    return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(Path(root).rglob("*")) if p.is_file()}
+
+
+@unittest.skipUnless(fts5_available(), "SQLite ohne FTS5")
+class ApiTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        self.home = base / "home"
+        self.root = make_vault(base / "Tresor", FILES)
+        self.v = api.add_vault(self.home, str(self.root), catalog=False)
+        self.vid = self.v["id"]
+
+    def test_list_vaults(self):
+        vs = api.list_vaults(self.home)
+        self.assertEqual(len(vs), 1)
+        v = vs[0]
+        self.assertEqual(set(v), {"id", "name", "path", "exclude", "cluster_depth", "cluster_min_size",
+                                  "catalog", "indexed", "report"})
+        self.assertTrue(v["indexed"])
+        self.assertFalse(v["catalog"])
+        self.assertEqual(v["report"]["notes"], 5)
+
+    def test_add_vault_without_catalog_writes_nothing(self):
+        other = make_vault(Path(self.tmp.name) / "Zwei", {"a.md": "# A", "b/c.md": "x"})
+        before = tree_hash(other)
+        api.add_vault(self.home, str(other), catalog=False)
+        self.assertEqual(tree_hash(other), before)
+        with self.assertRaises(api.ApiError) as cm:
+            api.add_vault(self.home, str(other))
+        self.assertEqual(cm.exception.status, 400)
+
+    def test_update_and_remove_vault(self):
+        v = api.update_vault(self.home, self.vid, {"name": "Neu", "exclude": ["/zzz/"], "bogus": 1})
+        self.assertEqual((v["name"], v["exclude"]), ("Neu", ["/zzz/"]))
+        with self.assertRaises(api.ApiError) as cm:
+            api.update_vault(self.home, self.vid, {"cluster_depth": 99})
+        self.assertEqual(cm.exception.status, 400)
+        api.remove_vault(self.home, self.vid)
+        self.assertEqual(api.list_vaults(self.home), [])
+        with self.assertRaises(api.ApiError) as cm:
+            api.remove_vault(self.home, self.vid)
+        self.assertEqual(cm.exception.status, 404)
+
+    def test_note_view_renders_and_backlinks(self):
+        n = api.note_view(self.home, self.vid, "Haus")
+        self.assertEqual(n["title"], "Haus")
+        self.assertEqual(n["path"], "Haus.md")
+        self.assertEqual(n["folder"], "")
+        self.assertIn("&lt;b&gt;Haus&lt;/b&gt;", n["html"])
+        self.assertIn('data-note="Start"', n["html"])
+        self.assertEqual([b["id"] for b in n["backlinks"]], ["unter/Garten", "Start"])
+        s = api.note_view(self.home, self.vid, "Start")
+        self.assertIn(["status", "offen"], s["properties"])
+        self.assertIn(["tags", "a, b"], s["properties"])
+        self.assertEqual(s["tags"], ["a", "b"])
+        self.assertEqual(s["headings"], [[1, "Start", "start"], [2, "Teil", "teil"]])
+        self.assertIn(f'src="/api/v/{self.vid}/file/%C3%96rdner/Bild%201.png"', s["html"])
+        for key in ("id", "title", "path", "folder", "tags", "properties", "html", "headings", "backlinks", "warnings"):
+            self.assertIn(key, s)
+
+    def test_note_view_missing_file_404(self):
+        (self.root / "Haus.md").unlink()
+        with self.assertRaises(api.ApiError) as cm:
+            api.note_view(self.home, self.vid, "Haus")
+        self.assertEqual(cm.exception.status, 404)
+        self.assertEqual(cm.exception.message, "Notiz nicht mehr vorhanden, bitte neu einlesen.")
+        with self.assertRaises(api.ApiError) as cm:
+            api.note_view(self.home, self.vid, "gibtsnicht")
+        self.assertEqual(cm.exception.status, 404)
+        with self.assertRaises(api.ApiError) as cm:
+            api.note_view(self.home, "andererTresor", "Haus")
+        self.assertEqual(cm.exception.status, 404)
+
+    def test_note_view_umlaut_hash_question_mark(self):
+        n = api.note_view(self.home, self.vid, "Ördner/Ä b#c?")
+        self.assertEqual(n["title"], "Sonder")
+        self.assertEqual(n["folder"], "Ördner")
+        self.assertIn('data-note="Start"', n["html"])
+
+    def test_tree_view_sorted_nested(self):
+        t = api.tree_view(self.home, self.vid)
+        self.assertEqual([f["name"] for f in t["folders"]], ["Ördner", "unter", "zzz"])
+        self.assertEqual([n["id"] for n in t["notes"]], ["Haus", "Start"])
+        self.assertEqual(t["folders"][0]["path"], "Ördner")
+        self.assertEqual(t["folders"][0]["notes"], [{"id": "Ördner/Ä b#c?", "title": "Sonder"}])
+
+    def test_search_view_escapes_then_marks(self):
+        hits = api.search_view(self.home, self.vid, "Haus")
+        haus = [h for h in hits if h["id"] == "Haus"][0]
+        self.assertIn("&lt;b&gt;<mark>Haus</mark>&lt;/b&gt;", haus["snippet_html"])
+        self.assertEqual(set(haus), {"id", "title", "folder", "snippet_html"})
+        self.assertEqual(api.search_view(self.home, self.vid, ""), [])
+
+    def test_home_view(self):
+        h = api.home_view(self.home, self.vid)
+        self.assertEqual(h["stats"]["notes"], 5)
+        self.assertTrue(h["clusters"])
+        c = h["clusters"][0]
+        self.assertEqual(set(c), {"id", "label", "count", "top"})
+        self.assertLessEqual(len(c["top"]), 8)
+
+    def test_resolve_file_rejects_traversal_and_symlink(self):
+        path, ctype = api.resolve_file(self.home, self.vid, "Ördner/Bild 1.png")
+        self.assertEqual(ctype, "image/png")
+        self.assertEqual(path.read_bytes()[:4], b"\x89PNG")
+        outside = Path(self.tmp.name) / "geheim.png"
+        outside.write_bytes(b"x")
+        os.symlink(outside, self.root / "link.png")
+        for bad in ["../geheim.png", "/etc/hosts", "link.png", "Haus.md", "Ördner/../../geheim.png",
+                    "fehlt.png", "a\\b.png", "x\x00.png"]:
+            with self.assertRaises(api.ApiError, msg=bad) as cm:
+                api.resolve_file(self.home, self.vid, bad)
+            self.assertEqual(cm.exception.status, 404)
+
+    def test_reindex_throttle_with_fake_clock(self):
+        times = iter([1000.0, 1010.0, 1010.0, 1100.0])
+        clock = lambda: next(times)
+        r1 = api.reindex(self.home, self.vid, clock=clock)
+        self.assertFalse(r1["skipped"])
+        self.assertEqual(r1["report"]["notes"], 5)
+        self.assertTrue(api.reindex(self.home, self.vid, clock=clock)["skipped"])
+        self.assertFalse(api.reindex(self.home, self.vid, clock=clock, force=True)["skipped"])
+        self.assertFalse(api.reindex(self.home, self.vid, clock=clock)["skipped"])
+
+    def test_reindex_report_without_timestamps(self):
+        import json
+        api.reindex(self.home, self.vid, force=True)
+        rep = json.loads((self.home / "vaults" / self.vid / "report.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(rep), {"notes", "edges", "broken", "ambiguous", "skipped", "warnings", "catalog", "seconds"})
+
+
+class StateTests(unittest.TestCase):
+    def test_state_roundtrip_and_limits(self):
+        with tempfile.TemporaryDirectory() as t:
+            home = Path(t)
+            self.assertEqual(state.load_state(home), {"active_vault": "", "recent": {}})
+            saved = state.save_state(home, {"active_vault": "a", "recent": {"a": [f"n{i}" for i in range(25)]},
+                                            "bogus": 1})
+            self.assertEqual(len(saved["recent"]["a"]), 20)
+            self.assertNotIn("bogus", saved)
+            self.assertEqual(state.load_state(home), saved)
+            self.assertEqual([p.name for p in home.iterdir()], ["ui-state.json"])
+            (home / "ui-state.json").write_text("kaputt", encoding="utf-8")
+            self.assertEqual(state.load_state(home), {"active_vault": "", "recent": {}})
+            s = state.save_state(home, {"active_vault": 5, "recent": {"a": "x", "b": [1, "ok"]}})
+            self.assertEqual(s, {"active_vault": "", "recent": {"b": ["ok"]}})
+
+
+if __name__ == "__main__":
+    unittest.main()
