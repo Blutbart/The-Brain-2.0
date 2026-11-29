@@ -114,4 +114,4 @@ class PromptUiTests(unittest.TestCase):
         self.assertIn('type: "password"', js)
         self.assertIn('autocomplete: "off"', js)
         self.assertIn('keyIn.value = ""', js)  # Feld wird nach dem Eintragen geleert
-        self.assertIn("window.TBPlanner = { list, edit, prompt: promptView, settings: settingsView", js)
+        self.assertIn("window.TBPlanner = { list, edit, prompt: promptView, project: projectView, settings: settingsView", js)

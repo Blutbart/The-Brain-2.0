@@ -745,3 +745,34 @@ def claude_sharpen(home, body, runner=None, urlopen=None) -> dict:
     model = prompt.load_settings(home)["model"]
     out = _prompt_call(claude_api.sharpen, key, model, text, urlopen or urllib.request.urlopen)
     return {"text": out, "model": model}
+
+
+# --- Projektordner aus einer Planung ----------------------------------------------------
+def _project_args(body):
+    if not isinstance(body, dict):
+        raise ApiError(400, "Ungültige Anfrage.")
+    name = body.get("name")
+    if name is not None and not isinstance(name, str):
+        raise ApiError(400, "Ungültiger Name.")
+    return name, body.get("skills") or []
+
+
+def project_preview(home, vault_id: str, plan_id: str, body, now=None) -> dict:
+    from datetime import datetime
+    from . import project
+    v = _vault(home, vault_id)
+    name, skills = _project_args(body)
+    return _plan_call(project.preview, Path(v.path), v, plan_id, name, skills, now or datetime.now())
+
+
+def project_create(home, vault_id: str, plan_id: str, body, now=None) -> dict:
+    from datetime import datetime
+    from . import project
+    v = _vault(home, vault_id)
+    name, skills = _project_args(body)
+    try:
+        return _plan_call(project.create, Path(v.path), v, plan_id, name, skills, now or datetime.now())
+    except ApiError as e:
+        if e.status == 400 and "gibt es schon" in e.message:
+            raise ApiError(409, e.message) from None
+        raise

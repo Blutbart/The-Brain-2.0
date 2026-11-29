@@ -257,6 +257,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.plan_prompt(home, vid, q("id"), self._body()))
             elif sub == "plan/handoff" and m == "POST":
                 return self._json(200, api.plan_handoff(home, vid, q("id"), self._body(), self._handoff_runner()))
+            elif sub == "plan/project/preview" and m == "POST":
+                return self._json(200, api.project_preview(home, vid, q("id"), self._body()))
+            elif sub == "plan/project" and m == "POST":
+                res = api.project_create(home, vid, q("id"), self._body())
+                self._reindex_later(vid)
+                return self._json(200, res)
             elif sub == "plan/image" and m == "PUT":
                 if self._raw_error:
                     raise self._raw_error

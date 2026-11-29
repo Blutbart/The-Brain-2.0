@@ -364,6 +364,74 @@
     build();
   }
 
+  // --- Projektordner aus einer Planung ------------------------------------------------
+  async function projectView(view, ctx, planId) {
+    const { el, api, vpath, errorBox, toast } = ctx;
+    let plan;
+    try { plan = await api("GET", vpath("plan?id=" + encodeURIComponent(planId))); }
+    catch (e) { view.replaceChildren(errorBox(e.message, false)); return; }
+    const planHref = "#/vorplanung/" + encodeURIComponent(plan.id);
+    ctx.setCrumbs(["Vorplanung", plan.title, "Projektordner"]);
+    document.title = "Projektordner – " + plan.title;
+    const name = el("input", { type: "text", class: "input", value: plan.title, "aria-label": "Name des Projektordners" });
+    const skillBox = el("div", { class: "skill-list" });
+    const files = el("div", { class: "file-preview" });
+    const folderLine = el("p", { class: "lead" });
+    const status = el("div", { class: "status", role: "status" });
+    const createBtn = el("button", { type: "button", class: "btn primary", disabled: true }, "Anlegen");
+    const chosen = new Set();
+    let skillsDrawn = false;
+    let timer = 0;
+    const body = () => ({ name: name.value, skills: [...chosen] });
+
+    async function refresh() {
+      clearTimeout(timer);
+      try {
+        const pv = await api("POST", vpath("plan/project/preview?id=" + encodeURIComponent(plan.id)), body());
+        if (!skillsDrawn) {
+          skillBox.replaceChildren(...pv.skills.map((sk) => {
+            const box = el("input", { type: "checkbox" });
+            box.addEventListener("change", () => { if (box.checked) chosen.add(sk.name); else chosen.delete(sk.name); refresh(); });
+            return el("label", { class: "check" }, box, el("span", {}, sk.title, " ", el("small", { class: "help" }, "(" + sk.source + ")")));
+          }));
+          skillsDrawn = true;
+        }
+        folderLine.textContent = pv.exists
+          ? "Den Ordner „" + pv.folder + "“ gibt es schon. Bitte einen anderen Namen wählen."
+          : "Neuer Ordner: „" + pv.folder + "“ mit " + pv.files.length + " Dateien. Erst „Anlegen“ schreibt sie.";
+        folderLine.classList.toggle("warn", pv.exists);
+        createBtn.disabled = pv.exists;
+        files.replaceChildren(...pv.files.map((f) => el("details", { class: "file" },
+          el("summary", {}, el("code", {}, f.path.slice(pv.folder.length + 1)), " ", el("small", { class: "help" }, f.source)),
+          el("pre", {}, f.content))));
+        status.textContent = "";
+      } catch (e) { status.textContent = e.message; createBtn.disabled = true; }
+    }
+    name.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(refresh, 300); });
+    createBtn.addEventListener("click", async () => {
+      createBtn.disabled = true;
+      status.textContent = "Wird angelegt …";
+      try {
+        const r = await api("POST", vpath("plan/project?id=" + encodeURIComponent(plan.id)), body());
+        toast("Projektordner angelegt.");
+        status.replaceChildren("Angelegt: „" + r.folder + "“. ",
+          el("a", { href: planHref + "/prompt" }, "Weiter zum Prompt"));
+        folderLine.textContent = "";
+      } catch (e) { status.textContent = e.message; refresh(); }
+    });
+    view.replaceChildren(el("div", { class: "panel wide" },
+      el("p", {}, el("a", { href: planHref }, "‹ Zur Planung")),
+      el("h1", {}, "Projektordner anlegen"),
+      el("p", { class: "help" }, "Aus der Planung entsteht ein Ordner mit CLAUDE.md, STATUS.md und einer Kopie der Planung (PLANUNG.md). Liegen im Vorlagen-Ordner „Projekt-CLAUDE.md“ oder „Projekt-STATUS.md“, nimmt die App diese. Vorhandenes wird nie überschrieben."),
+      el("label", { class: "field" }, el("span", {}, "Name"), name),
+      el("h2", {}, "Skills für Claude Code"),
+      el("p", { class: "help" }, "Angekreuzte Skills landen in .claude/skills/. Eigene Skills legst du als Markdown-Datei in den Ordner „Skills“ im Vorlagen-Ordner."),
+      skillBox,
+      el("h2", {}, "Vorschau"), folderLine, files,
+      el("div", { class: "row" }, createBtn), status));
+    refresh();
+  }
+
   // --- Einstellungen: Prompt-Profile und API ------------------------------------------
   async function settingsView(view, ctx) {
     const { el, api, toast, errorBox, settingsTabs } = ctx;
@@ -466,5 +534,5 @@
         el("small", {}, "Standard: " + s.default_model + ". Ändern und oben „Speichern“ drücken."))));
   }
 
-  window.TBPlanner = { list, edit, prompt: promptView, settings: settingsView };
+  window.TBPlanner = { list, edit, prompt: promptView, project: projectView, settings: settingsView };
 })();
