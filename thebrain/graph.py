@@ -28,32 +28,73 @@ def _common_prefix(a: str, b: str) -> int:
     return n
 
 
+class LinkIndex:
+    """Löst Verweisziele zu Notiz-ids und Anhang-Pfaden auf (gleiche Regeln wie der Indexer)."""
+
+    def __init__(self, note_ids=(), assets=()):
+        self._by_base: dict = {}
+        for nid in note_ids:
+            self._by_base.setdefault(_key(posixpath.basename(nid)), []).append(nid)
+        self._asset_by_key: dict = {}
+        self._asset_by_base: dict = {}
+        for a in assets:
+            self._asset_by_key[_key(a)] = a
+            self._asset_by_base.setdefault(_key(posixpath.basename(a)), []).append(a)
+
+    @staticmethod
+    def _nearest(source_id: str, cands: list) -> str:
+        src_dir = posixpath.dirname(source_id)
+        return sorted(cands, key=lambda c: (-_common_prefix(src_dir, posixpath.dirname(c)), c))[0]
+
+    def resolve_note(self, source_id: str, target: str):
+        if target.lower().endswith(".md"):
+            target = target[:-3]
+        tkey = _key(target).strip("/")
+        if not tkey:
+            return None, []
+        base = tkey.rsplit("/", 1)[-1]
+        cands = self._by_base.get(base, [])
+        if "/" in tkey:
+            cands = [c for c in cands if _key(c) == tkey or _key(c).endswith("/" + tkey)]
+        cands = sorted(set(cands))
+        if not cands:
+            return None, []
+        if len(cands) == 1:
+            return cands[0], cands
+        return self._nearest(source_id, cands), cands
+
+    def resolve_asset(self, source_id: str, target: str):
+        t = unicodedata.normalize("NFC", target).strip()
+        if not t:
+            return None
+        if "/" in t.strip("/"):
+            rel = posixpath.normpath(posixpath.join(posixpath.dirname(source_id), t))
+            if not rel.startswith("../") and rel != ".." and _key(rel) in self._asset_by_key:
+                return self._asset_by_key[_key(rel)]
+            root = posixpath.normpath(t.lstrip("/"))
+            if _key(root) in self._asset_by_key:
+                return self._asset_by_key[_key(root)]
+            tail = _key(root.lstrip("./").replace("../", ""))
+            cands = [a for a in self._asset_by_base.get(_key(posixpath.basename(t)), [])
+                     if _key(a).endswith("/" + tail) or _key(a) == tail]
+        else:
+            cands = self._asset_by_base.get(_key(t), [])
+        if not cands:
+            return None
+        return self._nearest(source_id, sorted(set(cands)))
+
+
 def resolve_links(notes: list) -> Resolution:
-    by_base: dict = {}
-    for n in notes:
-        by_base.setdefault(_key(posixpath.basename(n.id)), []).append(n.id)
+    index = LinkIndex([n.id for n in notes])
     edges, broken, ambiguous = set(), set(), {}
     for n in notes:
-        src_dir = posixpath.dirname(n.id)
         for link in n.links:
-            target = link.target
-            if target.lower().endswith(".md"):
-                target = target[:-3]
-            tkey = _key(target).strip("/")
-            if not tkey:
+            chosen, cands = index.resolve_note(n.id, link.target)
+            if chosen is None:
+                if _key(link.target[:-3] if link.target.lower().endswith(".md") else link.target).strip("/"):
+                    broken.add((n.id, link.target))
                 continue
-            base = tkey.rsplit("/", 1)[-1]
-            cands = by_base.get(base, [])
-            if "/" in tkey:
-                cands = [c for c in cands if _key(c) == tkey or _key(c).endswith("/" + tkey)]
-            cands = sorted(set(cands))
-            if not cands:
-                broken.add((n.id, link.target))
-                continue
-            if len(cands) == 1:
-                chosen = cands[0]
-            else:
-                chosen = sorted(cands, key=lambda c: (-_common_prefix(src_dir, posixpath.dirname(c)), c))[0]
+            if len(cands) > 1:
                 ambiguous[(n.id, link.target)] = {
                     "source": n.id, "target": link.target, "chosen": chosen, "candidates": cands,
                 }

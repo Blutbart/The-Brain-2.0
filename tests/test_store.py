@@ -65,3 +65,54 @@ class StoreTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(fts5_available(), "SQLite ohne FTS5")
+class StoreV2Tests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.db = Path(self.tmp.name) / "index.sqlite"
+
+    def test_backlinks_sorted(self):
+        from thebrain.store import backlinks, list_notes, note_meta
+        notes = [N("z.md", "# zebra\n[[ziel]]"), N("a/b.md", "# Apfel\n[[ziel]]"), N("ziel.md", "#t\n# Ziel")]
+        build_store(self.db, notes, {"z": "", "a/b": "a", "ziel": ""},
+                    edges=[("z", "ziel"), ("a/b", "ziel")], assets=["bild.png"])
+        self.assertEqual(backlinks(self.db, "ziel"), [{"id": "a/b", "title": "Apfel"}, {"id": "z", "title": "zebra"}])
+        self.assertEqual(backlinks(self.db, "z"), [])
+        self.assertEqual(note_meta(self.db, "a/b"),
+                         {"id": "a/b", "path": "a/b.md", "title": "Apfel", "cluster": "a", "tags": []})
+        self.assertEqual(note_meta(self.db, "ziel")["tags"], ["t"])
+        self.assertIsNone(note_meta(self.db, "nix"))
+        self.assertEqual([n["id"] for n in list_notes(self.db)], ["a/b", "z", "ziel"])
+
+    def test_load_link_index(self):
+        from thebrain.store import load_link_index
+        build_store(self.db, [N("a/n.md", "x")], {"a/n": ""}, assets=["a/bild.png"])
+        li = load_link_index(self.db)
+        self.assertEqual(li.resolve_note("x", "n"), ("a/n", ["a/n"]))
+        self.assertEqual(li.resolve_asset("x", "bild.png"), "a/bild.png")
+
+    def test_snippet_markers_control_chars(self):
+        build_store(self.db, [N("a.md", "[[x]] Haus")], {"a": ""})
+        snip = search(self.db, "Haus")[0]["snippet"]
+        self.assertIn("\x02Haus\x03", snip)
+        self.assertIn("[[x]]", snip)
+
+    def test_old_schema_returns_empty(self):
+        from thebrain.store import backlinks, list_notes, load_link_index, note_meta, schema_version
+        con = sqlite3.connect(self.db)
+        con.execute("CREATE TABLE notes(id TEXT PRIMARY KEY, title TEXT, cluster TEXT, tags TEXT, size INTEGER, words INTEGER)")
+        con.execute("INSERT INTO notes VALUES ('a','A','','',1,1)")
+        con.commit()
+        con.close()
+        self.assertEqual(schema_version(self.db), 0)
+        self.assertEqual(backlinks(self.db, "a"), [])
+        self.assertIsNone(note_meta(self.db, "a"))
+        self.assertEqual(list_notes(self.db), [])
+        self.assertEqual(load_link_index(self.db).resolve_note("x", "a"), (None, []))
+        missing = Path(self.tmp.name) / "fehlt.sqlite"
+        self.assertEqual(schema_version(missing), 0)
+        self.assertEqual(list_notes(missing), [])
+        self.assertFalse(missing.exists())

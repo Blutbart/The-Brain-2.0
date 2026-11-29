@@ -66,3 +66,16 @@ class ScanTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AssetScanTests(unittest.TestCase):
+    def test_scan_collects_assets_with_exclude(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t) / "v"
+            nfd_dir = unicodedata.normalize("NFD", "Bilder Ä")
+            make_vault(root, {f"{nfd_dir}/Bild 1.png": b"x", ".git/a.png": b"x", "doc.PDF": b"x",
+                              "n.md": "x", "x.txt": "x", "Archiv/z.jpg": b"x", "c.tmp.png": b"x"})
+            res = scan_vault(root, [".git/", "/Archiv/", "c.tmp.*"])
+            self.assertEqual(res.assets, ["Bilder Ä/Bild 1.png", "doc.PDF"])
+            self.assertEqual(res.notes, ["n.md"])
+            self.assertTrue((root / res.disk_paths.get("Bilder Ä/Bild 1.png", "Bilder Ä/Bild 1.png")).is_file())

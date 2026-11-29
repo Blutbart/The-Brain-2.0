@@ -8,9 +8,13 @@ from pathlib import Path
 from typing import Sequence
 
 
+ASSET_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic", ".pdf")
+
+
 @dataclass
 class ScanResult:
     notes: list = field(default_factory=list)
+    assets: list = field(default_factory=list)
     skipped: list = field(default_factory=list)
     # NFC-Pfad -> echter Pfad auf der Platte, nur wo beide verschieden sind (Linux; macOS liefert NFD)
     disk_paths: dict = field(default_factory=dict)
@@ -38,7 +42,7 @@ def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence
         raise FileNotFoundError(f"Tresor-Ordner nicht gefunden: {root}")
     root_dirs, dir_names, patterns = _split_rules(exclude)
     extra = {_nfc(e) for e in extra_exclude_files}
-    notes, skipped, disk_paths = [], [], {}
+    notes, assets, skipped, disk_paths = [], [], [], {}
 
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         rel_dir = os.path.relpath(dirpath, root)
@@ -63,7 +67,9 @@ def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence
             if f.endswith(".icloud"):
                 skipped.append((rel, "icloud-platzhalter"))
                 continue
-            if not f.lower().endswith(".md"):
+            low = f.lower()
+            is_note = low.endswith(".md")
+            if not is_note and not low.endswith(ASSET_EXT):
                 continue
             full = os.path.join(dirpath, f)
             if os.path.islink(full):
@@ -79,8 +85,8 @@ def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence
             if not os.access(full, os.R_OK):
                 skipped.append((rel, "unlesbar"))
                 continue
-            notes.append(rel)
+            (notes if is_note else assets).append(rel)
             real = f"{rel_dir_disk}/{f}" if rel_dir_disk else f
             if real != rel:
                 disk_paths[rel] = real
-    return ScanResult(notes=sorted(notes), skipped=sorted(skipped), disk_paths=disk_paths)
+    return ScanResult(notes=sorted(notes), assets=sorted(assets), skipped=sorted(skipped), disk_paths=disk_paths)

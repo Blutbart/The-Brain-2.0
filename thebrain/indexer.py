@@ -73,7 +73,7 @@ def run_index(home: Path, vault_id: str) -> IndexReport:
     data_dir = vault_data_dir(home, vault.id)
     _write_if_changed(data_dir / "graph.json", dump_json(graph))
     clusters = cluster_map(notes, vault)
-    build_store(data_dir / "index.sqlite", notes, clusters)
+    build_store(data_dir / "index.sqlite", notes, clusters, edges=res.edges, assets=scan.assets)
 
     catalog = "nicht gewünscht"
     if vault.catalog_path:

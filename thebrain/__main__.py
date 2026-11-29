@@ -76,7 +76,8 @@ def main(argv=None) -> int:
             if not hits:
                 print("Keine Treffer.")
             for h in hits:
-                print(f"{h['id']}\t{h['title']}\t{h['snippet']}")
+                snippet = h["snippet"].replace("\x02", "[").replace("\x03", "]")
+                print(f"{h['id']}\t{h['title']}\t{snippet}")
             return 0
     except KeyError as e:
         print(f"Fehler: {e.args[0]}", file=sys.stderr)

@@ -128,3 +128,42 @@ class ClusterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LinkIndexTests(unittest.TestCase):
+    def test_link_index_matches_resolve_links(self):
+        from tests.test_indexer import FILES
+        from thebrain.graph import LinkIndex
+        notes = [parse_note(unicodedata.normalize("NFC", p), c if isinstance(c, bytes) else c.encode("utf-8"),
+                            ["titel"], ["tags"]) for p, c in FILES.items()]
+        notes += [N("q.md", "[[a/b]] [[index]] [[x.md]]"), N("x/a/b.md"), N("y/b.md"), N("x.md")]
+        res = resolve_links(notes)
+        li = LinkIndex([n.id for n in notes])
+        edges = set()
+        for n in notes:
+            for link in n.links:
+                chosen, _ = li.resolve_note(n.id, link.target)
+                if chosen and chosen != n.id:
+                    edges.add((n.id, chosen))
+        self.assertEqual(sorted(edges), res.edges)
+        self.assertEqual(li.resolve_note("q", "gibtsnicht"), (None, []))
+        self.assertEqual(li.resolve_note("eins/x", "index"), ("eins/index", ["eins/index", "zwei/index"]))
+
+    def test_resolve_asset_nearest_folder(self):
+        from thebrain.graph import LinkIndex
+        li = LinkIndex(["b/n"], ["a/bild.png", "b/bild.png"])
+        self.assertEqual(li.resolve_asset("b/n", "bild.png"), "b/bild.png")
+        self.assertEqual(li.resolve_asset("c/n", "Bild.PNG"), "a/bild.png")
+        self.assertIsNone(li.resolve_asset("b/n", "bild"))
+        self.assertIsNone(li.resolve_asset("b/n", "fehlt.png"))
+
+    def test_resolve_asset_relative_path(self):
+        from thebrain.graph import LinkIndex
+        li = LinkIndex(["a/n"], ["a/img/x.png", "img/x.png", "tief/c/img/y.png"])
+        self.assertEqual(li.resolve_asset("a/n", "img/x.png"), "a/img/x.png")
+        self.assertEqual(li.resolve_asset("z/n", "img/x.png"), "img/x.png")
+        self.assertEqual(li.resolve_asset("a/n", "../img/x.png"), "img/x.png")
+        self.assertEqual(li.resolve_asset("a/n", "img/y.png"), "tief/c/img/y.png")
+        nfd = unicodedata.normalize("NFD", "Ä/Bild 1.png")
+        li2 = LinkIndex(["n"], ["Ä/Bild 1.png"])
+        self.assertEqual(li2.resolve_asset("n", nfd), "Ä/Bild 1.png")
