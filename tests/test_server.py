@@ -196,6 +196,9 @@ class ServerTests(unittest.TestCase):
 
     def test_figure_rejects_big_or_wrong_type(self):
         big = PNG + b"\x00" * (2 * 1024 * 1024)
+        r, data = self._put_figure(big, "image/png")
+        self.assertEqual(r.status, 413)
+        self.assertIn("2 MB", json.loads(data)["error"])
         for data, ctype in [(big, "image/png"), (b"GIF89a....", "image/png"), (PNG, "image/gif"),
                             (PNG, "image/svg+xml"), (b"<html><script>x</script>", "image/svg+xml"),
                             (SVG, "image/png"), (b"", "image/png")]:

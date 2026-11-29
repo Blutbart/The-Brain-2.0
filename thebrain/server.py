@@ -115,6 +115,13 @@ class Handler(BaseHTTPRequestHandler):
         if n > limit:
             self._raw_error = api.ApiError(413, "Anfrage zu groß.")
             self.close_connection = True
+            if n <= 4 * limit:  # mäßig zu groß: verwerfen, damit der Absender die Meldung sauber bekommt
+                left = n
+                while left > 0:
+                    chunk = self.rfile.read(min(left, 65536))
+                    if not chunk:
+                        break
+                    left -= len(chunk)
             return
         if n > 0:
             self._raw = self.rfile.read(n)
@@ -192,6 +199,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._figure()
             if m == "PUT":
                 if self._raw_error:
+                    if self._raw_error.status == 413:
+                        raise api.ApiError(413, "Das Bild ist größer als 2 MB.")
                     raise self._raw_error
                 return self._json(200, api.save_figure(home, self.headers.get("Content-Type", ""), self._raw))
             if m == "DELETE":
