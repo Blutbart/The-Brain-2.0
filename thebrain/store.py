@@ -106,6 +106,41 @@ def backlinks(db_path: Path, note_id: str) -> list:
     return [{"id": r[0], "title": r[1]} for r in rows]
 
 
+def outlinks(db_path: Path, note_id: str) -> list:
+    con = _connect(db_path)
+    if con is None:
+        return []
+    try:
+        rows = con.execute(
+            "SELECT n.id, n.title FROM edges e JOIN notes n ON n.id = e.target WHERE e.source = ?", (note_id,)
+        ).fetchall()
+    finally:
+        con.close()
+    rows.sort(key=lambda r: (r[1].casefold(), r[0]))
+    return [{"id": r[0], "title": r[1]} for r in rows]
+
+
+def note_paths(db_path: Path) -> list:
+    """Dateipfade aller Notizen (relativ zum Tresor)."""
+    con = _connect(db_path)
+    if con is None:
+        return []
+    try:
+        return [r[0] for r in con.execute("SELECT path FROM notes ORDER BY path")]
+    finally:
+        con.close()
+
+
+def asset_count(db_path: Path) -> int:
+    con = _connect(db_path)
+    if con is None:
+        return 0
+    try:
+        return con.execute("SELECT COUNT(*) FROM assets").fetchone()[0]
+    finally:
+        con.close()
+
+
 def note_meta(db_path: Path, note_id: str):
     con = _connect(db_path)
     if con is None:

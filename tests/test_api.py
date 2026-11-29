@@ -198,6 +198,125 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(set(rep), {"notes", "edges", "broken", "ambiguous", "skipped", "warnings", "catalog", "seconds"})
 
 
+LAYER_FILES = {
+    "CLAUDE.md": "# Anweisungen\n[[Haus]] #regel",
+    "sub/SKILL.md": "# Skill\n[[Haus]] #regel #werkzeug",
+    "sub/AGENTS.md": "# Agenten\n[[Haus]]",
+    "Vorlagen/a.md": "# Vorlage A\n[[Haus]] [[gibtsnicht]]",
+    "Vorlagen/b.md": "# Vorlage B\n[[a]]",
+    "Vorlagen/c.md": "# Vorlage C\n[[a]] #regel",
+    "Haus.md": "---\ntags: [haus, regel]\n---\n# Haus\nDas **Haus** hat [[Garten|einen Garten]] und <b>Fett</b>.\n\nZweiter Absatz.",
+    "Garten.md": "# Garten\n" + "Wort " * 200,
+    "Waise.md": "# Waise\nNiemand verweist hierher. #a #b #c #d #e #f #g",
+    "bild.png": b"\x89PNG\r\n\x1a\nbild",
+    "doc.pdf": b"%PDF-1.4",
+}
+
+
+@unittest.skipUnless(fts5_available(), "SQLite ohne FTS5")
+class OverviewApiTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        self.home = base / "home"
+        self.root = make_vault(base / "Schichten", LAYER_FILES)
+        self.vid = api.add_vault(self.home, str(self.root), catalog=False)["id"]
+        self.data = self.home / "vaults" / self.vid
+
+    def _json(self, name):
+        import json
+        return json.loads((self.data / name).read_text(encoding="utf-8"))
+
+    def test_overview_view_matches_layout(self):
+        o = api.overview_view(self.home, self.vid)
+        lay, g = self._json("layout.json"), self._json("graph.json")
+        self.assertTrue(o["indexed"])
+        self.assertEqual(o["name"], "Schichten")
+        self.assertEqual(o["stats"], g["stats"])
+        self.assertEqual(o["center_r"], lay["center_r"])
+        self.assertEqual(o["clusters"], lay["clusters"])
+        pos = {n["id"]: n for n in lay["nodes"]}
+        gnodes = {n["id"]: n for n in g["nodes"]}
+        self.assertEqual([n["id"] for n in o["nodes"]], sorted(gnodes))
+        for n in o["nodes"]:
+            self.assertEqual(set(n), {"id", "title", "c", "in", "x", "y", "s"})
+            self.assertEqual((n["x"], n["y"], n["s"]), (pos[n["id"]]["x"], pos[n["id"]]["y"], pos[n["id"]]["s"]))
+            self.assertEqual(o["clusters"][n["c"]]["id"], gnodes[n["id"]]["cluster"])
+            self.assertEqual((n["title"], n["in"]), (gnodes[n["id"]]["title"], gnodes[n["id"]]["in"]))
+
+    def test_overview_without_layout_file_computes_it(self):
+        before = api.overview_view(self.home, self.vid)
+        (self.data / "layout.json").unlink()
+        self.assertEqual(api.overview_view(self.home, self.vid), before)
+
+    def test_overview_edges_as_indices(self):
+        o = api.overview_view(self.home, self.vid)
+        ids = [n["id"] for n in o["nodes"]]
+        pairs = {(ids[i], ids[j]) for i, j in o["edges"]}
+        self.assertEqual(pairs, {tuple(e) for e in self._json("graph.json")["edges"]})
+        self.assertIn(("CLAUDE", "Haus"), pairs)
+        self.assertTrue(all(isinstance(i, int) for e in o["edges"] for i in e))
+
+    def test_overview_not_indexed(self):
+        (self.data / "graph.json").unlink()
+        self.assertEqual(api.overview_view(self.home, self.vid), {"indexed": False, "name": "Schichten"})
+        self.assertEqual(api.layers_view(self.home, self.vid), {"indexed": False, "name": "Schichten"})
+        with self.assertRaises(api.ApiError) as cm:
+            api.overview_view(self.home, "gibtsnicht")
+        self.assertEqual(cm.exception.status, 404)
+
+    def test_preview_excerpt_plain_and_short(self):
+        p = api.preview_view(self.home, self.vid, "Haus")
+        self.assertEqual(set(p), {"id", "title", "path", "cluster", "tags", "excerpt", "out", "back"})
+        self.assertEqual((p["id"], p["title"], p["path"]), ("Haus", "Haus", "Haus.md"))
+        self.assertEqual(p["excerpt"], "Das Haus hat einen Garten und <b>Fett</b>.")
+        self.assertEqual(p["tags"], ["haus", "regel"])
+        self.assertEqual(p["out"], [{"id": "Garten", "title": "Garten"}])
+        self.assertEqual([b["id"] for b in p["back"]], ["sub/AGENTS", "CLAUDE", "sub/SKILL", "Vorlagen/a"])
+        self.assertEqual(p["cluster"], "Schichten")
+        g = api.preview_view(self.home, self.vid, "Garten")
+        self.assertLessEqual(len(g["excerpt"]), 280)
+        self.assertTrue(g["excerpt"].startswith("Wort Wort"))
+        self.assertTrue(g["excerpt"].endswith("…"))
+        self.assertNotIn("<", g["excerpt"])
+
+    def test_preview_missing_file_404(self):
+        (self.root / "Haus.md").unlink()
+        for nid in ("Haus", "gibtsnicht"):
+            with self.assertRaises(api.ApiError) as cm:
+                api.preview_view(self.home, self.vid, nid)
+            self.assertEqual(cm.exception.status, 404)
+            self.assertEqual(cm.exception.message, api.STALE)
+
+    def test_layers_counts(self):
+        lay = api.layers_view(self.home, self.vid)
+        self.assertTrue(lay["indexed"])
+        self.assertEqual(lay["instructions"], {"claude_md": 1, "agents_md": 1, "skills": 1, "templates": 3})
+        g = self._json("graph.json")
+        self.assertEqual(lay["care"], {"edges": g["stats"]["edges"], "broken": 1, "ambiguous": 0,
+                                       "orphans": sum(1 for n in g["nodes"] if n["in"] == 0), "assets": 2})
+        self.assertIn("Waise", [n["id"] for n in g["nodes"] if n["in"] == 0])
+        self.assertEqual(lay["base"], {"name": "Schichten", "notes": 9, "clusters": g["stats"]["clusters"]})
+        total = sum(c["count"] for c in lay["clusters"])
+        self.assertEqual(total, 9)
+        for c in lay["clusters"]:
+            self.assertEqual(set(c), {"id", "label", "count", "in"})
+            self.assertEqual(len(c["in"]), c["count"])
+            self.assertEqual(c["in"], sorted(c["in"], reverse=True))
+        counts = [c["count"] for c in lay["clusters"]]
+        self.assertEqual(counts, sorted(counts, reverse=True))
+        names = [c["name"] for c in lay["connections"]]
+        self.assertEqual(names, ["Claude Code", "Claude API", "Schlüsselbund", "Paperless"])
+        self.assertTrue(all(c["status"] == "ab Stufe 4" for c in lay["connections"]))
+
+    def test_layers_tags_top6(self):
+        tags = api.layers_view(self.home, self.vid)["tags"]
+        self.assertEqual(len(tags), 6)
+        self.assertEqual(tags[0], ["regel", 4])
+        self.assertEqual(tags[1:], [["a", 1], ["b", 1], ["c", 1], ["d", 1], ["e", 1]])
+
+
 class StateTests(unittest.TestCase):
     def test_state_roundtrip_and_limits(self):
         with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as v:

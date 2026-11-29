@@ -149,6 +149,23 @@ class ServerTests(unittest.TestCase):
         status, upd = self.c.json("PATCH", v, {"name": "Umbenannt"})
         self.assertEqual(upd["name"], "Umbenannt")
 
+    def test_routes_overview_preview_layers(self):
+        v = f"/api/v/{self.vid}"
+        status, o = self.c.json("GET", f"{v}/overview")
+        self.assertEqual(status, 200)
+        self.assertEqual([n["id"] for n in o["nodes"]], ["Garten", "Haus"])
+        self.assertEqual(len(o["edges"]), 1)
+        status, p = self.c.json("GET", f"{v}/preview?id=Garten")
+        self.assertEqual((status, p["title"]), (200, "Garten"))
+        self.assertEqual(p["excerpt"], "Haus <script>x</script>")
+        self.assertEqual([b["id"] for b in p["back"]], ["Haus"])
+        status, err = self.c.json("GET", f"{v}/preview?id=fehlt")
+        self.assertEqual(status, 404)
+        status, lay = self.c.json("GET", f"{v}/layers")
+        self.assertEqual((status, lay["base"]["notes"]), (200, 2))
+        status, _ = self.c.json("GET", "/api/v/unbekannt/layers")
+        self.assertEqual(status, 404)
+
     def test_progress_route(self):
         status, p = self.c.json("GET", f"/api/v/{self.vid}/progress")
         self.assertEqual((status, p), (200, {"running": False, "done": 2, "total": 2}))

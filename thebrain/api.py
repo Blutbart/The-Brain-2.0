@@ -1,6 +1,8 @@
 """Daten-Schicht für die Oberfläche. Ohne HTTP: jede Funktion liefert dict/list oder wirft ApiError."""
+import html
 import json
 import mimetypes
+import re
 import os
 import posixpath
 import threading
@@ -14,8 +16,10 @@ from . import config
 from .indexer import run_index
 from .note import parse_note
 from .render import RenderContext, esc, render_markdown
-from .store import (MARK_END, MARK_START, asset_exists, backlinks, list_notes, load_link_index, note_meta,
-                    schema_version, search)
+from .layout import VERSION as LAYOUT_VERSION
+from .layout import compute_layout
+from .store import (MARK_END, MARK_START, asset_count, asset_exists, backlinks, list_notes, load_link_index,
+                    note_meta, note_paths, outlinks, schema_version, search)
 
 STALE = "Notiz nicht mehr vorhanden, bitte neu einlesen."
 REINDEX_HINT = "Der Tresor ist noch nicht (oder mit einer älteren Version) eingelesen. Bitte neu einlesen."
@@ -232,11 +236,11 @@ def _prop_text(v) -> str:
     return str(v)
 
 
-def note_view(home, vault_id: str, note_id: str) -> dict:
+def _read_note(home, vault_id: str, note_id: str):
+    """Liest die Notiz frisch von der Platte: (Datenbank, Metadaten, Notiz). 404, wenn sie fehlt."""
     v = _vault(home, vault_id)
     db = _require_index(home, vault_id)
-    note_id = _nfc(note_id or "")
-    meta = note_meta(db, note_id)
+    meta = note_meta(db, _nfc(note_id or ""))
     if meta is None:
         raise ApiError(404, STALE)
     root = Path(v.path)
@@ -247,10 +251,18 @@ def note_view(home, vault_id: str, note_id: str) -> dict:
         raw = p.read_bytes()
     except OSError:
         raise ApiError(404, STALE) from None
-    note = parse_note(meta["path"], raw, v.title_keys, v.tag_keys)
+    return db, meta, parse_note(meta["path"], raw, v.title_keys, v.tag_keys)
+
+
+def _render(db: Path, vault_id: str, note):
     ctx = RenderContext(source_id=note.id, links=load_link_index(db),
                         file_base=f"/api/v/{quote(vault_id, safe='')}/file/")
-    r = render_markdown(note.body, ctx)
+    return render_markdown(note.body, ctx)
+
+
+def note_view(home, vault_id: str, note_id: str) -> dict:
+    db, _, note = _read_note(home, vault_id, note_id)
+    r = _render(db, vault_id, note)
     return {
         "id": note.id, "title": note.title, "path": note.path, "folder": posixpath.dirname(note.path),
         "tags": note.tags, "properties": [[k, _prop_text(val)] for k, val in note.frontmatter.items()],
@@ -286,6 +298,118 @@ def home_view(home, vault_id: str) -> dict:
                          "top": [{"id": n["id"], "title": n["title"], "in": n["in"]} for n in top]})
     clusters.sort(key=lambda c: (-c["count"], c["label"].casefold()))
     return {"name": v.name, "indexed": True, "stats": g.get("stats"), "clusters": clusters}
+
+
+# --- Überblick: Wolke, Vorschau, Schichten --------------------------------------
+EXCERPT_MAX = 280
+TOP_TAGS = 6
+INSTRUCTION_FILES = {"claude.md": "claude_md", "agents.md": "agents_md", "skill.md": "skills"}
+TEMPLATE_WORDS = ("vorlage", "template")
+CONNECTIONS = ("Claude Code", "Claude API", "Schlüsselbund", "Paperless")
+_P_BLOCK = re.compile(r"<p>(.*?)</p>", re.S)
+_ANY_TAG = re.compile(r"<[^>]*>")
+
+
+def _load_json(f: Path):
+    try:
+        return json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _graph(home, vault_id: str):
+    g = _load_json(Path(home) / "vaults" / vault_id / "graph.json")
+    return g if isinstance(g, dict) and isinstance(g.get("nodes"), list) else None
+
+
+def overview_view(home, vault_id: str) -> dict:
+    """Alles, was die Wolke zum Zeichnen braucht. Kanten als Index-Paare in die Knotenliste."""
+    v = _vault(home, vault_id)
+    g = _graph(home, vault_id)
+    if g is None:
+        return {"indexed": False, "name": v.name}
+    lay = _load_json(Path(home) / "vaults" / vault_id / "layout.json")
+    if not isinstance(lay, dict) or lay.get("version") != LAYOUT_VERSION:
+        lay = compute_layout(g)  # Index aus einer älteren Version ohne layout.json
+    c_index = {c["id"]: k for k, c in enumerate(lay["clusters"])}
+    pos = {n["id"]: n for n in lay["nodes"]}
+    nodes, n_index = [], {}
+    for n in sorted(g["nodes"], key=lambda n: n["id"]):
+        p = pos.get(n["id"])
+        if p is None or n["cluster"] not in c_index:
+            continue
+        n_index[n["id"]] = len(nodes)
+        nodes.append({"id": n["id"], "title": n["title"], "c": c_index[n["cluster"]], "in": n["in"],
+                      "x": p["x"], "y": p["y"], "s": p["s"]})
+    edges = [[n_index[s], n_index[t]] for s, t in g.get("edges", []) if s in n_index and t in n_index]
+    return {"indexed": True, "name": v.name, "stats": g.get("stats"), "center_r": lay["center_r"],
+            "clusters": lay["clusters"], "nodes": nodes, "edges": edges}
+
+
+def _excerpt(body_html: str) -> str:
+    m = _P_BLOCK.search(body_html)
+    raw = m.group(1) if m else body_html
+    text = " ".join(html.unescape(_ANY_TAG.sub("", raw.replace("<br>", " "))).split())
+    if len(text) <= EXCERPT_MAX:
+        return text
+    cut = text[:EXCERPT_MAX - 1]
+    if " " in cut[EXCERPT_MAX // 2:]:
+        cut = cut[:cut.rindex(" ")]
+    return cut.rstrip(" ,;:") + "…"
+
+
+def preview_view(home, vault_id: str, note_id: str) -> dict:
+    """Kurzansicht für die Wolke: Anfang der Notiz als reiner Text und Verweise in beide Richtungen."""
+    db, meta, note = _read_note(home, vault_id, note_id)
+    body = _render(db, vault_id, note).html
+    g = _graph(home, vault_id) or {}
+    labels = {c["id"]: c["label"] for c in g.get("clusters", [])}
+    return {"id": note.id, "title": note.title, "path": note.path,
+            "cluster": labels.get(meta["cluster"], meta["cluster"]), "tags": note.tags,
+            "excerpt": _excerpt(body), "out": outlinks(db, note.id), "back": backlinks(db, note.id)}
+
+
+def _instructions(paths: list) -> dict:
+    out = {"claude_md": 0, "agents_md": 0, "skills": 0, "templates": 0}
+    for path in paths:
+        parts = path.split("/")
+        key = INSTRUCTION_FILES.get(parts[-1].casefold())
+        if key:
+            out[key] += 1
+        if any(w in part.casefold() for part in parts[:-1] for w in TEMPLATE_WORDS):
+            out["templates"] += 1
+    return out
+
+
+def layers_view(home, vault_id: str) -> dict:
+    """Zusammenfassung für die Ansicht „Schichten“."""
+    v = _vault(home, vault_id)
+    g = _graph(home, vault_id)
+    if g is None:
+        return {"indexed": False, "name": v.name}
+    db = _db(home, vault_id)
+    ins: dict = {}
+    tags: dict = {}
+    for n in g["nodes"]:
+        ins.setdefault(n["cluster"], []).append(n["in"])
+        for t in n.get("tags", []):
+            tags[t] = tags.get(t, 0) + 1
+    clusters = [{"id": c["id"], "label": c["label"], "count": c["count"],
+                 "in": sorted(ins.get(c["id"], []), reverse=True)} for c in g.get("clusters", [])]
+    clusters.sort(key=lambda c: (-c["count"], c["label"].casefold(), c["id"]))
+    stats = g.get("stats", {})
+    return {
+        "indexed": True,
+        "clusters": clusters,
+        "tags": [[t, k] for t, k in sorted(tags.items(), key=lambda x: (-x[1], x[0].casefold(), x[0]))[:TOP_TAGS]],
+        "care": {"edges": stats.get("edges", 0), "broken": stats.get("broken", 0),
+                 "ambiguous": stats.get("ambiguous", 0),
+                 "orphans": sum(1 for n in g["nodes"] if n["in"] == 0), "assets": asset_count(db)},
+        "instructions": _instructions(note_paths(db)),
+        "connections": [{"name": name, "status": "ab Stufe 4"} for name in CONNECTIONS],
+        "base": {"name": v.name, "notes": stats.get("notes", len(g["nodes"])),
+                 "clusters": stats.get("clusters", len(clusters))},
+    }
 
 
 def resolve_file(home, vault_id: str, rel_path: str):
