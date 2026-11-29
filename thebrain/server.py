@@ -25,6 +25,7 @@ SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
                 ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png"}
 MAX_BODY = 1024 * 1024
+PROMPT_BODY = 4 * 1024 * 1024  # Prompt bis 300.000 Zeichen, als JSON
 START_TARGETS = {"erfassen": "/#/erfassen?klein"}
 log = logging.getLogger("thebrain")
 
@@ -33,8 +34,10 @@ class _Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
 
-    def __init__(self, addr, handler, home: Path, token: str, opener, revealer):
+    def __init__(self, addr, handler, home: Path, token: str, opener, revealer, runner=None, urlopen=None):
         super().__init__(addr, handler)
+        self.runner = runner      # für Tests: ersetzt /usr/bin/security und open
+        self.urlopen = urlopen    # für Tests: ersetzt den Netzaufruf
         self.home = Path(home)
         self.token = token
         self.opener = opener
@@ -115,7 +118,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = urlsplit(self.path).path
         limit = (api.FIGURE_MAX if path == "/api/figure" else
-                 api.CAPTURE_MAX_BODY if path.endswith("/capture") or path.endswith("/plan/image") else MAX_BODY)
+                 api.CAPTURE_MAX_BODY if path.endswith("/capture") or path.endswith("/plan/image") else
+                 PROMPT_BODY if path.endswith("/plan/handoff") or path == "/api/claude/sharpen" else MAX_BODY)
         if n > limit:
             self._raw_error = api.ApiError(413, "Anfrage zu groß.")
             self.close_connection = True
@@ -211,6 +215,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.save_figure(home, self.headers.get("Content-Type", ""), self._raw))
             if m == "DELETE":
                 return self._json(200, api.delete_figure(home))
+        if path == "/api/prompt":
+            if m == "GET":
+                return self._json(200, api.prompt_settings(home, self.server.runner))
+            if m == "PUT":
+                return self._json(200, api.prompt_settings_save(home, self._body(), self.server.runner))
+        if path == "/api/claude/key":
+            if m == "PUT":
+                return self._json(200, api.claude_key_set(home, self._body(), self.server.runner))
+            if m == "DELETE":
+                return self._json(200, api.claude_key_delete(home, self.server.runner))
+        if path == "/api/claude/sharpen" and m == "POST":
+            return self._json(200, api.claude_sharpen(home, self._body(), self.server.runner, self.server.urlopen))
         if path == "/api/vaults":
             if m == "GET":
                 return self._json(200, api.list_vaults(home))
@@ -237,6 +253,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.plan_create(home, vid, self._body()))
             elif sub == "plan" and m == "PUT":
                 return self._json(200, api.plan_save(home, vid, q("id"), self._body()))
+            elif sub == "plan/prompt" and m == "POST":
+                return self._json(200, api.plan_prompt(home, vid, q("id"), self._body()))
+            elif sub == "plan/handoff" and m == "POST":
+                return self._json(200, api.plan_handoff(home, vid, q("id"), self._body(), self._handoff_runner()))
             elif sub == "plan/image" and m == "PUT":
                 if self._raw_error:
                     raise self._raw_error
@@ -276,6 +296,17 @@ class Handler(BaseHTTPRequestHandler):
                 if sub.startswith("file/"):
                     return self._file(vid, unquote(sub[len("file/"):]))
         raise api.ApiError(404, "Nicht gefunden.")
+
+    def _handoff_runner(self):
+        r = self.server.runner
+        if r is None:
+            return None
+
+        def run(args):
+            code, _ = r(args, None)
+            if code != 0:
+                raise OSError("Terminal konnte nicht geöffnet werden.")
+        return run
 
     def _reindex_later(self, vid: str):
         """Nach dem Schreiben gleich neu einlesen (im Hintergrund), damit die Notiz sofort auftaucht."""
@@ -350,9 +381,10 @@ def reveal_in_finder(path: str) -> None:
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def make_server(home: Path, token: str, port: int = 0, opener=None, revealer=None) -> ThreadingHTTPServer:
+def make_server(home: Path, token: str, port: int = 0, opener=None, revealer=None, runner=None,
+                urlopen=None) -> ThreadingHTTPServer:
     return _Server(("127.0.0.1", port), Handler, home, token, opener or open_with_default_app,
-                   revealer or reveal_in_finder)
+                   revealer or reveal_in_finder, runner, urlopen)
 
 
 def _setup_log(home: Path) -> None:

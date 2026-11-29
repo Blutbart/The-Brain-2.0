@@ -639,3 +639,107 @@ def resolve_file(home, vault_id: str, rel_path: str):
         raise not_found
     ext = posixpath.splitext(rel)[1].lower()
     return p, CONTENT_TYPES.get(ext) or mimetypes.guess_type(rel)[0] or "application/octet-stream"
+
+
+# --- Prompt-Generator -----------------------------------------------------------------
+def _prompt_call(fn, *args, **kw):
+    from . import claude_api, keychain
+    try:
+        return fn(*args, **kw)
+    except LookupError as e:
+        raise ApiError(404, str(e)) from None
+    except FileNotFoundError as e:
+        raise ApiError(404, str(e) or "Nicht gefunden.") from None
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    except keychain.KeychainError as e:
+        raise ApiError(409, str(e)) from None
+    except claude_api.ApiCallError as e:
+        raise ApiError(502, str(e)) from None
+    except OSError as e:
+        raise ApiError(500, f"Dateifehler: {e.strerror or e}") from None
+
+
+def prompt_settings(home, runner=None) -> dict:
+    from . import keychain, prompt
+    s = prompt.load_settings(home)
+    s["key"] = keychain.has_key(runner or keychain.run)
+    s["default_model"] = prompt.DEFAULT_MODEL
+    return s
+
+
+def prompt_settings_save(home, body, runner=None) -> dict:
+    from . import prompt
+    _prompt_call(prompt.save_settings, home, body)
+    return prompt_settings(home, runner)
+
+
+def _project_rel(v: config.VaultConfig, title: str) -> str:
+    from .vaultwrite import safe_stem
+    return f"{v.project_dir}/{safe_stem(title)}"
+
+
+def plan_prompt(home, vault_id: str, plan_id: str, body) -> dict:
+    from . import plans, prompt
+    v = _vault(home, vault_id)
+    root = Path(v.path)
+    plan = _plan_call(plans.load_plan, root, v, plan_id)
+    settings = prompt.load_settings(home)
+    pid = body.get("profile") if isinstance(body, dict) else None
+    profile = _prompt_call(prompt.find_profile, settings, pid)
+    project = _project_rel(v, plan["title"])
+    sources = prompt.read_sources(root, profile["sources"], project)
+    plan_dir = root / v.plan_dir
+    text = prompt.build_prompt(plan["blocks"], profile, sources, plan["title"],
+                               image_path=lambda src: str(plan_dir / src))
+    proj_path = root / project
+    return {"prompt": text, "chars": len(text), "profile": profile["id"],
+            "sources": [{k: s[k] for k in ("path", "found", "cut")} for s in sources],
+            "project": project, "project_exists": proj_path.is_dir() and not proj_path.is_symlink(),
+            "vault_path": str(root)}
+
+
+def plan_handoff(home, vault_id: str, plan_id: str, body, runner=None) -> dict:
+    from . import keychain, plans, prompt
+    v = _vault(home, vault_id)
+    root = Path(v.path)
+    if not isinstance(body, dict):
+        raise ApiError(400, "Ungültige Anfrage.")
+    folder = root
+    if body.get("target") == "project":
+        plan = _plan_call(plans.load_plan, root, v, plan_id)
+        p = root / _project_rel(v, plan["title"])
+        if not p.is_dir() or p.is_symlink():
+            raise ApiError(404, "Den Projektordner gibt es noch nicht.")
+        folder = p
+
+    def default_runner(args):
+        code, _ = keychain.run(args)
+        if code != 0:
+            raise OSError("Terminal konnte nicht geöffnet werden.")
+    return _prompt_call(prompt.handoff, home, folder, body.get("prompt"), runner or default_runner)
+
+
+def claude_key_set(home, body, runner=None) -> dict:
+    from . import keychain
+    key = body.get("key") if isinstance(body, dict) else None
+    _prompt_call(keychain.set_key, key, runner or keychain.run)
+    return {"key": keychain.has_key(runner or keychain.run)}
+
+
+def claude_key_delete(home, runner=None) -> dict:
+    from . import keychain
+    keychain.delete_key(runner or keychain.run)
+    return {"key": keychain.has_key(runner or keychain.run)}
+
+
+def claude_sharpen(home, body, runner=None, urlopen=None) -> dict:
+    import urllib.request
+    from . import claude_api, keychain, prompt
+    text = body.get("prompt") if isinstance(body, dict) else None
+    if not isinstance(text, str) or not text.strip() or len(text) > prompt.PROMPT_MAX + 100:
+        raise ApiError(400, "Der Prompt ist leer oder zu lang.")
+    key = _prompt_call(keychain.get_key, runner or keychain.run)
+    model = prompt.load_settings(home)["model"]
+    out = _prompt_call(claude_api.sharpen, key, model, text, urlopen or urllib.request.urlopen)
+    return {"text": out, "model": model}
