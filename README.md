@@ -22,7 +22,7 @@ Danach öffnet die App normal per Doppelklick. Über das App-Menü lässt sie si
 | ⌥⌘K | aus jeder App: The Brain nach vorn holen und suchen |
 | ⌘K | Suche im Fenster |
 | ⌘R | Tresor neu einlesen |
-| ⌘[ / ⌘] | zurück / vor |
+| ⌘[ / ⌘] | zurück / vor (auch die Seitentasten der Maus) |
 | ⌘+ / ⌘− / ⌘0 | Schrift größer / kleiner / Originalgröße |
 
 Die App liest den Tresor beim Start, per ⌘R und wenn das Fenster nach vorn kommt (höchstens einmal pro Minute) neu ein. Ausschlüsse, Bereiche des Überblicks und den Katalog stellst du unter **Einstellungen → Tresor** ein.
@@ -33,8 +33,8 @@ Weitere Ordner bindest du ein, indem du sie aus dem Finder aufs Fenster oder auf
 
 Die Startseite zeigt den Tresor in drei Ansichten, umschaltbar oben rechts. Die zuletzt gewählte Ansicht merkt sich die App.
 
-- **Wolke** (Standard): jede Notiz ist ein leuchtender Punkt, jeder Bereich ein farbiger Nebel um eine Figur in der Mitte. Die Lage berechnet der Kern fest; nach dem Neu-Einlesen steht jede Notiz an derselben Stelle. Große Punkte haben viele Rückverweise.
-  - Maus über einem Punkt: Titel und Bereich. Maus über der Figur: Kennzahlen des Tresors.
+- **Wolke** (Standard): jede Notiz ist ein leuchtender Punkt. In der Mitte steht der Tresor selbst als große Wolke (dort liegen die Notizen direkt im Tresor bzw. ohne Tag), die Bereiche umkreisen ihn als farbige Nebel. Die Lage berechnet der Kern fest; nach dem Neu-Einlesen steht jede Notiz an derselben Stelle. Große Punkte haben viele Rückverweise.
+  - Maus über einem Punkt: Titel und Bereich. Maus über der Tresor-Wolke: Kennzahlen des Tresors.
   - Klick: Vorschau rechts mit Anfang der Notiz und Verweisen in beide Richtungen. Doppelklick oder „In Leseansicht öffnen“: Leseansicht; ⌘[ führt an dieselbe Stelle der Wolke zurück.
   - Mausrad zoomt um den Zeiger, Ziehen verschiebt, Doppelklick ins Leere zeigt wieder alles. Tasten: `+` / `-` / `0` zoomen, Esc schließt die Vorschau.
 - **Schichten**: Zusammenfassung mit Wissensbereichen als Kugel-Säulen (Klick springt zum Bereich in der Wolke), häufigsten Tags, Pflege (Verweise ins Leere und Notizen ohne Rückverweis lassen sich aufklappen), Anweisungen für Claude (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`, Vorlagen-Ordner), Anbindungen (ab Stufe 4) und Fundament.
@@ -43,8 +43,10 @@ Die Startseite zeigt den Tresor in drei Ansichten, umschaltbar oben rechts. Die 
 Unter **Einstellungen → Darstellung** (gilt für alle Tresore):
 
 - Erscheinung System · Hell · Dunkel (auch unten in der Seitenleiste). Hell zeigt die Wolke auf hellem Grund ohne Sterne.
-- Figur in der Mitte: Raumschiff, Gehirn, Reaper, Atomkern oder ein eigenes Bild (PNG oder SVG bis 2 MB, liegt in den App-Daten, nie im Tresor).
-- Leuchtfarbe Orange oder Blau, Stil Nebel oder Sternbild, Bewegung an oder aus. Ist macOS auf „Bewegung reduzieren“ gestellt oder das Fenster verdeckt, steht die Wolke still.
+- Figur als Schmuck oben in der Seitenleiste und im Fundament der Schichten: Raumschiff, Gehirn, Reaper, Atomkern oder ein eigenes Bild (PNG oder SVG bis 2 MB, liegt in den App-Daten, nie im Tresor).
+- Leuchtfarbe Orange oder Blau (auch die Farbe der Tresor-Wolke), Stil Nebel oder Sternbild, Bewegung an oder aus.
+- Zahlen in der Wolke an oder aus (Standard aus): Anzahl der Notizen hinter den Bereichsnamen. Die Zahlen stehen ohnehin in der Seitenleiste neben den Ordnern.
+- Ist macOS auf „Bewegung reduzieren“ gestellt oder das Fenster verdeckt, steht die Wolke still.
 
 In den Tresor-Einstellungen lässt sich wählen, ob Bereiche nach **Ordnern** oder nach **Tags** gebildet werden. Anhänge wie PDF öffnen per Klick im Standardprogramm (Vorschau).
 

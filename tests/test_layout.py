@@ -8,7 +8,7 @@ from pathlib import Path
 from tests.helpers import make_vault
 from thebrain.config import add_vault, vault_data_dir
 from thebrain.indexer import run_index
-from thebrain.layout import CENTER_R, STRETCH_T, compute_layout, ring_order
+from thebrain.layout import CENTER_MIN, GAP, STRETCH_R, STRETCH_T, VERSION, compute_layout, ring_order
 
 
 def make_graph(sizes: dict, seed: int = 1) -> dict:
@@ -19,12 +19,22 @@ def make_graph(sizes: dict, seed: int = 1) -> dict:
         for k in range(n):
             nid = f"{cid}/n{k:05d}" if cid else f"n{k:05d}"
             nodes.append({"id": nid, "title": nid, "cluster": cid, "in": int(rnd.random() ** 3 * 30)})
-    clusters = [{"id": cid, "label": cid or "Tresor", "count": n} for cid, n in sorted(sizes.items())]
-    return {"version": 1, "clusters": clusters, "nodes": nodes}
+    clusters = [{"id": cid, "label": cid or "Mein Tresor", "count": n} for cid, n in sorted(sizes.items())]
+    return {"version": 1, "vault": {"id": "v1", "name": "Mein Tresor"}, "clusters": clusters, "nodes": nodes}
 
 
 def dist(a, b):
     return math.hypot(a["x"] - b["x"], a["y"] - b["y"])
+
+
+def ring(lay):
+    return [c for c in lay["clusters"] if not c["center"]]
+
+
+def center(lay):
+    found = [c for c in lay["clusters"] if c["center"]]
+    assert len(found) == 1, found
+    return found[0]
 
 
 class LayoutTests(unittest.TestCase):
@@ -37,7 +47,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(json.dumps(compute_layout(shuffled), sort_keys=True), json.dumps(first, sort_keys=True))
         self.assertEqual(compute_layout(g), first)
         self.assertEqual(set(first), {"version", "center_r", "clusters", "nodes"})
-        self.assertEqual(set(first["clusters"][0]), {"id", "label", "count", "x", "y", "r", "angle", "color"})
+        self.assertEqual(set(first["clusters"][0]), {"id", "label", "count", "x", "y", "r", "angle", "color", "center"})
         self.assertEqual(set(first["nodes"][0]), {"id", "x", "y", "s"})
         for n in first["nodes"]:
             self.assertEqual(n["x"], round(n["x"], 2))
@@ -54,8 +64,12 @@ class LayoutTests(unittest.TestCase):
             cases.append({f"c{i}": max(1, int(rnd.random() ** 4 * 800)) for i in range(k)})
         for sizes in cases:
             lay = compute_layout(make_graph(sizes))
-            by_id = {c["id"]: c for c in lay["clusters"]}
-            order = [by_id[c["id"]] for c in ring_order(lay["clusters"])]
+            by_id = {c["id"]: c for c in ring(lay)}
+            order = [by_id[c["id"]] for c in ring_order(ring(lay))]
+            mid = center(lay)
+            for c in order:  # kein Bereich ragt in die Tresor-Wolke
+                self.assertGreaterEqual(math.hypot(c["x"], c["y"]) - c["r"] * STRETCH_R + 0.02,
+                                        mid["r"] + GAP, sizes)
             if len(order) < 2:
                 continue
             for j in range(len(order)):
@@ -63,8 +77,6 @@ class LayoutTests(unittest.TestCase):
                 if a is b:
                     continue
                 self.assertGreaterEqual(dist(a, b) + 0.02, (a["r"] + b["r"]) * 1.08, sizes)
-            for c in order:  # die Mitte bleibt frei
-                self.assertGreater(math.hypot(c["x"], c["y"]) - c["r"], CENTER_R - 10, sizes)
 
     def test_nodes_inside_their_cloud(self):
         g = make_graph({"a": 200, "b": 3, "c": 40, "": 1})
@@ -80,7 +92,7 @@ class LayoutTests(unittest.TestCase):
         g = make_graph({"a": 300})
         g["nodes"][137]["in"] = 999
         lay = compute_layout(g)
-        c = lay["clusters"][0]
+        c = ring(lay)[0]
         pos = {n["id"]: n for n in lay["nodes"]}
         ranked = sorted(g["nodes"], key=lambda n: (-n["in"], n["id"]))
         top = pos[ranked[0]["id"]]
@@ -92,26 +104,57 @@ class LayoutTests(unittest.TestCase):
 
     def test_empty_graph(self):
         self.assertEqual(compute_layout({"clusters": [], "nodes": []}),
-                         {"version": 1, "center_r": CENTER_R, "clusters": [], "nodes": []})
+                         {"version": VERSION, "center_r": CENTER_MIN, "clusters": [], "nodes": []})
         self.assertEqual(compute_layout({})["nodes"], [])
 
     def test_single_note(self):
         lay = compute_layout(make_graph({"a": 1}))
-        self.assertEqual(len(lay["clusters"]), 1)
+        self.assertEqual(len(ring(lay)), 1)
         self.assertEqual(len(lay["nodes"]), 1)
-        c, n = lay["clusters"][0], lay["nodes"][0]
+        c, n = ring(lay)[0], lay["nodes"][0]
         self.assertEqual((c["count"], c["color"]), (1, 0))
         self.assertLessEqual(dist(n, c), c["r"] * STRETCH_T)
 
     def test_root_cluster_only(self):
         lay = compute_layout(make_graph({"": 7}))
-        self.assertEqual([(c["id"], c["label"], c["count"]) for c in lay["clusters"]], [("", "Tresor", 7)])
+        self.assertEqual([(c["id"], c["label"], c["count"], c["center"]) for c in lay["clusters"]],
+                         [("", "Mein Tresor", 7, True)])
         self.assertEqual(len(lay["nodes"]), 7)
+
+    def test_vault_is_the_center_cloud(self):
+        g = make_graph({"": 30, "Projekte": 120, "Archiv": 400, "Inbox": 4})
+        lay = compute_layout(g)
+        mid = center(lay)
+        self.assertEqual((mid["id"], mid["label"], mid["count"], mid["x"], mid["y"]), ("", "Mein Tresor", 30, 0, 0))
+        self.assertEqual(lay["center_r"], mid["r"])
+        # groß: mindestens so groß wie der größte Bereich im Ring
+        self.assertGreaterEqual(mid["r"], max(c["r"] for c in ring(lay)))
+        self.assertGreaterEqual(mid["r"], CENTER_MIN)
+        # Notizen direkt im Tresor liegen in der Mitte, ungestreckt im Kreis
+        root_ids = {n["id"] for n in g["nodes"] if n["cluster"] == ""}
+        for n in lay["nodes"]:
+            if n["id"] in root_ids:
+                self.assertLessEqual(math.hypot(n["x"], n["y"]), mid["r"], n["id"])
+
+    def test_center_without_root_notes(self):
+        g = make_graph({"a": 5, "b": 9})
+        g["vault"]["name"] = "Wissen"
+        mid = center(compute_layout(g))
+        self.assertEqual((mid["id"], mid["label"], mid["count"], mid["x"], mid["y"]), ("", "Wissen", 0, 0, 0))
+        g.pop("vault")
+        self.assertEqual(center(compute_layout(g))["label"], "Tresor")
+
+    def test_center_grows_with_root_notes(self):
+        small = center(compute_layout(make_graph({"": 10, "a": 5})))["r"]
+        big = center(compute_layout(make_graph({"": 2000, "a": 5})))["r"]
+        self.assertGreater(big, small)
 
     def test_colors_by_size_rank(self):
         sizes = {f"c{i:02d}": 100 - i for i in range(14)}
+        sizes[""] = 500  # die Mitte zählt nicht mit
         lay = compute_layout(make_graph(sizes))
         col = {c["id"]: c["color"] for c in lay["clusters"]}
+        self.assertEqual(col[""], -1)
         self.assertEqual(col["c00"], 0)
         self.assertEqual(col["c11"], 11)
         self.assertEqual(col["c12"], 0)
@@ -121,7 +164,7 @@ class LayoutTests(unittest.TestCase):
         sizes = {f"bereich{i:02d}": 250 for i in range(40)}
         lay = compute_layout(make_graph(sizes))
         self.assertEqual(len(lay["nodes"]), 10000)
-        self.assertEqual(len(lay["clusters"]), 40)
+        self.assertEqual(len(ring(lay)), 40)
         self.assertEqual(len({n["id"] for n in lay["nodes"]}), 10000)
 
 

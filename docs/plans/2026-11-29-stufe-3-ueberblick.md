@@ -30,6 +30,15 @@ Im Thread festgelegt (29.11.2026):
 | E8 | Einstellungen | Figur, Leuchtfarbe, Stil und Bewegung stehen unter Einstellungen → Darstellung und gelten für alle Tresore. Hell/Dunkel zusätzlich unten in der Seitenleiste. |
 | E9 | Paperless | In den Anbindungen als Platzhalter zeigen, für Stufe 4 vorgemerkt („falls nötig“). |
 
+Nachbesserung aus der Abnahme (29.11.2026, ersetzt E5 und E6 teilweise):
+
+| Nr. | Frage | Entscheidung |
+|---|---|---|
+| E10 | Was steht in der Mitte? | Der **Tresor selbst** ist die große Wolke in der Mitte; dort liegen die Notizen direkt im Tresor (bzw. ohne Tag). Die Bereiche umkreisen ihn. Allgemein für jeden Tresor, nicht auf AI_OS zugeschnitten. Maus über der Tresor-Wolke zeigt die Kennzahlen. |
+| E11 | Figur | Nur noch Schmuck außerhalb der Wolke: oben in der Seitenleiste und im Fundament der Schichten. Auswahl bleibt unter Einstellungen → Darstellung. |
+| E12 | Zahlen in der Wolke | Schalter „Zahlen in der Wolke“ unter Einstellungen → Darstellung, Standard aus. Die Zahlen stehen schon in der Seitenleiste neben den Ordnern. |
+| E13 | Maus-Seitentasten | Zurück- und Vor-Taste der Maus wirken wie ⌘[ und ⌘]. |
+
 Meine Vorschläge (im Thread genannt, nicht widersprochen; bitte beim Lesen prüfen):
 
 | Nr. | Frage | Vorschlag | Begründung |
@@ -221,11 +230,11 @@ Meine Vorschläge (im Thread genannt, nicht widersprochen; bitte beim Lesen prü
 ## Abnahme Stufe 3 (auf dem Mac)
 
 1. `sh mac/build.sh install` läuft durch, die App startet mit Version 0.3.0 (Über-Fenster).
-2. Startseite ist die Wolke: schwarzer Sternenhimmel, farbige Nebel, Raumschiff in der Mitte, feine Linien zu den Bereichen. Namen und Zahlen der Bereiche stimmen mit AI_OS überein.
+2. Startseite ist die Wolke: schwarzer Sternenhimmel, in der Mitte AI_OS als große Wolke in der Leuchtfarbe, die Bereiche als farbige Nebel im Kreis darum, feine Linien von der Mitte zu den Bereichen. Namen ohne Zahlen; mit „Zahlen in der Wolke: An“ erscheinen die Zahlen und stimmen mit der Seitenleiste überein. Das Raumschiff steht oben in der Seitenleiste.
 3. Zweimal neu einlesen (⌘R): jede Notiz bleibt an derselben Stelle.
-4. Maus über die Figur: Popup mit Kennzahlen. Maus über einen Punkt: Titel. Klick: Vorschau rechts mit Anfang der Notiz und Verweisen. Doppelklick: Leseansicht; ⌘[ führt zurück zur Wolke an dieselbe Stelle.
+4. Maus über die Tresor-Wolke in der Mitte: Popup mit Kennzahlen. Maus über einen Punkt: Titel. Klick: Vorschau rechts mit Anfang der Notiz und Verweisen. Doppelklick: Leseansicht; ⌘[ und die Zurück-Taste der Maus führen zurück zur Wolke an dieselbe Stelle, die Vor-Taste wieder zur Notiz.
 5. Umschalter Schichten · Wolke · Liste: jede Ansicht erscheint, Klick auf eine Kugel-Säule springt zum Bereich in der Wolke. Nach Neustart ist die zuletzt gewählte Ansicht wieder da.
-6. Einstellungen → Darstellung: alle Figuren, Leuchtfarbe, Nebel/Sternbild, Bewegung aus (Aktivitätsanzeige: CPU der App geht gegen 0). Eigenes PNG als Figur wählen und wieder entfernen.
+6. Einstellungen → Darstellung: alle Figuren (wechseln das Bild oben in der Seitenleiste), Leuchtfarbe, Nebel/Sternbild, Bewegung aus (Aktivitätsanzeige: CPU der App geht gegen 0). Eigenes PNG als Figur wählen und wieder entfernen.
 7. Hell/Dunkel unten in der Seitenleiste: Hell zeigt die Wolke hell ohne Sterne, die Titelleiste des Fensters wechselt mit. „System“ folgt wieder macOS.
 8. Einen Ordner aus dem Finder aufs Fenster ziehen: Einrichtung mit fertigem Pfad, erst „Einbinden“ bindet ein. Dasselbe aufs Dock-Symbol. AI_OS erneut ziehen: die App wechselt nur zum Tresor.
 9. Tresor-Einstellungen: Bereiche nach Tags, neu einlesen: die Wolke zeigt Tag-Bereiche.

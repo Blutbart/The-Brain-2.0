@@ -19,7 +19,7 @@
     pendingSetup: null,  // Pfad für die Einrichtung (Ordner gewählt oder hineingezogen)
     figureVersion: 0,
   };
-  const APPEARANCE_DEFAULT = { theme: "system", figure: "ship", glow: "orange", style: "nebula", motion: true };
+  const APPEARANCE_DEFAULT = { theme: "system", figure: "ship", glow: "orange", style: "nebula", motion: true, counts: false };
   const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
   const mqReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -113,6 +113,31 @@
     if (themeSeg) themeSeg.set(a.theme);
     if (shell) shell.postMessage({ cmd: "setAppearance", theme: a.theme });
     if (S.overview) S.overview.appearanceChanged();
+    drawEmblem();
+  }
+  // Die Figur ist Schmuck: ruhig oben in der Seitenleiste (nicht in der Wolke; die Mitte gehört dem Tresor)
+  function drawEmblem() {
+    const box = $("tb-emblem");
+    if (!box) return;
+    const a = appearance(), D = isDark();
+    const ship = () => {
+      const w = box.clientWidth || 200, h = box.clientHeight || 90, dpr = window.devicePixelRatio || 1;
+      const cv = el("canvas", { class: "side-emblem-fig" });
+      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+      const g = cv.getContext("2d");
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const name = a.figure === "custom" ? "ship" : a.figure;
+      window.TBFigures.drawBox(name, g, w / 2, h / 2, Math.min(w * 0.62, h * 1.25), 2, D, a.glow, false);
+      box.replaceChildren(cv);
+    };
+    if (a.figure === "custom") {
+      const im = el("img", { class: "side-emblem-fig", alt: "" });
+      im.addEventListener("error", ship);
+      im.src = figureUrl();
+      box.replaceChildren(im);
+    } else {
+      ship();
+    }
   }
   function setAppearance(changes) {
     S.ui.appearance = Object.assign(appearance(), changes);
@@ -639,6 +664,7 @@
       (v) => { setAppearance({ theme: v }); drawPreviews(); }, null, "Erscheinung");
     const glowS = segmented([["orange", "Orange"], ["blue", "Blau"]], a.glow, (v) => { setAppearance({ glow: v }); drawPreviews(); }, null, "Leuchtfarbe");
     const styleS = segmented([["nebula", "Nebel"], ["stars", "Sternbild"]], a.style, (v) => setAppearance({ style: v }), null, "Stil");
+    const countsS = segmented([["on", "An"], ["off", "Aus"]], a.counts ? "on" : "off", (v) => setAppearance({ counts: v === "on" }), null, "Zahlen in der Wolke");
     const motionS = segmented([["on", "An"], ["off", "Aus"]], a.motion ? "on" : "off", (v) => setAppearance({ motion: v === "on" }), null, "Bewegung");
 
     setView(el("div", { class: "panel" },
@@ -647,16 +673,18 @@
       el("p", { class: "lead" }, "Gilt für alle Tresore."),
       el("div", { class: "field" }, el("span", {}, "Erscheinung"), themeS.node,
         el("small", {}, "„System“ folgt der Einstellung von macOS. Der Schalter steht auch unten in der Seitenleiste.")),
-      el("div", { class: "field" }, el("span", {}, "Figur in der Mitte der Wolke"),
+      el("div", { class: "field" }, el("span", {}, "Figur (Schmuck in der Seitenleiste und bei den Schichten)"),
         el("div", { class: "fig-grid" }, figCards.map((c) => c.card)),
         el("div", { class: "row" }, choose, remove, file),
         el("small", {}, "Eigenes Bild: PNG oder SVG mit durchsichtigem Hintergrund, höchstens 2 MB. Es bleibt in den App-Daten, nie im Tresor.")),
       el("div", { class: "field" }, el("span", {}, "Leuchtfarbe"), glowS.node),
       el("div", { class: "field" }, el("span", {}, "Stil der Wolke"), styleS.node),
+      el("div", { class: "field" }, el("span", {}, "Zahlen in der Wolke"), countsS.node,
+        el("small", {}, "Notizen je Bereich hinter dem Namen. Sie stehen auch in der Seitenleiste neben den Ordnern.")),
       el("div", { class: "field" }, el("span", {}, "Bewegung"), motionS.node,
         el("small", {}, mqReduce.matches
           ? "macOS ist auf „Bewegung reduzieren“ gestellt. Die Wolke bleibt deshalb ruhig."
-          : "Figur schwebt, Sterne funkeln. Bei „Aus“ zeichnet die Wolke nur nach einer Änderung neu.")),
+          : "Sterne funkeln, die Tresor-Wolke leuchtet sanft. Bei „Aus“ zeichnet die Wolke nur nach einer Änderung neu.")),
       status));
     drawPreviews();
   }

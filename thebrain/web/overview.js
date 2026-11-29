@@ -63,7 +63,7 @@
       mode: host.ui().overview_mode || "cloud",
       data: null, layers: null, alive: true,
       view: null, W: 0, H: 0, dpr: 1, fitK: 1,
-      sel: -1, hov: -1, hovFig: false, raf: 0, lastFrame: 0, t0: performance.now(), t: 0,
+      sel: -1, hov: -1, hovMid: false, raf: 0, lastFrame: 0, t0: performance.now(), t: 0,
       staticBase: "", staticView: null, staticTimer: 0, lastInteract: 0, previewSeq: 0, customBroken: false,
     };
 
@@ -72,11 +72,10 @@
     const ctx = canvas.getContext("2d");
     const stat = document.createElement("canvas");
     const sctx = stat.getContext("2d");
-    const figImg = el("img", { class: "ov-fig", alt: "", hidden: true });
     const tip = el("div", { class: "ov-tip", hidden: true });
     const panel = el("aside", { class: "ov-panel", hidden: true, "aria-label": "Vorschau" });
     const empty = el("div", { class: "ov-empty", hidden: true });
-    const stage = el("div", { class: "ov-stage" }, canvas, figImg, tip, panel, empty);
+    const stage = el("div", { class: "ov-stage" }, canvas, tip, panel, empty);
     const layersPane = el("div", { class: "ov-pane ov-layers", hidden: true });
     const listPane = el("div", { class: "ov-pane ov-list", hidden: true });
     const box = el("div", { class: "ov" }, stage, layersPane, listPane);
@@ -86,7 +85,6 @@
     const modeSeg = host.segmented(MODES, st.mode, (m) => setMode(m), "ov-modes", "Ansicht");
     fill(host.barTools, stats, modeSeg.node);
 
-    const P = () => (host.dark() ? DARK : LIGHT);
     const scr = (x, y) => [st.view.x + x * st.view.k, st.view.y + y * st.view.k];
     const appearance = () => host.appearance();
     const motion = () => host.motion();
@@ -100,21 +98,25 @@
       clusters.forEach((c) => { c.members = []; });
       nodes.forEach((n, i) => { if (clusters[n.c]) clusters[n.c].members.push(i); });
       clusters.forEach((c) => c.members.sort((a, b) => (nodes[b].in - nodes[a].in) || (nodes[a].id < nodes[b].id ? -1 : 1)));
-      const center = o.center_r || 150;
+      const center = o.center_r || 120;
+      const mid = clusters.find((c) => c.center) || null;
       let world = center * 1.6;
       clusters.forEach((c) => { world = Math.max(world, Math.hypot(c.x, c.y) + c.r * 1.5 + 60); });
       // Schmuck: Nebelflecken und Staub je Bereich, Startwert aus der Bereichs-Kennung
-      const want = clusters.reduce((s, c) => s + Math.round(c.count * 2.2 + 60), 0);
+      // Die Tresor-Wolke in der Mitte bekommt Staub nach ihrer Fläche, damit sie auch mit wenigen Notizen groß wirkt
+      const dustWant = (c) => Math.round(c.center ? Math.max(c.count * 2.2 + 60, (c.r / 16) ** 2 * 3) : c.count * 2.2 + 60);
+      const want = clusters.reduce((s, c) => s + dustWant(c), 0);
       const dustScale = want > DUST_MAX ? DUST_MAX / want : 1;
       clusters.forEach((c) => {
         const r = rng("nebel:" + c.id), a = c.angle;
-        const map = (lx, ly) => [-Math.sin(a) * lx * EL + Math.cos(a) * ly * EU, Math.cos(a) * lx * EL + Math.sin(a) * ly * EU];
+        const el2 = c.center ? 1 : EL, eu2 = c.center ? 1 : EU, spread = c.center ? 1.0 : 1.2;
+        const map = (lx, ly) => [-Math.sin(a) * lx * el2 + Math.cos(a) * ly * eu2, Math.cos(a) * lx * el2 + Math.sin(a) * ly * eu2];
         c.blobs = [{ dx: 0, dy: 0, r: c.r * 1.5, a: "14" }];
         for (let k = 0; k < 10; k++) {
-          const [dx, dy] = map((r() - 0.5) * c.r * 1.2, (r() - 0.5) * c.r * 1.1);
+          const [dx, dy] = map((r() - 0.5) * c.r * spread, (r() - 0.5) * c.r * spread * 0.92);
           c.blobs.push({ dx, dy, r: c.r * (0.5 + r() * 0.4), a: "36" });
         }
-        const nd = Math.round((c.count * 2.2 + 60) * dustScale);
+        const nd = Math.round(dustWant(c) * dustScale);
         c.dust = new Array(nd);
         for (let k = 0; k < nd; k++) {
           const b = c.blobs[1 + Math.floor(r() * 10)], u = r() * 2 * Math.PI, v = Math.sqrt(r()) * b.r * 0.95;
@@ -127,11 +129,7 @@
       for (let k = 0; k < STARS; k++) {
         stars[k] = { x: (sr() - 0.5) * world * 4, y: (sr() - 0.5) * world * 3, a: 0.15 + sr() ** 2 * 0.75, s: 0.4 + sr() ** 3 * 1.4, ph: sr() * 6.3 };
       }
-      // Bei großen Tresoren ist der Ring weit; die Figur wächst dann mit in den freien Innenraum
-      let inner = Infinity;
-      clusters.forEach((c) => { inner = Math.min(inner, Math.hypot(c.x, c.y) - c.r * 1.4); });
-      const figR = Number.isFinite(inner) ? Math.max(center, Math.min(inner * 0.55, center * 4)) : center;
-      return { ...o, out, back, idx, world, center, figR, stars };
+      return { ...o, out, back, idx, world, center, mid, stars };
     }
 
     function starLines(c) {
@@ -218,6 +216,11 @@
     function glowRGB(D) {
       return appearance().glow === "orange" ? (D ? "255,160,70" : "230,120,30") : (D ? "110,180,255" : "60,110,220");
     }
+    // Farbe eines Bereichs als #rrggbb; die Tresor-Wolke in der Mitte leuchtet in der Leuchtfarbe
+    function colorOf(c, D) {
+      if (c.center) return "#" + glowRGB(D).split(",").map((v) => Number(v).toString(16).padStart(2, "0")).join("");
+      return (D ? DARK : LIGHT)[c.color % 12];
+    }
     const zs = () => Math.max(0.7, Math.min(1.8, st.view.k * 2.2));
 
     // Zwischenspeicher für Nebel, Staub und Punkte. Während Ziehen oder Zoomen wird das letzte Bild nur verschoben
@@ -245,20 +248,21 @@
       g.clearRect(0, 0, stat.width, stat.height);
       g.setTransform(st.dpr, 0, 0, st.dpr, 0, 0);
       const vis = (x, y, m) => x > -m && y > -m && x < W + m && y < H + m;
-      // feine Linien von der Mitte zu den Bereichen
+      // feine Linien vom Rand der Tresor-Wolke zu den Bereichen
       g.lineWidth = 1;
       g.strokeStyle = D ? "rgba(200,210,230,.22)" : "rgba(40,50,70,.18)";
-      const C = d.center;
+      const C = d.center * 0.85;
       d.clusters.forEach((c) => {
+        if (c.center) return;
         const dd = Math.hypot(c.x, c.y) || 1, ux = c.x / dd, uy = c.y / dd;
-        const [x1, y1] = scr(ux * C * 0.55, uy * C * 0.55), [x2, y2] = scr(c.x - ux * c.r * 0.6, c.y - uy * c.r * 0.6);
-        const [mx, my] = scr((ux * C * 0.55 + c.x) / 2 - uy * 20, (uy * C * 0.55 + c.y) / 2 + ux * 20);
+        const [x1, y1] = scr(ux * C, uy * C), [x2, y2] = scr(c.x - ux * c.r * 0.6, c.y - uy * c.r * 0.6);
+        const [mx, my] = scr((ux * C + c.x) / 2 - uy * 20, (uy * C + c.y) / 2 + ux * 20);
         g.beginPath(); g.moveTo(x1, y1); g.quadraticCurveTo(mx, my, x2, y2); g.stroke();
       });
       // Nebel oder Sternbild
       g.globalCompositeOperation = D ? "lighter" : "source-over";
       d.clusters.forEach((c) => {
-        const col = pal[c.color % 12];
+        const col = colorOf(c, D);
         const [cx, cy] = scr(c.x, c.y);
         if (!vis(cx, cy, c.r * k * 2.5)) return;
         if (a.style === "nebula") {
@@ -284,7 +288,7 @@
       // Staub
       const ds = Math.max(0.8, k * 1.4);
       d.clusters.forEach((c) => {
-        const col = pal[c.color % 12];
+        const col = colorOf(c, D);
         const [cx, cy] = scr(c.x, c.y);
         if (!vis(cx, cy, c.r * k * 2.5)) return;
         for (const p of c.dust) {
@@ -299,7 +303,7 @@
       d.nodes.forEach((n) => {
         const [x, y] = scr(n.x, n.y);
         if (!vis(x, y, 12)) return;
-        const r = n.s * z, col = pal[d.clusters[n.c].color % 12];
+        const r = n.s * z, col = colorOf(d.clusters[n.c], D);
         if (D) {
           g.fillStyle = col + "1c"; g.beginPath(); g.arc(x, y, r * 2.4, 0, 7); g.fill();
           g.fillStyle = col + "dd"; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
@@ -313,7 +317,7 @@
 
     function draw() {
       if (!st.alive || !st.data || !st.view || st.mode !== "cloud" || !st.W) return;
-      const D = isDark(), a = appearance(), k = st.view.k, W = st.W, H = st.H, d = st.data, mot = motion();
+      const D = isDark(), k = st.view.k, W = st.W, H = st.H, d = st.data, mot = motion();
       const t = mot ? st.t : 2;
       const T = ensureStatic(D);
       ctx.setTransform(st.dpr, 0, 0, st.dpr, 0, 0);
@@ -332,8 +336,8 @@
         bg.addColorStop(0, "#ffffff"); bg.addColorStop(1, "#e6ebf4");
         ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
       }
-      // Halo der Mitte
-      const pulse = mot ? 0.5 + 0.5 * Math.sin(t * 1.1) : 0.5, hr = d.figR * k * 0.8, hc = glowRGB(D);
+      // sanftes Leuchten der Tresor-Wolke
+      const pulse = mot ? 0.5 + 0.5 * Math.sin(t * 1.1) : 0.5, hr = d.center * k * 1.25, hc = glowRGB(D);
       const hg = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(1, hr));
       hg.addColorStop(0, `rgba(${hc},${D ? 0.28 + 0.10 * pulse : 0.16 + 0.05 * pulse})`); hg.addColorStop(1, `rgba(${hc},0)`);
       ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(cx, cy, Math.max(1, hr), 0, 7); ctx.fill();
@@ -342,15 +346,6 @@
       else ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(stat, 0, 0);
       ctx.setTransform(st.dpr, 0, 0, st.dpr, 0, 0);
-      // Figur
-      const fig = a.figure === "custom" && st.customBroken ? "ship" : a.figure;
-      if (fig === "custom") {
-        const fs = 260 * (d.figR / 150) * k;
-        figImg.style.width = fs + "px"; figImg.style.height = fs + "px";
-        figImg.style.left = cx + "px"; figImg.style.top = cy + "px";
-      } else if (cx > -W && cx < 2 * W && cy > -H && cy < 2 * H) {
-        window.TBFigures.draw(fig, ctx, cx, cy, d.figR * k, t, D, a.glow, mot);
-      }
       // Auswahl mit Verweislinien
       const z = zs();
       if (st.sel >= 0) {
@@ -375,14 +370,25 @@
       ctx.font = "600 13px -apple-system,BlinkMacSystemFont,sans-serif"; ctx.textBaseline = "middle";
       ctx.lineWidth = 4;
       d.clusters.forEach((c) => {
+        if (c.center) return;
         const dist = c.r * EU + 18, [x, y] = scr(c.x + Math.cos(c.angle) * dist, c.y + Math.sin(c.angle) * dist);
         if (x < -300 || y < -20 || x > W + 300 || y > H + 20) return;
         const ca = Math.cos(c.angle);
         ctx.textAlign = ca > 0.3 ? "left" : ca < -0.3 ? "right" : "center";
-        const txt = c.label + "  " + fmt(c.count);
+        const txt = appearance().counts ? c.label + "  " + fmt(c.count) : c.label;
         ctx.strokeStyle = D ? "rgba(3,6,15,.85)" : "rgba(243,245,250,.9)"; ctx.strokeText(txt, x, y);
         ctx.fillStyle = D ? "rgba(235,242,255,.9)" : "#1c2533"; ctx.fillText(txt, x, y);
       });
+      // Name des Tresors unten in der Tresor-Wolke
+      if (d.mid) {
+        const [x, y] = scr(0, d.mid.r * 0.78);
+        if (x > -300 && x < W + 300 && y > -20 && y < H + 20) {
+          ctx.font = "700 16px -apple-system,BlinkMacSystemFont,sans-serif"; ctx.textAlign = "center";
+          const txt = appearance().counts ? d.mid.label + "  " + fmt(d.stats ? d.stats.notes : d.mid.count) : d.mid.label;
+          ctx.strokeStyle = D ? "rgba(3,6,15,.85)" : "rgba(243,245,250,.9)"; ctx.strokeText(txt, x, y);
+          ctx.fillStyle = D ? "#fff" : "#101826"; ctx.fillText(txt, x, y);
+        }
+      }
     }
 
     // Bewegung: höchstens FPS Bilder pro Sekunde; steht still bei „Bewegung aus“, verdecktem Fenster oder anderer Ansicht
@@ -464,11 +470,13 @@
       }
       const h = hit(mx, my);
       const [fx, fy] = scr(0, 0);
-      st.hovFig = h < 0 && Math.hypot(mx - fx, my - fy) < st.data.figR * st.view.k * 0.75;
+      st.hovMid = h < 0 && !!st.data.mid && Math.hypot(mx - fx, my - fy) < st.data.center * st.view.k;
       if (h !== st.hov) { st.hov = h; requestDraw(); }
       stage.classList.toggle("hot", h >= 0);
-      if (st.hovFig) {
-        showTip(mx, my, host.vaultName(), statsText(st.data.stats));
+      if (st.hovMid) {
+        const m = st.data.mid;
+        showTip(mx, my, m.label, statsText(st.data.stats) +
+          (m.count ? ` · ${fmt(m.count)} direkt im Tresor` : ""));
       } else if (h >= 0) {
         const n = st.data.nodes[h];
         showTip(mx, my, n.title, st.data.clusters[n.c].label + " · " + fmt(n.in) + " Rückverweise");
@@ -478,7 +486,6 @@
     });
     canvas.addEventListener("click", (e) => {
       if (moved || !st.data) return;
-      if (st.hovFig) return; // Klick auf die Figur macht bewusst nichts
       const [mx, my] = local(e);
       const h = hit(mx, my);
       select(h);
@@ -547,7 +554,7 @@
         return;
       }
       if (seq !== st.previewSeq || !st.alive) return;
-      const col = P()[st.data.clusters[n.c].color % 12];
+      const col = colorOf(st.data.clusters[n.c], host.dark());
       const dot = el("i", { class: "ov-dot" });
       dot.style.background = col;
       const links = (list) => list.length
@@ -644,6 +651,7 @@
       if (a.figure === "custom" && !st.customBroken) {
         const im = new Image();
         im.onload = () => { const s = Math.min(200 / im.width, 200 / im.height); bg.drawImage(im, 140 - im.width * s / 2, 110 - im.height * s / 2, im.width * s, im.height * s); };
+        im.onerror = () => window.TBFigures.drawBox("ship", bg, 140, 112, 190, 2, D, a.glow, false);
         im.src = host.figureUrl();
       } else {
         window.TBFigures.drawBox(a.figure === "custom" ? "ship" : a.figure, bg, 140, 112, 190, 2, D, a.glow, false);
@@ -684,7 +692,7 @@
         const x0 = gap + ci * (colW + gap);
         cols.push([x0, x0 + colW, c]);
         const oc = st.data && st.data.clusters.find((q) => q.id === c.id);
-        const col = pal[(oc ? oc.color : ci) % 12];
+        const col = oc ? colorOf(oc, D) : pal[ci % 12];
         for (const [bx, by, r] of lay1(c, x0, rr)) {
           const gr = g.createRadialGradient(bx - r * 0.35, by - r * 0.4, r * 0.1, bx, by, r);
           gr.addColorStop(0, D ? "#ffffffcc" : "#ffffff"); gr.addColorStop(0.35, col); gr.addColorStop(1, col + (D ? "88" : "aa"));
@@ -739,18 +747,10 @@
 
     function appearanceChanged() {
       st.staticView = null;
-      const a = appearance();
-      if (a.figure === "custom") {
-        st.customBroken = false;
-        figImg.src = host.figureUrl();
-        figImg.hidden = false;
-      } else {
-        figImg.hidden = true;
-      }
+      st.customBroken = false;
       if (st.mode === "layers" && st.layers) showLayers();
       restartLoop();
     }
-    figImg.addEventListener("error", () => { st.customBroken = true; figImg.hidden = true; requestDraw(); });
 
     async function load() {
       let o;

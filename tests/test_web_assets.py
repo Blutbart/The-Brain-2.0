@@ -80,6 +80,22 @@ class WebAssetTests(unittest.TestCase):
         for v in ("layers", "cloud", "list"):
             self.assertIn(f'"{v}"', js)
 
+    def test_vault_in_center_figure_only_decoration(self):
+        js = (WEB / "overview.js").read_text(encoding="utf-8")
+        # Die Mitte der Wolke ist die Tresor-Wolke; die Figur wird dort nicht mehr gezeichnet
+        self.assertNotIn("TBFigures.draw(", js)
+        self.assertIn("c.center", js)
+        self.assertIn('id="tb-emblem"', (WEB / "index.html").read_text(encoding="utf-8"))
+        self.assertIn("function drawEmblem()", (WEB / "app.js").read_text(encoding="utf-8"))
+
+    def test_cloud_labels_without_counts(self):
+        # Die Zahlen stehen schon in der Seitenleiste neben den Ordnern; in der Wolke nur die Namen
+        js = (WEB / "overview.js").read_text(encoding="utf-8")
+        # … außer der Schalter „Zahlen in der Wolke“ ist an (Standard: aus)
+        self.assertIn('const txt = appearance().counts ? c.label + "  " + fmt(c.count) : c.label;', js)
+        self.assertIn('"Zahlen in der Wolke"', (WEB / "app.js").read_text(encoding="utf-8"))
+        self.assertIn("counts: false", (WEB / "app.js").read_text(encoding="utf-8"))
+
     def test_dark_theme_follows_switch(self):
         css = (WEB / "app.css").read_text(encoding="utf-8")
         self.assertIn(':root[data-theme="dark"]', css)

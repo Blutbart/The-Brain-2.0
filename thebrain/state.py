@@ -28,6 +28,7 @@ def _appearance(data) -> dict:
     data = data if isinstance(data, dict) else {}
     out = {k: (data.get(k) if data.get(k) in allowed else allowed[0]) for k, allowed in APPEARANCE.items()}
     out["motion"] = data["motion"] if isinstance(data.get("motion"), bool) else True
+    out["counts"] = data["counts"] if isinstance(data.get("counts"), bool) else False  # Zahlen in der Wolke
     return out
 
 

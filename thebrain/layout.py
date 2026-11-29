@@ -7,8 +7,9 @@ layout.json, egal in welcher Reihenfolge die Notizen eingelesen wurden. Die Wert
 import hashlib
 import math
 
-VERSION = 1
-CENTER_R = 150      # freier Kreis um die Figur in der Mitte
+VERSION = 2
+CENTER_MIN = 120    # kleinster Radius der Tresor-Wolke in der Mitte
+CENTER_GROW = 1.15  # die Tresor-Wolke ist mindestens so groß wie der größte Bereich, etwas größer
 K = 16              # Radius je Bereich: K * sqrt(Anzahl) + R_PAD
 R_PAD = 10
 GAP = 10            # Abstand zwischen Bereichen im Ring
@@ -46,21 +47,32 @@ def ring_order(clusters: list) -> list:
 
 
 def compute_layout(graph: dict) -> dict:
+    """Der Tresor selbst ist die große Wolke in der Mitte (Bereich "", dort liegen die Notizen direkt im
+    Tresor bzw. ohne Tag). Die Bereiche umkreisen sie im Ring."""
     clusters = [c for c in graph.get("clusters", []) if c.get("count", 0) > 0]
     if not clusters:
-        return {"version": VERSION, "center_r": CENTER_R, "clusters": [], "nodes": []}
+        return {"version": VERSION, "center_r": CENTER_MIN, "clusters": [], "nodes": []}
 
-    radius = {c["id"]: K * math.sqrt(c["count"]) + R_PAD for c in clusters}
-    color = {c["id"]: k % COLORS for k, c in enumerate(sorted(clusters, key=lambda c: (-c["count"], c["id"])))}
-    order = ring_order(clusters)
+    root = next((c for c in clusters if c["id"] == ""), None)
+    if root is None:
+        root = {"id": "", "label": (graph.get("vault") or {}).get("name") or "Tresor", "count": 0}
+    others = [c for c in clusters if c["id"] != ""]
+
+    radius = {c["id"]: K * math.sqrt(c["count"]) + R_PAD for c in others}
+    max_r = max(radius.values(), default=0.0)
+    center_r = max(CENTER_MIN, K * math.sqrt(root["count"]) + R_PAD, max_r * CENTER_GROW)
+    radius[""] = center_r
+    color = {c["id"]: k % COLORS for k, c in enumerate(sorted(others, key=lambda c: (-c["count"], c["id"])))}
+    color[""] = -1
+    order = ring_order(others)
     circ = sum(2 * radius[c["id"]] * SPACE + GAP for c in order)
-    max_r = max(radius.values())
     angles, acc = [], 0.0
     for c in order:
         r = radius[c["id"]]
         angles.append((acc + r * SPACE + GAP / 2) / circ * 2 * math.pi - math.pi / 2)
         acc += 2 * r * SPACE + GAP
-    ring = max(circ / (2 * math.pi), CENTER_R + max_r * STRETCH_R)
+    # innerster Bereich (Ring - IN_SHIFT, nach innen gestreckt) bleibt GAP vor dem Rand der Mitte
+    ring = max(circ / (2 * math.pi), center_r + GAP + max_r * STRETCH_R + IN_SHIFT)
     if len(order) > 1:
         # Die Sehne ist kürzer als der Bogen: Ring so weit vergrößern, dass Nachbarn sich nicht überlappen.
         # Abstand zweier Punkte mit Radius >= ring - IN_SHIFT und Winkel t <= π ist >= 2 (ring - IN_SHIFT) sin(t/2).
@@ -70,7 +82,7 @@ def compute_layout(graph: dict) -> dict:
             need = (radius[order[j]["id"]] + radius[order[k]["id"]]) * SPACE
             ring = max(ring, need / (2 * math.sin(min(t, 2 * math.pi - t) / 2)) + IN_SHIFT)
 
-    place = {}
+    place = {"": (0.0, 0.0, -math.pi / 2)}
     for j, c in enumerate(order):
         a = angles[j]
         rr = ring + (OUT_SHIFT if j % 2 else -IN_SHIFT)
@@ -83,6 +95,8 @@ def compute_layout(graph: dict) -> dict:
     nodes = []
     for c in clusters:
         cid = c["id"]
+        if cid == "":
+            continue
         cx, cy, a = place[cid]
         r = radius[cid]
         ca, sa = math.cos(a), math.sin(a)
@@ -97,14 +111,23 @@ def compute_layout(graph: dict) -> dict:
             x = cx - sa * lx * STRETCH_T + ca * ly * STRETCH_R
             y = cy + ca * lx * STRETCH_T + sa * ly * STRETCH_R
             nodes.append({"id": n["id"], "x": _r(x), "y": _r(y), "s": _r(1 + math.sqrt(n.get("in", 0)) * 0.5)})
+    # Mitte: Sonnenblume ungestreckt im Kreis, Zittern innerhalb des Rands
+    group = sorted(members.get("", []), key=lambda n: (-n.get("in", 0), n["id"]))
+    inner = center_r - R_PAD - JITTER
+    for i, n in enumerate(group):
+        rad = inner * math.sqrt((i + 0.5) / len(group))
+        th = i * GOLDEN - math.pi / 2
+        jx, jy = _jitter(n["id"])
+        nodes.append({"id": n["id"], "x": _r(math.cos(th) * rad + jx), "y": _r(math.sin(th) * rad + jy),
+                      "s": _r(1 + math.sqrt(n.get("in", 0)) * 0.5)})
     nodes.sort(key=lambda n: n["id"])
 
     out_clusters = []
-    for c in sorted(clusters, key=lambda c: c["id"]):
+    for c in sorted(others + [root], key=lambda c: c["id"]):
         cx, cy, a = place[c["id"]]
         out_clusters.append({
             "id": c["id"], "label": c.get("label", c["id"]), "count": c["count"],
             "x": _r(cx), "y": _r(cy), "r": _r(radius[c["id"]]), "angle": round(a, 4) + 0.0,
-            "color": color[c["id"]],
+            "color": color[c["id"]], "center": c["id"] == "",
         })
-    return {"version": VERSION, "center_r": CENTER_R, "clusters": out_clusters, "nodes": nodes}
+    return {"version": VERSION, "center_r": _r(center_r), "clusters": out_clusters, "nodes": nodes}
