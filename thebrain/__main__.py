@@ -3,7 +3,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .config import add_vault, app_home, load_registry, vault_data_dir
+from .config import add_vault, app_home, get_vault, load_registry, remove_vault, update_vault, vault_data_dir
 from .indexer import run_index
 from .store import search
 
@@ -17,6 +17,12 @@ def _build_parser() -> argparse.ArgumentParser:
     add.add_argument("pfad")
     add.add_argument("--name")
     vsub.add_parser("list", help="Eingebundene Tresore anzeigen")
+    rm = vsub.add_parser("remove", help="Tresor austragen (Ordner bleibt unverändert)")
+    rm.add_argument("id")
+    ex = vsub.add_parser("exclude", help="Ausschlussregeln anzeigen oder ändern")
+    ex.add_argument("id")
+    ex.add_argument("--add", action="append", default=[], metavar="REGEL")
+    ex.add_argument("--remove", action="append", default=[], metavar="REGEL")
     idx = sub.add_parser("index", help="Tresor einlesen und Ausgaben erzeugen")
     idx.add_argument("id")
     se = sub.add_parser("search", help="Im Tresor suchen")
@@ -32,7 +38,7 @@ def main(argv=None) -> int:
         if args.cmd == "vault" and args.vcmd == "add":
             v = add_vault(home, Path(args.pfad), args.name)
             print(f"Tresor eingebunden: {v.name} (Kennung: {v.id})")
-            print(f"Ausschlüsse ändern: {home / 'vaults.json'}")
+            print(f"Ausschlüsse ändern: python3 -m thebrain vault exclude {v.id} --add REGEL")
             return 0
         if args.cmd == "vault" and args.vcmd == "list":
             vaults = load_registry(home)
@@ -40,6 +46,18 @@ def main(argv=None) -> int:
                 print("Noch kein Tresor eingebunden.")
             for v in vaults:
                 print(f"{v.id}\t{v.name}\t{v.path}")
+            return 0
+        if args.cmd == "vault" and args.vcmd == "remove":
+            remove_vault(home, args.id)
+            print("Tresor entfernt. Der Ordner und eine vorhandene INDEX.md bleiben unverändert.")
+            return 0
+        if args.cmd == "vault" and args.vcmd == "exclude":
+            v = get_vault(home, args.id)
+            if args.add or args.remove:
+                rules = [r for r in v.exclude if r not in args.remove] + list(args.add)
+                v = update_vault(home, args.id, exclude=rules)
+            for r in v.exclude:
+                print(r)
             return 0
         if args.cmd == "index":
             r = run_index(home, args.id)
@@ -53,7 +71,6 @@ def main(argv=None) -> int:
                 return 2
             return 1 if r.catalog.startswith("Fehler") else 0
         if args.cmd == "search":
-            from .config import get_vault
             get_vault(home, args.id)
             hits = search(vault_data_dir(home, args.id) / "index.sqlite", " ".join(args.suchtext))
             if not hits:

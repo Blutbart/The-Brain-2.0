@@ -175,3 +175,29 @@ class ReviewFixTests(unittest.TestCase):
             self.assertEqual(r.returncode, 1, content)
             self.assertIn("vaults.json", r.stderr)
             self.assertNotIn("Traceback", r.stderr)
+
+
+class CliVaultAdminTests(unittest.TestCase):
+    def test_cli_vault_remove_and_exclude(self):
+        with tempfile.TemporaryDirectory() as t:
+            base = Path(t)
+            home = base / "home"
+            root = make_vault(base / "Klein", {"a.md": "# A"})
+            env = dict(os.environ, THEBRAIN_HOME=str(home))
+            def cli(*args):
+                return subprocess.run([sys.executable, "-m", "thebrain", *args], cwd=REPO, env=env,
+                                      capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(cli("vault", "add", str(root)).returncode, 0)
+            r = cli("vault", "exclude", "klein", "--add", "/Archiv/")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("/Archiv/", r.stdout)
+            r = cli("vault", "exclude", "klein", "--remove", "/Archiv/")
+            self.assertNotIn("/Archiv/", r.stdout)
+            self.assertEqual(cli("vault", "exclude", "klein", "--add", "../x").returncode, 1)
+            r = cli("vault", "remove", "klein")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("Tresor entfernt", r.stdout)
+            self.assertTrue((root / "a.md").exists())
+            r = cli("vault", "remove", "klein")
+            self.assertEqual(r.returncode, 1)
+            self.assertNotIn("Traceback", r.stderr)

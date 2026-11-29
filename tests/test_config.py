@@ -91,3 +91,63 @@ class ClusterFieldTests(unittest.TestCase):
                                               encoding="utf-8")
             v = config.load_registry(home)[0]
             self.assertEqual((v.cluster_depth, v.cluster_min_size), (2, 3))
+
+
+class VaultAdminTests(unittest.TestCase):
+    def setUp(self):
+        import hashlib
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name) / "home"
+        self.vault = Path(self.tmp.name) / "Tresor"
+        self.vault.mkdir()
+        (self.vault / "a.md").write_text("# A", encoding="utf-8")
+        (self.vault / "INDEX.md").write_text("x", encoding="utf-8")
+        self.v = config.add_vault(self.home, self.vault)
+        self.h = lambda: {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in self.vault.iterdir()}
+
+    def test_remove_vault_deletes_data_not_folder(self):
+        before = self.h()
+        data = config.vault_data_dir(self.home, self.v.id)
+        (data / "graph.json").write_text("{}", encoding="utf-8")
+        removed = config.remove_vault(self.home, self.v.id)
+        self.assertEqual(removed.id, self.v.id)
+        self.assertEqual(config.load_registry(self.home), [])
+        self.assertFalse(data.exists())
+        self.assertEqual(self.h(), before)
+
+    def test_remove_unknown_raises(self):
+        with self.assertRaises(KeyError) as cm:
+            config.remove_vault(self.home, "gibtsnicht")
+        self.assertIn("Tresor", str(cm.exception))
+
+    def test_update_exclude_validates(self):
+        with self.assertRaises(ValueError):
+            config.update_vault(self.home, self.v.id, exclude=["/A/", " ", "/A/", "../x"])
+        v = config.update_vault(self.home, self.v.id, exclude=["/A/", " ", "/A/"])
+        self.assertEqual(v.exclude, ["/A/"])
+        self.assertEqual(config.get_vault(self.home, self.v.id).exclude, ["/A/"])
+        with self.assertRaises(ValueError):
+            config.validate_exclude(["a\\b"])
+
+    def test_update_cluster_values_validated(self):
+        for kw in ({"cluster_depth": 0}, {"cluster_depth": 11}, {"cluster_min_size": 0}, {"cluster_min_size": 1001}):
+            with self.assertRaises(ValueError):
+                config.update_vault(self.home, self.v.id, **kw)
+        v = config.update_vault(self.home, self.v.id, cluster_depth=3, cluster_min_size=5, name="Neu")
+        self.assertEqual((v.cluster_depth, v.cluster_min_size, v.name, v.id), (3, 5, "Neu", self.v.id))
+
+    def test_update_catalog_off(self):
+        v = config.update_vault(self.home, self.v.id, catalog=False)
+        self.assertIsNone(v.catalog_path)
+        v = config.update_vault(self.home, self.v.id, catalog=True)
+        self.assertEqual(v.catalog_path, "INDEX.md")
+
+    def test_add_vault_catalog_param(self):
+        other = Path(self.tmp.name) / "Zwei"
+        other.mkdir()
+        self.assertIsNone(config.add_vault(self.home, other, catalog=False).catalog_path)
+
+    def test_save_atomic_no_tmp_left(self):
+        config.update_vault(self.home, self.v.id, name="X")
+        self.assertEqual(sorted(p.name for p in self.home.iterdir() if p.is_file()), ["vaults.json"])

@@ -2,7 +2,9 @@
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -71,13 +73,19 @@ def _save_registry(home: Path, vaults: list) -> None:
     home = Path(home)
     home.mkdir(parents=True, exist_ok=True)
     payload = {"vaults": [asdict(v) for v in vaults]}
-    _registry_file(home).write_text(
-        json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
+    text = json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+    fd, tmp = tempfile.mkstemp(dir=home, prefix=".vaults-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        os.replace(tmp, _registry_file(home))
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
-def add_vault(home: Path, path: Path, name: "str | None" = None) -> VaultConfig:
+def add_vault(home: Path, path: Path, name: "str | None" = None, catalog: bool = True) -> VaultConfig:
     folder = Path(path).expanduser()
     if not folder.is_dir():
         raise ValueError(f"Ordner nicht gefunden: {folder}")
@@ -89,7 +97,8 @@ def add_vault(home: Path, path: Path, name: "str | None" = None) -> VaultConfig:
     vault_id = slugify(final_name)
     if any(v.id == vault_id for v in vaults):
         raise ValueError(f"Es gibt schon einen Tresor mit der Kennung „{vault_id}“. Bitte anderen Namen wählen.")
-    vault = VaultConfig(id=vault_id, name=final_name, path=resolved)
+    vault = VaultConfig(id=vault_id, name=final_name, path=resolved,
+                        catalog_path="INDEX.md" if catalog else None)
     vaults.append(vault)
     _save_registry(home, vaults)
     return vault
@@ -106,3 +115,64 @@ def vault_data_dir(home: Path, vault_id: str) -> Path:
     d = Path(home) / "vaults" / vault_id
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def validate_exclude(rules: list) -> list:
+    out = []
+    for r in rules:
+        if not isinstance(r, str):
+            raise ValueError("Ausschlussregeln müssen Text sein.")
+        r = unicodedata.normalize("NFC", r.strip())
+        if not r:
+            continue
+        if ".." in r or "\\" in r:
+            raise ValueError(f"Ungültige Ausschlussregel „{r}“: „..“ und „\\“ sind nicht erlaubt.")
+        if r not in out:
+            out.append(r)
+    return out
+
+
+def _check_range(name: str, value, lo: int, hi: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not lo <= value <= hi:
+        raise ValueError(f"{name} muss eine ganze Zahl von {lo} bis {hi} sein.")
+    return value
+
+
+def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclude: "list | None" = None,
+                 cluster_depth: "int | None" = None, cluster_min_size: "int | None" = None,
+                 catalog: "bool | None" = None) -> VaultConfig:
+    vaults = load_registry(home)
+    for v in vaults:
+        if v.id == vault_id:
+            break
+    else:
+        raise KeyError(f"Kein Tresor mit der Kennung „{vault_id}“ eingebunden.")
+    if name is not None:
+        name = unicodedata.normalize("NFC", name.strip())
+        if not name:
+            raise ValueError("Der Name darf nicht leer sein.")
+        v.name = name
+    if exclude is not None:
+        v.exclude = validate_exclude(exclude)
+    if cluster_depth is not None:
+        v.cluster_depth = _check_range("Die Cluster-Tiefe", cluster_depth, 1, 10)
+    if cluster_min_size is not None:
+        v.cluster_min_size = _check_range("Die Mindestgröße", cluster_min_size, 1, 1000)
+    if catalog is not None:
+        v.catalog_path = "INDEX.md" if catalog else None
+    _save_registry(home, vaults)
+    return v
+
+
+def remove_vault(home: Path, vault_id: str) -> VaultConfig:
+    vaults = load_registry(home)
+    keep = [v for v in vaults if v.id != vault_id]
+    if len(keep) == len(vaults):
+        raise KeyError(f"Kein Tresor mit der Kennung „{vault_id}“ eingebunden.")
+    removed = next(v for v in vaults if v.id == vault_id)
+    _save_registry(home, keep)
+    base = (Path(home) / "vaults").resolve()
+    data = (Path(home) / "vaults" / vault_id)
+    if data.is_dir() and not data.is_symlink() and data.resolve().parent == base:
+        shutil.rmtree(data)
+    return removed
