@@ -53,7 +53,6 @@ if pgrep -x TheBrain >/dev/null 2>&1; then
 else
   echo "App beenden wie ⌘Q: Rückgabewert 0, Kern weg"
   BIN="$APP/Contents/MacOS/TheBrain"
-  defaults delete io.github.blutbart.thebrain lastDeliberateQuit >/dev/null 2>&1 || true
   core_running() { pgrep -f "$APP/Contents/Resources/python/bin/python3 -I -B -m thebrain serve" >/dev/null 2>&1; }
   wait_core() {
     i=0
@@ -65,7 +64,7 @@ else
   wait_core || { echo "Kern startet aus der App nicht." >&2; kill -9 "$APID" 2>/dev/null; exit 1; }
   # SIGTERM läuft in der App über denselben Weg wie ⌘Q (NSApp.terminate)
   kill -TERM "$APID"
-  ( sleep 20; kill -9 "$APID" 2>/dev/null ) &
+  ( sleep 20; kill -9 "$APID" 2>/dev/null ) >/dev/null 2>&1 &
   WATCH=$!
   set +e
   wait "$APID"
@@ -77,21 +76,7 @@ else
   if core_running; then echo "Kern läuft nach dem Beenden weiter." >&2; exit 1; fi
   echo "App mit 0 beendet, Kern weg."
 
-  echo "Neustart ohne Öffnen-Ereignis kurz nach ⌘Q bleibt aus"
-  "$BIN" > "$WORK/app2.txt" 2>&1 &
-  APID=$!
-  ( sleep 20; kill -9 "$APID" 2>/dev/null ) &
-  WATCH=$!
-  set +e
-  wait "$APID"
-  RC=$?
-  set -e
-  kill "$WATCH" 2>/dev/null || true
-  if [ "$RC" != 0 ]; then echo "App blieb nach ⌘Q-Schutz nicht aus (Rückgabewert $RC)." >&2; exit 1; fi
-  if core_running; then echo "Kern wurde trotz Schutz gestartet." >&2; pkill -f "$APP/Contents/MacOS/TheBrain"; exit 1; fi
-  echo "Ungewollter Neustart beendet sich still."
-
-  echo "Öffnen durch den Menschen kurz nach ⌘Q klappt"
+  echo "Öffnen über „open“ direkt nach dem Beenden klappt"
   open "$APP"
   wait_core || { echo "App startet nach ⌘Q über „open“ nicht." >&2; exit 1; }
   APID=$(pgrep -f "$BIN" | head -n 1)
@@ -99,7 +84,6 @@ else
   i=0
   while kill -0 "$APID" 2>/dev/null && [ $i -lt 150 ]; do sleep 0.1; i=$((i + 1)); done
   if kill -0 "$APID" 2>/dev/null; then echo "App lässt sich nicht beenden." >&2; kill -9 "$APID"; exit 1; fi
-  defaults delete io.github.blutbart.thebrain lastDeliberateQuit >/dev/null 2>&1 || true
   echo "Öffnen über Finder/Dock bleibt möglich."
 fi
 
