@@ -328,6 +328,27 @@ def _index_all(home: Path) -> None:
             log.error("Einlesen %s fehlgeschlagen\n%s", v.id, traceback.format_exc())
 
 
+def parent_pid(env) -> "int | None":
+    """Kennung der App, die den Kern gestartet hat (THEBRAIN_PARENT_PID), sonst None."""
+    try:
+        pid = int(env.get("THEBRAIN_PARENT_PID", ""))
+    except ValueError:
+        return None
+    return pid if pid > 1 else None
+
+
+def watch_parent(pid: int, stop, getppid=os.getppid, sleep=None, interval: float = 1.0) -> None:
+    """Beendet den Kern, sobald die App weg ist (hart beendet oder abgestürzt). Dann hängt der Kern an launchd
+    und os.getppid() liefert eine andere Kennung."""
+    if sleep is None:
+        import time
+        sleep = time.sleep
+    while getppid() == pid:
+        sleep(interval)
+    log.info("App %s ist beendet, Kern beendet sich auch", pid)
+    stop()
+
+
 def serve(home: Path, port: int = 0, token: "str | None" = None, open_browser: bool = False) -> int:
     home = Path(home)
     home.mkdir(parents=True, exist_ok=True)
@@ -349,6 +370,9 @@ def serve(home: Path, port: int = 0, token: "str | None" = None, open_browser: b
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    pid = parent_pid(os.environ)
+    if pid:
+        threading.Thread(target=watch_parent, args=(pid, stop), daemon=True).start()
     threading.Thread(target=_index_all, args=(home,), daemon=True).start()
     if open_browser:
         import webbrowser

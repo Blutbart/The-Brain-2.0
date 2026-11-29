@@ -10,7 +10,7 @@ from pathlib import Path
 
 from tests.helpers import make_vault
 from tests.test_store import fts5_available
-from thebrain import api
+from thebrain import api, server
 from thebrain.server import make_server
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
@@ -306,6 +306,37 @@ class ServeProcessTests(unittest.TestCase):
                 p.stderr.close()
             self.assertEqual(p.returncode, 0)
             self.assertTrue((Path(t) / "logs" / "core.log").exists())
+
+
+    def test_core_ends_when_app_is_gone(self):
+        # THEBRAIN_PARENT_PID gehört nicht zum echten Elternprozess: wie nach einem harten Beenden der App
+        with tempfile.TemporaryDirectory() as t:
+            env = dict(os.environ, THEBRAIN_HOME=t, THEBRAIN_TOKEN=TOKEN, THEBRAIN_PARENT_PID=str(os.getpid() + 999999))
+            p = subprocess.Popen([sys.executable, "-m", "thebrain", "serve", "--port", "0"], cwd=REPO, env=env,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+            try:
+                self.assertRegex(p.stdout.readline().strip(), r"^THEBRAIN_READY port=\d+$")
+                self.assertEqual(p.wait(timeout=30), 0)
+            finally:
+                if p.poll() is None:
+                    p.kill()
+                    p.wait()
+                p.stdout.close()
+                p.stderr.close()
+
+
+class WatchParentTests(unittest.TestCase):
+    def test_stops_when_parent_changes(self):
+        seq = iter([4711, 4711, 4711, 1])
+        calls = []
+        server.watch_parent(4711, lambda: calls.append("stop"), getppid=lambda: next(seq), sleep=lambda s: calls.append(s))
+        self.assertEqual(calls, [1.0, 1.0, 1.0, "stop"])
+
+    def test_parent_pid_from_env(self):
+        self.assertEqual(server.parent_pid({"THEBRAIN_PARENT_PID": "123"}), 123)
+        for bad in ({}, {"THEBRAIN_PARENT_PID": ""}, {"THEBRAIN_PARENT_PID": "abc"}, {"THEBRAIN_PARENT_PID": "1"},
+                    {"THEBRAIN_PARENT_PID": "-5"}):
+            self.assertIsNone(server.parent_pid(bad))
 
 
 if __name__ == "__main__":

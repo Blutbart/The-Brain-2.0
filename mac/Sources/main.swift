@@ -94,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     // Ordner, der vor dem Laden der Oberfläche kam (Dock beim Start); wird nach dem Laden weitergereicht
     private var pendingFolder: (path: String, note: String)?
     private var mouseMonitor: Any?
+    private var signalSources: [DispatchSourceSignal] = []
 
     // MARK: Start und Ende
 
@@ -103,6 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         buildMenu()
         buildWindow()
         watchMouseButtons()
+        watchSignals()
         registerHotKey()
         startCore()
         NSApp.activate(ignoringOtherApps: true)
@@ -146,6 +148,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         window.setFrameAutosaveName("TheBrainMainWindow")
         window.makeKeyAndOrderFront(nil)
         showMessage("The Brain 2.0 startet …", detail: nil, restart: false)
+    }
+
+    // Beenden von außen (kill, Abmelden, Aktivitätsanzeige „Beenden“) läuft wie ⌘Q: Kern stoppen und mit 0 enden.
+    // Ohne das endet die App mit einem Signal, der Kern bleibt übrig, und launchd startet ein Anmeldeobjekt neu.
+    private func watchSignals() {
+        for sig in [SIGTERM, SIGINT, SIGHUP] {
+            signal(sig, SIG_IGN)
+            let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            src.setEventHandler { NSApp.terminate(nil) }
+            src.resume()
+            signalSources.append(src)
+        }
     }
 
     // Seitentasten der Maus: Taste 4 (buttonNumber 3) zurück wie ⌘[, Taste 5 (buttonNumber 4) vor wie ⌘].
@@ -225,6 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         p.arguments = ["-I", "-B", "-m", "thebrain", "serve", "--port", "0"]
         var env = ProcessInfo.processInfo.environment
         env["THEBRAIN_TOKEN"] = token
+        env["THEBRAIN_PARENT_PID"] = String(getpid()) // Kern beendet sich, wenn die App hart beendet wird
         p.environment = env
 
         let out = Pipe()

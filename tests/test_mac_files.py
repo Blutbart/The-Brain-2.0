@@ -60,6 +60,18 @@ class MacFilesTests(unittest.TestCase):
         self.assertIn("func application(_ application: NSApplication, open urls: [URL])", swift)
         self.assertNotRegex(swift, re.compile(r"/Users/"))
 
+    def test_clean_exit_on_signals_and_core_follows_app(self):
+        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
+        # Beenden von außen (kill, Abmelden) läuft wie ⌘Q: Kern stoppen, Rückgabewert 0, launchd startet nicht neu
+        self.assertIn("DispatchSource.makeSignalSource(signal: sig, queue: .main)", swift)
+        for sig in ("SIGTERM", "SIGINT", "SIGHUP"):
+            self.assertIn(sig, swift.split("private func watchSignals")[1].split("\n    }\n")[0])
+        self.assertIn("NSApp.terminate(nil)", swift.split("private func watchSignals")[1].split("\n    }\n")[0])
+        # Der Kern beendet sich selbst, wenn die App hart beendet wurde
+        self.assertIn('env["THEBRAIN_PARENT_PID"] = String(getpid())', swift)
+        self.assertIn("THEBRAIN_PARENT_PID", (MAC.parent / "thebrain" / "server.py").read_text(encoding="utf-8"))
+        self.assertIn("THEBRAIN_PARENT_PID=999999", (MAC / "smoke.sh").read_text(encoding="utf-8"))
+
     def test_mouse_back_and_forward_buttons(self):
         swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
         # Seitentasten der Maus (Taste 4 und 5, in AppKit buttonNumber 3 und 4) wie ⌘[ und ⌘]
