@@ -93,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private var pageLoaded = false
     // Ordner, der vor dem Laden der Oberfläche kam (Dock beim Start); wird nach dem Laden weitergereicht
     private var pendingFolder: (path: String, note: String)?
+    private var mouseMonitor: Any?
 
     // MARK: Start und Ende
 
@@ -101,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         NSApp.setActivationPolicy(.regular)
         buildMenu()
         buildWindow()
+        watchMouseButtons()
         registerHotKey()
         startCore()
         NSApp.activate(ignoringOtherApps: true)
@@ -144,6 +146,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         window.setFrameAutosaveName("TheBrainMainWindow")
         window.makeKeyAndOrderFront(nil)
         showMessage("The Brain 2.0 startet …", detail: nil, restart: false)
+    }
+
+    // Seitentasten der Maus: Taste 4 (buttonNumber 3) zurück wie ⌘[, Taste 5 (buttonNumber 4) vor wie ⌘].
+    // Beide Ereignisse werden geschluckt, damit die Webansicht sie nicht noch einmal auswertet.
+    private func watchMouseButtons() {
+        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.otherMouseDown, .otherMouseUp]) { [weak self] event in
+            guard let self = self, event.window === self.window else { return event }
+            switch event.buttonNumber {
+            case 3:
+                if event.type == .otherMouseUp { self.goBack() }
+                return nil
+            case 4:
+                if event.type == .otherMouseUp { self.goForward() }
+                return nil
+            default:
+                return event
+            }
+        }
     }
 
     private func showWindow() {

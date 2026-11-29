@@ -60,6 +60,16 @@ class MacFilesTests(unittest.TestCase):
         self.assertIn("func application(_ application: NSApplication, open urls: [URL])", swift)
         self.assertNotRegex(swift, re.compile(r"/Users/"))
 
+    def test_mouse_back_and_forward_buttons(self):
+        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
+        # Seitentasten der Maus (Taste 4 und 5, in AppKit buttonNumber 3 und 4) wie ⌘[ und ⌘]
+        self.assertIn("addLocalMonitorForEvents(matching: [.otherMouseDown, .otherMouseUp])", swift)
+        self.assertIn("case 3:", swift)
+        self.assertIn("case 4:", swift)
+        monitor = swift.split("addLocalMonitorForEvents")[1].split("\n    }\n")[0]
+        self.assertIn("goBack()", monitor)
+        self.assertIn("goForward()", monitor)
+
 
 if __name__ == "__main__":
     unittest.main()
