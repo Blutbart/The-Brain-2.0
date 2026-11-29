@@ -531,6 +531,39 @@ def delete_figure(home) -> dict:
     return {"ok": True}
 
 
+# --- Schnellerfassung -----------------------------------------------------------------
+CAPTURE_MAX_BODY = 30 * 1024 * 1024
+
+
+def capture_note(home, vault_id: str, body, now=None) -> dict:
+    """Body: {"text": str, "images": [base64, …]}. now ist für Tests einstellbar."""
+    import base64
+    import binascii
+    from datetime import datetime
+    from . import capture
+    from . import vaultwrite
+    v = _vault(home, vault_id)
+    if not isinstance(body, dict) or not isinstance(body.get("text", ""), str):
+        raise ApiError(400, "Ungültige Anfrage.")
+    raw = body.get("images") or []
+    if not isinstance(raw, list):
+        raise ApiError(400, "Ungültige Anfrage.")
+    try:
+        images = [base64.b64decode(x, validate=True) for x in raw if isinstance(x, str)]
+    except (binascii.Error, ValueError):
+        raise ApiError(400, "Ein Bild ist beschädigt.") from None
+    if len(images) != len(raw):
+        raise ApiError(400, "Ungültige Anfrage.")
+    try:
+        return capture.capture(Path(v.path), v, body.get("text", ""), images, now or datetime.now())
+    except (ValueError, FileExistsError) as e:
+        raise ApiError(400, str(e)) from None
+    except vaultwrite.WriteConflict as e:
+        raise ApiError(409, str(e)) from None
+    except OSError as e:
+        raise ApiError(500, f"Speichern fehlgeschlagen: {e.strerror or e}") from None
+
+
 def resolve_file(home, vault_id: str, rel_path: str):
     v = _vault(home, vault_id)
     rel = _nfc(rel_path or "")

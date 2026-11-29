@@ -25,6 +25,7 @@ SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
                 ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png"}
 MAX_BODY = 1024 * 1024
+START_TARGETS = {"erfassen": "/#/erfassen?klein"}
 log = logging.getLogger("thebrain")
 
 
@@ -112,7 +113,9 @@ class Handler(BaseHTTPRequestHandler):
             self._raw_error = api.ApiError(400, "Ungültige Anfrage.")
             self.close_connection = True
             return
-        limit = api.FIGURE_MAX if urlsplit(self.path).path == "/api/figure" else MAX_BODY
+        path = urlsplit(self.path).path
+        limit = (api.FIGURE_MAX if path == "/api/figure" else
+                 api.CAPTURE_MAX_BODY if path.endswith("/capture") or path.endswith("/plan/image") else MAX_BODY)
         if n > limit:
             self._raw_error = api.ApiError(413, "Anfrage zu groß.")
             self.close_connection = True
@@ -167,8 +170,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._error(403, "Zugriff verweigert.")
                 if not hmac.compare_digest(query["t"][0].encode(), self.server.token.encode()):
                     return self._send(401, "Bitte über die App öffnen.".encode("utf-8"), "text/plain; charset=utf-8")
+                # Ziel nach der Anmeldung nur aus einer festen Liste (z. B. kleines Erfassen-Fenster der Hülle)
+                target = START_TARGETS.get(query.get("h", [""])[0], "/")
                 return self._send(303, b"", "text/plain", {
-                    "Location": "/", "Cache-Control": "no-store",
+                    "Location": target, "Cache-Control": "no-store",
                     "Set-Cookie": f"{self._cookie_name()}={self.server.token}; HttpOnly; SameSite=Strict; Path=/"})
             if not self._guard(write):
                 return
@@ -228,6 +233,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.reindex(home, vid, force=q("force") == "1"))
             elif sub == "open" and m == "POST":
                 return self._open(vid, q("path"))
+            elif sub == "capture" and m == "POST":
+                res = api.capture_note(home, vid, self._body())
+                self._reindex_later(vid)
+                return self._json(200, res)
             elif sub == "reveal" and m == "POST":
                 return self._reveal(vid, q("id"))
             elif m in ("GET", "HEAD"):
@@ -252,6 +261,17 @@ class Handler(BaseHTTPRequestHandler):
                 if sub.startswith("file/"):
                     return self._file(vid, unquote(sub[len("file/"):]))
         raise api.ApiError(404, "Nicht gefunden.")
+
+    def _reindex_later(self, vid: str):
+        """Nach dem Schreiben gleich neu einlesen (im Hintergrund), damit die Notiz sofort auftaucht."""
+        home = self.server.home
+
+        def run():
+            try:
+                api.reindex(home, vid, force=True)
+            except Exception:
+                log.error("Einlesen nach dem Schreiben fehlgeschlagen\n%s", traceback.format_exc())
+        threading.Thread(target=run, daemon=True).start()
 
     def _static(self, name: str):
         allowed = {p.name for p in WEB_DIR.iterdir() if p.is_file()} if WEB_DIR.is_dir() else set()

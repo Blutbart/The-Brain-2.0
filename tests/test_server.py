@@ -256,6 +256,24 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(r.status, 404)
         self.assertEqual(self.revealed, [])
 
+    def test_capture_route(self):
+        import base64
+        status, d = self.c.json("POST", f"/api/v/{self.vid}/capture",
+                                {"text": "Schnell notiert", "images": [base64.b64encode(PNG).decode()]})
+        self.assertEqual(status, 200)
+        self.assertTrue((self.root / d["path"]).is_file())
+        self.assertTrue(d["path"].startswith("Posteingang/"))
+        big = {"text": "x", "images": ["A" * (3 * 1024 * 1024)]}  # größer als die normale Grenze, aber erlaubt
+        status, d = self.c.json("POST", f"/api/v/{self.vid}/capture", big)
+        self.assertEqual(status, 400)  # kein gültiges Bild, aber nicht 413
+
+    def test_start_target_only_from_list(self):
+        c = Client(self.port, cookie=False)
+        r, _ = c.req("GET", f"/?t={TOKEN}&h=erfassen")
+        self.assertEqual((r.status, r.getheader("Location")), (303, "/#/erfassen?klein"))
+        r, _ = c.req("GET", f"/?t={TOKEN}&h=https://boese.example")
+        self.assertEqual(r.getheader("Location"), "/")
+
     def test_orphans_route(self):
         status, d = self.c.json("GET", f"/api/v/{self.vid}/orphans")
         self.assertEqual(status, 200)

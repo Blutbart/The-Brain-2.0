@@ -317,11 +317,23 @@
     if (h.startsWith("#/einstellungen")) return { view: "settings" };
     if (h.startsWith("#/einrichtung")) return { view: "setup" };
     if (h.startsWith("#/waisen")) return { view: "orphans" };
+    if (h.startsWith("#/erfassen")) return { view: "capture", mini: h.includes("klein") };
     return { view: "home" };
+  }
+
+  // Einfügen (⌘V) gehört der jeweiligen Seite; beim Seitenwechsel wird es abgemeldet.
+  let pageCleanup = [];
+  function onPage(target, type, fn) {
+    target.addEventListener(type, fn);
+    pageCleanup.push(() => target.removeEventListener(type, fn));
   }
 
   async function route() {
     const r = parseHash();
+    pageCleanup.forEach((f) => f());
+    pageCleanup = [];
+    S.busy = false;
+    document.documentElement.classList.toggle("mini", r.view === "capture" && !!r.mini);
     renderQuick();
     setOutline([]);
     document.querySelectorAll(".side-link").forEach((a) => {
@@ -337,6 +349,7 @@
     S.current = null;
     renderTree();
     if (r.view === "orphans") return showOrphans();
+    if (r.view === "capture") return showCapture(r.mini);
     if (r.view === "settings") return showSettings();
     if (r.view === "appearance") return showAppearance();
     if (r.view === "setup") return showSetup();
@@ -503,6 +516,103 @@
           el("a", { href: noteHref(n.id), title: n.id }, n.title),
           el("span", { class: "in", title: "Verweise auf diese Notiz" }, String(n.in)))))))) :
         el("p", { class: "help" }, "In diesem Tresor gibt es noch keine Notizen.")));
+  }
+
+  // --- Bilder aus der Zwischenablage oder per Ziehen ------------------------------------
+  // Liefert [{type, b64, url}] aus einem paste- oder drop-Ereignis (nur PNG und JPEG).
+  async function imagesFrom(dataTransfer) {
+    const files = [];
+    if (!dataTransfer) return files;
+    for (const item of dataTransfer.items || []) {
+      if (item.kind === "file" && /^image\/(png|jpeg)$/.test(item.type)) {
+        const f = item.getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (!files.length) for (const f of dataTransfer.files || []) if (/^image\/(png|jpeg)$/.test(f.type)) files.push(f);
+    const out = [];
+    for (const f of files) {
+      if (f.size > 10 * 1024 * 1024) { toast("Ein Bild ist größer als 10 MB."); continue; }
+      const url = await new Promise((res, rej) => {
+        const r = new FileReader();
+        r.onload = () => res(r.result);
+        r.onerror = rej;
+        r.readAsDataURL(f);
+      });
+      out.push({ type: f.type, url, b64: String(url).slice(String(url).indexOf(",") + 1), file: f });
+    }
+    return out;
+  }
+
+  // --- Schnellerfassung -------------------------------------------------------------
+  function showCapture(mini) {
+    document.title = "Erfassen – The Brain 2.0";
+    setCrumbs(["Erfassen"]);
+    const images = [];
+    const vaultSel = el("select", { class: "capture-vault", "aria-label": "Tresor" },
+      S.vaults.map((v) => el("option", { value: v.id, selected: v.id === S.active }, v.name)));
+    const text = el("textarea", { class: "capture-text", placeholder: "Gedanke, Notiz, Link … (⌘V fügt auch Screenshots ein)", rows: mini ? 6 : 10 });
+    const thumbs = el("div", { class: "capture-thumbs" });
+    const status = el("div", { class: "status", role: "status" });
+    const inboxOf = () => (S.vaults.find((v) => v.id === vaultSel.value) || {}).inbox_dir || "Posteingang";
+    const where = el("small", { class: "help" });
+    const drawWhere = () => { where.textContent = "Landet in „" + inboxOf() + "“ als neue Notiz."; };
+    vaultSel.addEventListener("change", drawWhere);
+    drawWhere();
+    function drawThumbs() {
+      thumbs.replaceChildren(...images.map((im, i) => el("figure", {},
+        el("img", { src: im.url, alt: "Bild " + (i + 1) }),
+        el("button", { type: "button", class: "link-btn", "aria-label": "Bild entfernen",
+          onclick: () => { images.splice(i, 1); drawThumbs(); } }, "Entfernen"))));
+    }
+    async function addFrom(dt, ev) {
+      const got = await imagesFrom(dt);
+      if (!got.length) return false;
+      if (ev) ev.preventDefault();
+      images.push(...got);
+      drawThumbs();
+      return true;
+    }
+    onPage(document, "paste", (ev) => {
+      const has = [...(ev.clipboardData && ev.clipboardData.items || [])].some((i) => i.kind === "file");
+      if (has) { ev.preventDefault(); addFrom(ev.clipboardData); }
+    });
+    onPage(document, "dragover", (ev) => { ev.preventDefault(); });
+    onPage(document, "drop", (ev) => { ev.preventDefault(); addFrom(ev.dataTransfer); });
+    const close = () => { if (shell) shell.postMessage({ cmd: "closeCapture" }); else history.back(); };
+    const save = el("button", { type: "button", class: "btn primary" }, "Ablegen ", el("kbd", {}, "⌘↩"));
+    async function submit() {
+      if (!text.value.trim() && !images.length) { status.textContent = "Bitte Text eingeben oder einen Screenshot einfügen."; return; }
+      save.disabled = true;
+      status.textContent = "Wird abgelegt …";
+      try {
+        const r = await api("POST", "/api/v/" + encodeURIComponent(vaultSel.value) + "/capture",
+          { text: text.value, images: images.map((im) => im.b64) });
+        text.value = "";
+        images.length = 0;
+        drawThumbs();
+        status.textContent = "Abgelegt: " + r.path;
+        toast("Im Posteingang abgelegt.");
+        if (mini) setTimeout(close, 600);
+      } catch (e) {
+        status.textContent = e.message;
+      } finally {
+        save.disabled = false;
+      }
+    }
+    save.addEventListener("click", submit);
+    onPage(document, "keydown", (ev) => {
+      if (ev.metaKey && ev.key === "Enter") { ev.preventDefault(); submit(); }
+      else if (mini && ev.key === "Escape") { ev.preventDefault(); close(); }
+    });
+    setView(el("div", { class: "panel capture" + (mini ? " capture-mini" : "") },
+      mini ? null : el("h1", {}, "Erfassen"),
+      mini ? null : el("p", { class: "lead" }, "Schnell etwas festhalten. Es landet als neue Notiz im Posteingang, sortieren kannst du später. Überall erreichbar mit ⌥⌘J."),
+      el("div", { class: "row capture-head" }, mini ? el("strong", {}, "In den Posteingang") : null, vaultSel),
+      text, thumbs,
+      el("div", { class: "row" }, save, mini ? el("button", { type: "button", class: "btn", onclick: close }, "Schließen") : null, where),
+      status));
+    text.focus();
   }
 
   // --- Waisen: Notizen ohne Verweis darauf -----------------------------------------
@@ -1117,6 +1227,7 @@
     },
     notice(msg) { toast(String(msg || "")); },
     randomNote,
+    focusCapture() { const t = document.querySelector(".capture-text"); if (t) t.focus(); },
   };
   const TheBrainApi = window.TheBrain;
 

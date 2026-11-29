@@ -38,9 +38,15 @@ private func htmlEscape(_ s: String) -> String {
         .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
 }
 
-// Carbon ruft diese Funktion beim globalen Kürzel auf.
+// Carbon ruft diese Funktion bei einem globalen Kürzel auf: 1 = Suche (⌥⌘K), 2 = Erfassen (⌥⌘J).
 private func hotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?, _ data: UnsafeMutableRawPointer?) -> OSStatus {
-    DispatchQueue.main.async { AppDelegate.shared?.hotKeyPressed() }
+    var hk = EventHotKeyID()
+    let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                                   nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
+    let which = status == noErr ? hk.id : 1
+    DispatchQueue.main.async {
+        if which == 2 { AppDelegate.shared?.capturePressed() } else { AppDelegate.shared?.hotKeyPressed() }
+    }
     return noErr
 }
 
@@ -91,6 +97,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private var quitting = false
     private var startTimer: Timer?
     private var hotKeyRef: EventHotKeyRef?
+    private var captureKeyRef: EventHotKeyRef?
+    private var capturePanel: NSPanel?
+    private var captureView: WKWebView?
+    private var capturePort = 0
+    private var wasActiveBeforeCapture = true
     private var loginItem: NSMenuItem?
     private var pageLoaded = false
     // Ordner, der vor dem Laden der Oberfläche kam (Dock beim Start); wird nach dem Laden weitergereicht
@@ -361,6 +372,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let id = EventHotKeyID(signature: OSType(0x5442_524E), id: 1) // "TBRN"
         let status = RegisterEventHotKey(UInt32(kVK_ANSI_K), UInt32(cmdKey | optionKey), id,
                                          GetApplicationEventTarget(), 0, &hotKeyRef)
+        let captureID = EventHotKeyID(signature: OSType(0x5442_524E), id: 2)
+        let captureStatus = RegisterEventHotKey(UInt32(kVK_ANSI_J), UInt32(cmdKey | optionKey), captureID,
+                                                GetApplicationEventTarget(), 0, &captureKeyRef)
+        if captureStatus != noErr { NSLog("The Brain: Kürzel ⌥⌘J ist belegt, Erfassen nur über das Menü") }
         if status != noErr && !UserDefaults.standard.bool(forKey: "hotKeyWarned") {
             UserDefaults.standard.set(true, forKey: "hotKeyWarned")
             let alert = NSAlert()
@@ -369,6 +384,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             alert.runModal()
         }
     }
+
+    // MARK: Schnellerfassung (⌥⌘J): kleines schwebendes Fenster mit derselben Oberfläche
+
+    func capturePressed() {
+        guard ready else { showWindow(); return }
+        if capturePanel == nil { buildCapturePanel() }
+        guard let panel = capturePanel, let view = captureView else { return }
+        if !panel.isVisible { wasActiveBeforeCapture = NSApp.isActive }
+        if capturePort != port || view.url == nil {
+            capturePort = port
+            if let url = URL(string: "http://127.0.0.1:\(port)/?t=\(token)&h=erfassen") { view.load(URLRequest(url: url)) }
+        } else {
+            view.evaluateJavaScript("location.hash = '#/erfassen?klein'; window.TheBrain && window.TheBrain.focusCapture()",
+                                    completionHandler: nil)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func buildCapturePanel() {
+        let config = WKWebViewConfiguration()
+        config.userContentController.add(self, name: "thebrain")
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = self
+        view.uiDelegate = self
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 540, height: 330),
+                            styleMask: [.titled, .closable, .resizable, .utilityWindow],
+                            backing: .buffered, defer: false)
+        panel.title = "Erfassen"
+        panel.level = .floating
+        panel.isFloatingPanel = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.contentView = view
+        panel.center()
+        panel.setFrameAutosaveName("TheBrainCapturePanel")
+        capturePanel = panel
+        captureView = view
+    }
+
+    private func closeCapture() {
+        capturePanel?.orderOut(nil)
+        if !wasActiveBeforeCapture { NSApp.hide(nil) } // zurück zum Programm, aus dem ⌥⌘J kam
+    }
+
+    @objc private func openCapture() { capturePressed() }
 
     func hotKeyPressed() {
         showWindow()
@@ -381,6 +442,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
         switch cmd {
         case "pickFolder": pickFolder()
+        case "closeCapture": closeCapture()
         case "restart": restartCore()
         case "setAppearance": setAppearance(body["theme"] as? String ?? "system")
         case "copy":
@@ -431,7 +493,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard ready, webView.url?.host == "127.0.0.1" else { return }
+        guard webView === self.webView, ready, webView.url?.host == "127.0.0.1" else { return }
         pageLoaded = true
         if let p = pendingFolder {
             pendingFolder = nil
@@ -492,6 +554,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if webView === captureView { capturePort = 0; return }
         if ready { load("/") }
     }
 
@@ -525,6 +588,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         main.addItem(submenu(appName, [about, .separator(), login, .separator(), hide, quit]))
 
         main.addItem(submenu("Ablage", [
+            item("Erfassen …", #selector(openCapture), "j", [.command, .option]),
+            item("Neue Planung", #selector(newPlan), "n"),
+            .separator(),
             item("Tresor hinzufügen …", #selector(addVault)),
             item("Neu einlesen", #selector(reindex), "r"),
             .separator(),
@@ -553,6 +619,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
         main.addItem(submenu("Gehe zu", [
             item("Suchen", #selector(openSearch), "k"),
+            item("Zufällige Notiz", #selector(randomNote), "r", [.command, .shift]),
+            item("Vorplanung", #selector(openPlans), "p", [.command, .shift]),
             item("Zurück", #selector(goBack), "["),
             item("Vor", #selector(goForward), "]"),
         ]))
@@ -586,6 +654,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     @objc private func showMainWindow() { showWindow() }
     @objc private func addVault() { showWindow(); js("location.hash = '#/einrichtung'") }
+    @objc private func newPlan() { showWindow(); js("window.TheBrain && window.TheBrain.newPlan && window.TheBrain.newPlan()") }
+    @objc private func openPlans() { showWindow(); js("location.hash = '#/vorplanung'") }
+    @objc private func randomNote() { showWindow(); js("window.TheBrain && window.TheBrain.randomNote()") }
     @objc private func reindex() { js("window.TheBrain && window.TheBrain.reindex()") }
     @objc private func openSearch() { showWindow(); js("window.TheBrain && window.TheBrain.openSearch()") }
     @objc private func goBack() { if webView.canGoBack { webView.goBack() } }
