@@ -1,10 +1,12 @@
 // The Brain 2.0 – Mac-Hülle.
 // Startet den Python-Kern aus dem Paket, zeigt die Oberfläche in einem WKWebView und liefert
-// Dock-Symbol, globales Kürzel ⌥⌘K, Ordner-Dialog und Menüs. Gebaut mit swiftc, ohne Xcode.
+// Dock-Symbol, globales Kürzel ⌥⌘K, Ordner-Dialog, Ordner hineinziehen (Fenster und Dock), Hell/Dunkel
+// und Menüs. Gebaut mit swiftc, ohne Xcode.
 
 import AppKit
 import Carbon.HIToolbox
 import ServiceManagement
+import UniformTypeIdentifiers
 import WebKit
 
 private let appName = "The Brain 2.0"
@@ -40,6 +42,39 @@ private func hotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?, _ d
     return noErr
 }
 
+// WKWebView, das aus dem Finder gezogene Dateien und Ordner selbst annimmt. Alles andere (Text usw.)
+// behandelt weiter die Webansicht.
+final class DropWebView: WKWebView {
+    var onDrop: (([URL]) -> Void)?
+
+    private func fileURLs(_ info: NSDraggingInfo) -> [URL] {
+        let opts: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+        return (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: opts) as? [URL]) ?? []
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if !fileURLs(sender).isEmpty { return .copy }
+        return super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if !fileURLs(sender).isEmpty { return .copy }
+        return super.draggingUpdated(sender)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if !fileURLs(sender).isEmpty { return true }
+        return super.prepareForDragOperation(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let urls = fileURLs(sender)
+        if urls.isEmpty { return super.performDragOperation(sender) }
+        onDrop?(urls)
+        return true
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate,
                          WKUIDelegate, WKScriptMessageHandler {
     static weak var shared: AppDelegate?
@@ -55,6 +90,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private var startTimer: Timer?
     private var hotKeyRef: EventHotKeyRef?
     private var loginItem: NSMenuItem?
+    private var pageLoaded = false
+    // Ordner, der vor dem Laden der Oberfläche kam (Dock beim Start); wird nach dem Laden weitergereicht
+    private var pendingFolder: (path: String, note: String)?
 
     // MARK: Start und Ende
 
@@ -86,7 +124,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let config = WKWebViewConfiguration()
         config.userContentController.add(self, name: "thebrain")
         config.preferences.isElementFullscreenEnabled = false
-        webView = WKWebView(frame: .zero, configuration: config)
+        let dropView = DropWebView(frame: .zero, configuration: config)
+        dropView.onDrop = { [weak self] urls in self?.handleDropped(urls) }
+        dropView.registerForDraggedTypes([.fileURL])
+        webView = dropView
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -127,6 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     private func showMessage(_ title: String, detail: String?, restart: Bool) {
+        pageLoaded = false
         let detailHTML = detail.map { "<p>\(htmlEscape($0))</p>" } ?? ""
         let button = restart
             ? "<button onclick=\"webkit.messageHandlers.thebrain.postMessage({cmd:'restart'})\">Neu starten</button>"
@@ -218,6 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     private func load(_ path: String) {
+        pageLoaded = false
         guard let url = URL(string: "http://127.0.0.1:\(port)\(path)") else { return }
         webView.load(URLRequest(url: url))
     }
@@ -278,7 +321,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         switch cmd {
         case "pickFolder": pickFolder()
         case "restart": restartCore()
+        case "setAppearance": setAppearance(body["theme"] as? String ?? "system")
         default: break
+        }
+    }
+
+    // Hell/Dunkel aus der Oberfläche: Titelleiste und Menüs passen sich an. „system“ folgt macOS.
+    private func setAppearance(_ theme: String) {
+        switch theme {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        default: NSApp.appearance = nil
+        }
+    }
+
+    // MARK: Ordner hineinziehen (Fenster und Dock-Symbol)
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        handleDropped(urls)
+    }
+
+    private func handleDropped(_ urls: [URL]) {
+        showWindow()
+        let folders = urls.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+        guard let first = folders.first else {
+            notice("Bitte einen Ordner hineinziehen. Einzelne Dateien bindet The Brain nicht ein.")
+            return
+        }
+        let note = urls.count > 1 ? "Mehrere Objekte gezogen. Verwendet wird nur der Ordner „\(first.lastPathComponent)“." : ""
+        deliverFolder(first.path, note: note)
+    }
+
+    private func deliverFolder(_ path: String, note: String) {
+        guard ready && pageLoaded else {
+            pendingFolder = (path, note)
+            return
+        }
+        js("window.TheBrain && window.TheBrain.folderDropped(\(jsString(path)), \(jsString(note)))")
+    }
+
+    private func notice(_ text: String) {
+        js("window.TheBrain && window.TheBrain.notice(\(jsString(text)))")
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard ready, webView.url?.host == "127.0.0.1" else { return }
+        pageLoaded = true
+        if let p = pendingFolder {
+            pendingFolder = nil
+            deliverFolder(p.path, note: p.note)
+        }
+    }
+
+    // MARK: Datei-Feld „Eigenes Bild“
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.png, .svg]
+        panel.prompt = "Wählen"
+        panel.message = "Bild für die Mitte der Wolke wählen (PNG oder SVG, höchstens 2 MB)"
+        panel.beginSheetModal(for: window) { resp in
+            completionHandler(resp == .OK ? panel.urls : nil)
         }
     }
 

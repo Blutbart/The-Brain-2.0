@@ -17,6 +17,17 @@ class MacFilesTests(unittest.TestCase):
         self.assertEqual(data["LSMinimumSystemVersion"], "14.0")
         self.assertEqual(data["CFBundleShortVersionString"], "__VERSION__")
 
+    def test_info_plist_accepts_folders(self):
+        data = plistlib.loads((MAC / "Info.plist").read_bytes())
+        types = data["CFBundleDocumentTypes"]
+        folder = [t for t in types if "public.folder" in t.get("LSItemContentTypes", [])]
+        self.assertEqual(len(folder), 1)
+        self.assertEqual(folder[0]["CFBundleTypeRole"], "Viewer")
+        self.assertEqual(folder[0]["LSHandlerRank"], "Alternate")
+
+    def test_version_is_0_3_0(self):
+        self.assertEqual(thebrain.__version__, "0.3.0")
+
     def test_python_env_complete(self):
         env = dict(line.split("=", 1) for line in (MAC / "python.env").read_text(encoding="utf-8").splitlines()
                    if line and not line.startswith("#"))
@@ -41,8 +52,12 @@ class MacFilesTests(unittest.TestCase):
         smoke = (MAC / "smoke.sh").read_text(encoding="utf-8")
         self.assertIn("-I -B -m thebrain serve", smoke)
         self.assertIn("compileall", (MAC / "build.sh").read_text(encoding="utf-8"))
-        for fn in ("openSearch", "folderPicked", "reindex", "windowFocused"):
+        for fn in ("openSearch", "folderPicked", "folderDropped", "notice", "reindex", "windowFocused"):
             self.assertIn(f"TheBrain.{fn}", swift)
+        self.assertIn('case "setAppearance"', swift)
+        self.assertIn("runOpenPanelWith", swift)
+        self.assertIn("performDragOperation", swift)
+        self.assertIn("func application(_ application: NSApplication, open urls: [URL])", swift)
         self.assertNotRegex(swift, re.compile(r"/Users/"))
 
 

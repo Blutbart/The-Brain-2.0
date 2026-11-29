@@ -64,7 +64,7 @@ rsync -a --exclude "__pycache__" --exclude "*.pyc" "$REPO/thebrain/" "$SITE/theb
 
 echo "4/7 Hülle übersetzen"
 swiftc -O -target arm64-apple-macos14.0 \
-  -framework AppKit -framework WebKit -framework Carbon -framework ServiceManagement \
+  -framework AppKit -framework WebKit -framework Carbon -framework ServiceManagement -framework UniformTypeIdentifiers \
   -o "$APP/Contents/MacOS/TheBrain" "$HERE/Sources/main.swift"
 
 echo "5/7 Symbol und Info.plist"
