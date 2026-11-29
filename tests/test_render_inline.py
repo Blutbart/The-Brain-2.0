@@ -143,3 +143,12 @@ class InlineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LinearTimeTests(unittest.TestCase):
+    def test_many_unclosed_openers_one_far_closer(self):
+        for text in ["[[a " * 200000 + "]]", "![[a " * 200000 + "]]", "[a](x " * 200000 + ")",
+                     "[a " * 300000 + "](x)"]:
+            t0 = time.perf_counter()
+            R(text)
+            self.assertLess(time.perf_counter() - t0, 5, text[:8])

@@ -159,10 +159,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         }
         let p = Process()
         p.executableURL = python
-        p.arguments = ["-I", "-m", "thebrain", "serve", "--port", "0"]
+        // -B: keine .pyc ins signierte Paket schreiben (-I ignoriert PYTHON*-Variablen)
+        p.arguments = ["-I", "-B", "-m", "thebrain", "serve", "--port", "0"]
         var env = ProcessInfo.processInfo.environment
         env["THEBRAIN_TOKEN"] = token
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
         p.environment = env
 
         let out = Pipe()
@@ -173,7 +173,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
         out.fileHandleForReading.readabilityHandler = { [weak self] h in
             let data = h.availableData
-            guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return }
+            if data.isEmpty {
+                h.readabilityHandler = nil // Ende der Ausgabe, sonst wird der Handler endlos gerufen
+                return
+            }
+            guard let text = String(data: data, encoding: .utf8) else { return }
             DispatchQueue.main.async { self?.coreOutput(text) }
         }
         p.terminationHandler = { [weak self] proc in
@@ -198,7 +202,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private func coreOutput(_ text: String) {
         guard !ready else { return }
         outBuffer += text
-        for line in outBuffer.split(separator: "\n") where line.hasPrefix(readyPrefix) {
+        // nur vollständige Zeilen auswerten, sonst kann eine halbe Portnummer gelesen werden
+        guard let lastBreak = outBuffer.lastIndex(of: "\n") else { return }
+        let complete = String(outBuffer[..<lastBreak]) + "\n"
+        guard complete.hasSuffix("\n") else { return }
+        for line in complete.split(separator: "\n") where line.hasPrefix(readyPrefix) {
             if let n = Int(line.dropFirst(readyPrefix.count).trimmingCharacters(in: .whitespaces)) {
                 port = n
                 ready = true

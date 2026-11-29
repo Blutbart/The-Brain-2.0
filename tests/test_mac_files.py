@@ -35,7 +35,12 @@ class MacFilesTests(unittest.TestCase):
         self.assertIn('"THEBRAIN_READY port="', swift)
         self.assertIn("THEBRAIN_READY port=", server)
         self.assertIn('"THEBRAIN_TOKEN"', swift)
-        self.assertIn('"-I", "-m", "thebrain", "serve", "--port", "0"', swift)
+        self.assertIn('"-I", "-B", "-m", "thebrain", "serve", "--port", "0"', swift)
+        self.assertIn("readabilityHandler = nil", swift.split("private func coreEnded")[0].split("readabilityHandler = {")[1])
+        self.assertIn("hasSuffix(\"\\n\")", swift)
+        smoke = (MAC / "smoke.sh").read_text(encoding="utf-8")
+        self.assertIn("-I -B -m thebrain serve", smoke)
+        self.assertIn("compileall", (MAC / "build.sh").read_text(encoding="utf-8"))
         for fn in ("openSearch", "folderPicked", "reindex", "windowFocused"):
             self.assertIn(f"TheBrain.{fn}", swift)
         self.assertNotRegex(swift, re.compile(r"/Users/"))

@@ -13,7 +13,7 @@ echo "Signatur"
 codesign --verify --deep --strict "$APP"
 
 echo "Kern startet mit eingebautem Python"
-THEBRAIN_HOME="$WORK/home" THEBRAIN_TOKEN=rauchtest "$PY" -I -m thebrain serve --port 0 > "$WORK/out.txt" 2> "$WORK/err.txt" &
+THEBRAIN_HOME="$WORK/home" THEBRAIN_TOKEN=rauchtest "$PY" -I -B -m thebrain serve --port 0 > "$WORK/out.txt" 2> "$WORK/err.txt" &
 PID=$!
 i=0
 while [ $i -lt 150 ]; do
@@ -34,4 +34,4 @@ echo "Kern sauber beendet."
 
 echo "Tests mit eingebautem Python"
 cd "$REPO"
-"$PY" -I -m unittest discover -s tests -t .
+"$PY" -I -B -m unittest discover -s tests -t .

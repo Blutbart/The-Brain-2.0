@@ -81,6 +81,9 @@ iconutil -c icns "$ICONWORK/AppIcon.iconset" -o "$RES/AppIcon.icns"
 sed "s/__VERSION__/$VERSION/g" "$HERE/Info.plist" > "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
+echo "   Python-Dateien vorübersetzen"
+"$RES/python/bin/python3" -I -m compileall -q -j 0 "$LIB" >/dev/null || echo "   Hinweis: einige Dateien ließen sich nicht vorübersetzen."
+
 echo "6/7 Signieren (ad hoc)"
 find "$RES/python" -type f \( -name "*.so" -o -name "*.dylib" -o -perm -u+x \) | while IFS= read -r f; do
   if file -b "$f" | grep -q "Mach-O"; then

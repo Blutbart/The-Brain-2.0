@@ -16,6 +16,7 @@ from .graph import LinkIndex
 MAX_DEPTH = 30
 MAX_INLINE_DEPTH = 8
 MAX_CANDIDATES = 64
+MAX_LINK_SPAN = 2000  # längere Verweise/Links gelten als Text (verhindert quadratische Laufzeit)
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic")
 FILE_EXT = IMAGE_EXT + (".pdf",)
 ALLOWED_TAGS = ("br", "sub", "sup", "kbd", "mark", "u", "details", "summary")
@@ -321,10 +322,10 @@ class _Renderer:
 
     def _wikilink(self, text: str, i: int, pos: _Positions):
         close = pos.next("]]", i + 2)
-        if close < 0:
+        if close < 0 or close - i > MAX_LINK_SPAN or text.find("\n", i, close) >= 0 or text.find("[[", i + 2, close) >= 0:
             return None
         inner = text[i + 2:close]
-        if "\n" in inner or "[[" in inner or not inner.strip():
+        if not inner.strip():
             return None
         target, _, alias = inner.partition("|")
         target, _, anchor = target.partition("#")
@@ -355,10 +356,10 @@ class _Renderer:
 
     def _embed(self, text: str, i: int, pos: _Positions):
         close = pos.next("]]", i + 3)
-        if close < 0:
+        if close < 0 or close - i > MAX_LINK_SPAN or text.find("\n", i, close) >= 0 or text.find("[[", i + 3, close) >= 0:
             return None
         inner = text[i + 3:close]
-        if "\n" in inner or "[[" in inner or not inner.strip():
+        if not inner.strip():
             return None
         target, _, spec = inner.partition("|")
         target = target.split("#", 1)[0].strip()
@@ -382,10 +383,10 @@ class _Renderer:
 
     def _mdlink(self, text: str, i: int, pos: _Positions, depth: int, image: bool):
         close = pos.next("]", i + 1)
-        if close < 0 or close + 1 >= len(text) or text[close + 1] != "(":
+        if close < 0 or close - i > MAX_LINK_SPAN or close + 1 >= len(text) or text[close + 1] != "(":
             return None
         pclose = pos.next(")", close + 2)
-        if pclose < 0:
+        if pclose < 0 or pclose - close > MAX_LINK_SPAN or text.find("\n", close, pclose) >= 0:
             return None
         label = text[i + 1:close]
         spec = text[close + 2:pclose].strip()
