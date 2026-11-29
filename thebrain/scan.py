@@ -11,6 +11,8 @@ from typing import Sequence
 class ScanResult:
     notes: list = field(default_factory=list)
     skipped: list = field(default_factory=list)
+    # NFC-Pfad -> echter Pfad auf der Platte, nur wo beide verschieden sind (Linux; macOS liefert NFD)
+    disk_paths: dict = field(default_factory=dict)
 
 
 def _nfc(s: str) -> str:
@@ -35,11 +37,12 @@ def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence
         raise FileNotFoundError(f"Tresor-Ordner nicht gefunden: {root}")
     root_dirs, dir_names, patterns = _split_rules(exclude)
     extra = {_nfc(e) for e in extra_exclude_files}
-    notes, skipped = [], []
+    notes, skipped, disk_paths = [], [], {}
 
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         rel_dir = os.path.relpath(dirpath, root)
-        rel_dir = "" if rel_dir == "." else _nfc(Path(rel_dir).as_posix())
+        rel_dir_disk = "" if rel_dir == "." else Path(rel_dir).as_posix()
+        rel_dir = _nfc(rel_dir_disk)
         kept = []
         for d in sorted(dirnames):
             rel = f"{rel_dir}/{_nfc(d)}" if rel_dir else _nfc(d)
@@ -69,4 +72,7 @@ def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence
                 skipped.append((rel, "unlesbar"))
                 continue
             notes.append(rel)
-    return ScanResult(notes=sorted(notes), skipped=sorted(skipped))
+            real = f"{rel_dir_disk}/{f}" if rel_dir_disk else f
+            if real != rel:
+                disk_paths[rel] = real
+    return ScanResult(notes=sorted(notes), skipped=sorted(skipped), disk_paths=disk_paths)

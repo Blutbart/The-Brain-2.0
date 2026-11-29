@@ -21,6 +21,8 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(res.notes, sorted(["Über.md", "a/c.MD", "b.md"]))
         self.assertIn("Über.md", res.notes)
         self.assertTrue(all(unicodedata.is_normalized("NFC", n) for n in res.notes))
+        # Die echte Schreibweise auf der Platte bleibt auffindbar (zum Lesen)
+        self.assertTrue((self.root / res.disk_paths.get("Über.md", "Über.md")).is_file())
 
     def test_excludes_dirname_anywhere(self):
         make_vault(self.root, {"a/.git/x.md": "x", ".git/y.md": "x", "a/ok.md": "x"})
