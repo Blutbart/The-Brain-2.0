@@ -1,6 +1,6 @@
 # The Brain 2.0
 
-Lokale Second-Brain-App für Markdown-Tresore auf dem Mac. Sie liest einen Ordner mit Notizen ein, zeigt sie mit Tabellen, Bildern, Verweisen und Rückverweisen an und findet sie über eine Stichwortsuche (⌥⌘K von überall, ⌘K im Fenster) – ohne Cloud, ohne KI und ohne Netz. Die Notizen bleiben gewöhnliche Markdown-Dateien; die App ändert, verschiebt und löscht sie nie.
+Lokale Second-Brain-App für Markdown-Tresore auf dem Mac. Sie liest einen Ordner mit Notizen ein, zeigt sie mit Tabellen, Bildern, Verweisen und Rückverweisen an und findet sie über eine Stichwortsuche (⌥⌘K von überall, ⌘K im Fenster) – ohne Cloud und ohne Netz. Dazu kommen Schnellerfassung, Vorplanung und ein Prompt-Generator für Claude. Die Notizen bleiben gewöhnliche Markdown-Dateien. Die App schreibt nur nach einem Klick, legt dabei nur neue Dateien an (Ausnahme: ihre eigenen Planungen) und löscht nie etwas.
 
 Voraussetzung: Mac mit Apple-Chip (M1 oder neuer), macOS 14 oder neuer.
 
@@ -20,6 +20,10 @@ Danach öffnet die App normal per Doppelklick. Über das App-Menü lässt sie si
 | Kürzel | Wirkung |
 |---|---|
 | ⌥⌘K | aus jeder App: The Brain nach vorn holen und suchen |
+| ⌥⌘J | aus jeder App: Schnellerfassung in den Posteingang |
+| ⌘N | neue Planung |
+| ⇧⌘P | Vorplanung |
+| ⇧⌘R | zufällige Notiz |
 | ⌘K | Suche im Fenster |
 | ⌘R | Tresor neu einlesen |
 | ⌘[ / ⌘] | zurück / vor (auch die Seitentasten der Maus) |
@@ -30,6 +34,33 @@ Beendet man die App von außen (Aktivitätsanzeige, `kill`, Abmelden), räumt si
 Die App liest den Tresor beim Start, per ⌘R und wenn das Fenster nach vorn kommt (höchstens einmal pro Minute) neu ein. Ausschlüsse, Bereiche des Überblicks und den Katalog stellst du unter **Einstellungen → Tresor** ein.
 
 Weitere Ordner bindest du ein, indem du sie aus dem Finder aufs Fenster oder aufs Dock-Symbol ziehst. Es öffnet sich die Einrichtung mit fertigem Pfad; eingebunden wird erst, wenn du „Einbinden und einlesen“ drückst. Ein schon eingebundener Ordner wechselt nur zu diesem Tresor.
+
+## Schreiben in den Tresor (ab 0.4)
+
+Unter **Einstellungen → Tresor → Ordner für die App** legst du fest, wohin die App schreibt: Posteingang, Vorplanung, Projekte und Vorlagen (Pfade relativ zum Tresor, z. B. `00 Posteingang`). Fehlt ein Ordner, legt die App ihn beim ersten Mal an. Regeln:
+
+- geschrieben wird nur nach einem Klick (Ablegen, Anlegen, automatisches Speichern einer offenen Planung);
+- nur neue Dateien; eine vorhandene Datei gleichen Namens bekommt nie neuen Inhalt, die neue Datei heißt dann „… 2“;
+- überschrieben werden nur Planungen der App (`typ: vorplanung` im Kopf) und nur, wenn die Datei seit dem Laden unverändert ist. Sonst erscheint ein Hinweis, dass die Datei außerhalb der App geändert wurde, mit der Wahl, die eigene Fassung als Kopie zu speichern oder neu zu laden;
+- gelöscht wird nie etwas.
+
+**Schnellerfassung** (⌥⌘J oder „Erfassen“ in der Seitenleiste): kleines Fenster, Text tippen, Screenshots mit ⌘V einfügen, ⌘↩ legt ab. Es entsteht `<Posteingang>/<JJJJ-MM-TT HHMM> <erste Wörter>.md`, Bilder im Ordner `…-bilder` daneben.
+
+**Vorplanung** (⇧⌘P): Vorhaben in Blöcken durchdenken: Überschrift, Text, Tabelle, Bild, Code. Neue Planungen beginnen mit Ziel, Kontext, Aufgabe, Grenzen, Fertig wenn und Offene Punkte. Screenshots per ⌘V oder Ziehen, Blöcke mit dem Griff oder ↑/↓ verschieben. Gespeichert wird 1,5 Sekunden nach der letzten Änderung als normales Markdown.
+
+**Prompt erzeugen**: Aus der Planung und einem Profil entsteht ein gegliederter Prompt. Profile (Vorspann, Grenzen, Fertig-Kriterien, Quellen aus dem Tresor wie `CLAUDE.md` oder `{projekt}/STATUS.md`, Schluss) passt du unter **Einstellungen → Prompt-Profile** an. Danach:
+
+- **Kopieren** in die Zwischenablage;
+- **An Claude Code übergeben**: öffnet das Terminal im Projekt- oder Tresor-Ordner und startet `claude` mit dem Prompt (Claude Code muss installiert sein);
+- **Mit Claude schärfen** (wahlweise): schickt den Entwurf an die Claude-API und zeigt den Vorschlag daneben. Den API-Schlüssel trägst du unter Einstellungen → Prompt-Profile ein; er liegt nur im macOS-Schlüsselbund („The Brain 2.0 – Claude API“), nie in einer Datei der App.
+
+**Projektordner**: Aus einer Planung entsteht `<Projekte>/<Name>/` mit CLAUDE.md, STATUS.md, einer Kopie der Planung und angekreuzten Skills in `.claude/skills/`. Liegen im Vorlagen-Ordner `Projekt-CLAUDE.md` oder `Projekt-STATUS.md` (Platzhalter `{{titel}}`, `{{ziel}}`, `{{aufgabe}}`, `{{datum}}`), nimmt die App diese; eigene Skills liegen als `<Vorlagen>/Skills/<name>.md`. Erst „Anlegen“ schreibt; einen vorhandenen Ordner fasst die App nicht an.
+
+**Einrichtungs-Assistent** (Tresor einbinden → Einrichtungs-Assistent): neuen Tresor anlegen oder vorhandenen Ordner ergänzen, mit den Vorlagen Second Brain, Einfach oder Leer. Vorschau aller Ordner und Dateien, dann Anlegen und Einbinden.
+
+**Automatisch neu einlesen**: Die App schaut alle vier Sekunden auf die Änderungszeiten im Tresor und liest neu ein, wenn sich etwas geändert hat (je Tresor abschaltbar).
+
+**Kleinigkeiten**: Stern für Favoriten, „Zuletzt geöffnet“ in der Seitenleiste, Wortzahl und Lesezeit im Notizkopf, „Pfad kopieren“, „Verweis kopieren“ (`[[Name]]`), „Im Finder zeigen“ und die Seite **Waisen** mit Notizen ohne Verweis darauf.
 
 ## Überblick
 

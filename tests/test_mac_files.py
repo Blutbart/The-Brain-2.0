@@ -25,8 +25,19 @@ class MacFilesTests(unittest.TestCase):
         self.assertEqual(folder[0]["CFBundleTypeRole"], "Viewer")
         self.assertEqual(folder[0]["LSHandlerRank"], "Alternate")
 
-    def test_version_is_0_3_0(self):
-        self.assertEqual(thebrain.__version__, "0.3.0")
+    def test_version_is_0_4_0(self):
+        self.assertEqual(thebrain.__version__, "0.4.0")
+
+    def test_shell_stage_4(self):
+        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
+        # Nur Ordner fängt die Hülle beim Ziehen ab; Dateien (Bilder) gehen an die Webansicht
+        drop = swift.split("final class DropWebView")[1].split("final class AppDelegate")[0]
+        self.assertIn("isDirectoryKey", drop)
+        self.assertIn("if !hasFolder(sender) { return super.performDragOperation(sender) }", drop)
+        # Erfassen-Kürzel, Menüs, Zwischenablage, Ordnerwahl für den Assistenten
+        for part in ('"Erfassen …"', '"Neue Planung"', '"Zufällige Notiz"', "NSPasteboard.general.setString",
+                     'case "closeCapture"', 'purpose == "setup"', "canCreateDirectories = true"):
+            self.assertIn(part, swift)
 
     def test_python_env_complete(self):
         env = dict(line.split("=", 1) for line in (MAC / "python.env").read_text(encoding="utf-8").splitlines()

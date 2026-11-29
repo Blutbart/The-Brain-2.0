@@ -58,25 +58,30 @@ final class DropWebView: WKWebView {
         return (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: opts) as? [URL]) ?? []
     }
 
+    // Nur Ordner fängt die Hülle ab (Tresor einbinden). Einzelne Dateien, z. B. Bilder für die
+    // Vorplanung oder die Schnellerfassung, gehen wie gewohnt an die Webansicht.
+    private func hasFolder(_ info: NSDraggingInfo) -> Bool {
+        return fileURLs(info).contains { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+    }
+
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        if !fileURLs(sender).isEmpty { return .copy }
+        if hasFolder(sender) { return .copy }
         return super.draggingEntered(sender)
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        if !fileURLs(sender).isEmpty { return .copy }
+        if hasFolder(sender) { return .copy }
         return super.draggingUpdated(sender)
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        if !fileURLs(sender).isEmpty { return true }
+        if hasFolder(sender) { return true }
         return super.prepareForDragOperation(sender)
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        let urls = fileURLs(sender)
-        if urls.isEmpty { return super.performDragOperation(sender) }
-        onDrop?(urls)
+        if !hasFolder(sender) { return super.performDragOperation(sender) }
+        onDrop?(fileURLs(sender))
         return true
     }
 }
@@ -419,7 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
         switch cmd {
-        case "pickFolder": pickFolder()
+        case "pickFolder": pickFolder(purpose: body["purpose"] as? String ?? "")
         case "closeCapture": closeCapture()
         case "restart": restartCore()
         case "setAppearance": setAppearance(body["theme"] as? String ?? "system")
@@ -496,12 +501,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     @objc private func pickFolder() {
+        pickFolder(purpose: "")
+    }
+
+    private func pickFolder(purpose: String) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "Einbinden"
-        panel.message = "Ordner mit Markdown-Notizen wählen"
+        if purpose == "setup" {
+            // Einrichtungs-Assistent: Ort für einen neuen Tresor oder vorhandener Ordner
+            panel.canCreateDirectories = true
+            panel.prompt = "Wählen"
+            panel.message = "Ort für den neuen Tresor oder vorhandenen Ordner wählen"
+        } else {
+            panel.prompt = "Einbinden"
+            panel.message = "Ordner mit Markdown-Notizen wählen"
+        }
         panel.beginSheetModal(for: window) { [weak self] resp in
             guard resp == .OK, let url = panel.url else { return }
             self?.js("window.TheBrain && window.TheBrain.folderPicked(\(jsString(url.path)))")
