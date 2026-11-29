@@ -312,8 +312,19 @@
       if (!path.value.trim()) { status.textContent = "Bitte zuerst einen Ordner wählen."; return; }
       go.disabled = true;
       status.textContent = "Wird eingebunden und eingelesen …";
+      // Der neue Tresor ist schon während des Einlesens in /api/vaults sichtbar: an der neuen Kennung erkennen
+      const known = new Set(S.vaults.map((x) => x.id));
+      let found = "";
+      const stop = watchProgress(async () => {
+        if (!found) {
+          const vs = await api("GET", "/api/vaults");
+          const n = vs.find((x) => !known.has(x.id));
+          found = n ? n.id : "";
+        }
+        return found;
+      });
       try {
-        const v = await api("POST", "/api/vaults", { path: path.value.trim(), name: name.value.trim() || null, catalog: cat.checked });
+        const v = await api("POST", "/api/vaults", { path: path.value.trim(), name: name.value.trim() || null, catalog: cat.checked }).finally(stop);
         S.active = v.id;
         S.ui.active_vault = v.id;
         saveUi();
@@ -444,13 +455,43 @@
   }
 
   // --- Einlesen ---------------------------------------------------------------
+  // Fragt alle 500 ms den Stand ab und zeigt ihn unten als Balken („412 von 932 Notizen“).
+  // Gibt eine Funktion zurück, die das Abfragen beendet und den Balken ausblendet.
+  function watchProgress(getVid) {
+    let stopped = false;
+    let timer = 0;
+    const box = $("tb-progress");
+    const fmt = (n) => n.toLocaleString("de-DE");
+    async function tick() {
+      try {
+        const vid = await getVid();
+        if (vid && !stopped) {
+          const p = await api("GET", "/api/v/" + encodeURIComponent(vid) + "/progress");
+          if (!stopped && p.running && p.total > 0) {
+            $("tb-progress-bar").max = p.total;
+            $("tb-progress-bar").value = p.done;
+            $("tb-progress-text").textContent = `${fmt(p.done)} von ${fmt(p.total)} Notizen`;
+            box.hidden = false;
+          }
+        }
+      } catch (e) {
+        // Die Anzeige ist nur eine Zugabe; Fehler meldet der eigentliche Aufruf.
+      }
+      if (!stopped) timer = setTimeout(tick, 500);
+    }
+    timer = setTimeout(tick, 500);
+    return () => { stopped = true; clearTimeout(timer); box.hidden = true; };
+  }
+
   let reindexing = false;
   async function reindex(force, quiet) {
     if (!S.active || reindexing) return;
     reindexing = true;
     S.lastReindex = Date.now();
+    const vid = S.active;
+    const stop = quiet ? () => {} : watchProgress(async () => vid);
     try {
-      const res = await api("POST", vpath("index") + (force ? "?force=1" : ""));
+      const res = await api("POST", vpath("index") + (force ? "?force=1" : "")).finally(stop);
       if (!res.skipped) {
         await loadTree();
         await loadVaults();

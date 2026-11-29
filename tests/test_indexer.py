@@ -42,6 +42,23 @@ class IndexerTests(unittest.TestCase):
         self.root = make_vault(base / "Testtresor", FILES)
         self.vault = add_vault(self.home, self.root)
 
+    def test_progress_callback_counts(self):
+        calls = []
+        r = run_index(self.home, self.vault.id, progress=lambda d, t: calls.append((d, t)))
+        self.assertEqual(calls[0][0], 0)
+        self.assertEqual(calls[-1][0], calls[-1][1])
+        self.assertEqual(len({t for _, t in calls}), 1)
+        dones = [d for d, _ in calls]
+        self.assertEqual(dones, sorted(set(dones)))
+        self.assertEqual(calls[-1][1], r.notes)
+
+    def test_progress_callback_at_most_every_50(self):
+        root = make_vault(Path(self.tmp.name) / "Gross", {f"n{i:03d}.md": f"# N{i}" for i in range(120)})
+        v = add_vault(self.home, root, catalog=False)
+        calls = []
+        run_index(self.home, v.id, progress=lambda d, t: calls.append((d, t)))
+        self.assertEqual(calls, [(0, 120), (50, 120), (100, 120), (120, 120)])
+
     def test_end_to_end_two_runs_identical(self):
         r1 = run_index(self.home, self.vault.id)
         g1 = (vault_data_dir(self.home, self.vault.id) / "graph.json").read_bytes()

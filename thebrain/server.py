@@ -207,6 +207,8 @@ class Handler(BaseHTTPRequestHandler):
             elif m in ("GET", "HEAD"):
                 if sub == "home":
                     return self._json(200, api.home_view(home, vid))
+                if sub == "progress":
+                    return self._json(200, api.progress_view(home, vid))
                 if sub == "tree":
                     return self._json(200, api.tree_view(home, vid))
                 if sub == "search":

@@ -4,6 +4,7 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable, Optional
 
 from .catalog import CatalogConflict, render_catalog, write_catalog
 from .config import get_vault, vault_data_dir
@@ -44,7 +45,12 @@ def _write_if_changed(path: Path, content: str) -> bool:
     return True
 
 
-def run_index(home: Path, vault_id: str) -> IndexReport:
+PROGRESS_STEP = 50
+
+
+def run_index(home: Path, vault_id: str,
+              progress: Optional[Callable[[int, int], None]] = None) -> IndexReport:
+    """Liest den Tresor ein. progress(gelesen, gesamt) kommt am Anfang, alle PROGRESS_STEP Notizen und am Ende."""
     start = time.perf_counter()
     vault = get_vault(home, vault_id)
     root = Path(vault.path)
@@ -52,8 +58,13 @@ def run_index(home: Path, vault_id: str) -> IndexReport:
     scan = scan_vault(root, vault.exclude, extra_exclude_files=extra)
     skipped = list(scan.skipped)
 
+    total = len(scan.notes)
+    if progress:
+        progress(0, total)
     notes, warnings, seen = [], [], set()
-    for rel in scan.notes:
+    for done, rel in enumerate(scan.notes):  # done = bereits fertige Notizen
+        if progress and done and done % PROGRESS_STEP == 0:
+            progress(done, total)
         try:
             raw = (root / scan.disk_paths.get(rel, rel)).read_bytes()
         except OSError:
@@ -68,6 +79,8 @@ def run_index(home: Path, vault_id: str) -> IndexReport:
         warnings.extend(f"{note.path}: {w}" for w in note.warnings)
         notes.append(note)
 
+    if progress and total:
+        progress(total, total)
     res = resolve_links(notes)
     graph = build_graph(vault, notes, res)
     data_dir = vault_data_dir(home, vault.id)

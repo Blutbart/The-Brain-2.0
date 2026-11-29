@@ -117,6 +117,41 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(set(haus), {"id", "title", "folder", "snippet_html"})
         self.assertEqual(api.search_view(self.home, self.vid, ""), [])
 
+    def test_progress_view_idle(self):
+        p = api.progress_view(self.home, self.vid)
+        self.assertEqual(p, {"running": False, "done": 5, "total": 5})
+        other = make_vault(Path(self.tmp.name) / "Leer", {"a.txt": "x"})
+        vid = config.add_vault(self.home, other).id
+        self.assertEqual(api.progress_view(self.home, vid), {"running": False, "done": 0, "total": 0})
+        with self.assertRaises(api.ApiError) as cm:
+            api.progress_view(self.home, "gibtsnicht")
+        self.assertEqual(cm.exception.status, 404)
+
+    def test_progress_view_while_running(self):
+        import threading
+        from unittest import mock
+        from thebrain.indexer import run_index as real_run
+        started, release = threading.Event(), threading.Event()
+
+        def slow_run(home, vid, progress=None):
+            def cb(done, total):
+                progress(done, total)
+                if done == 0:
+                    started.set()
+                    release.wait(10)
+            return real_run(home, vid, progress=cb)
+
+        with mock.patch.object(api, "run_index", slow_run):
+            t = threading.Thread(target=api.reindex, args=(self.home, self.vid), kwargs={"force": True})
+            t.start()
+            try:
+                self.assertTrue(started.wait(10))
+                self.assertEqual(api.progress_view(self.home, self.vid), {"running": True, "done": 0, "total": 5})
+            finally:
+                release.set()
+                t.join(10)
+        self.assertEqual(api.progress_view(self.home, self.vid), {"running": False, "done": 5, "total": 5})
+
     def test_search_without_index_409(self):
         (self.home / "vaults" / self.vid / "index.sqlite").unlink()
         with self.assertRaises(api.ApiError) as cm:

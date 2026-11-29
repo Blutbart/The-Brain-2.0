@@ -149,6 +149,12 @@ class ServerTests(unittest.TestCase):
         status, upd = self.c.json("PATCH", v, {"name": "Umbenannt"})
         self.assertEqual(upd["name"], "Umbenannt")
 
+    def test_progress_route(self):
+        status, p = self.c.json("GET", f"/api/v/{self.vid}/progress")
+        self.assertEqual((status, p), (200, {"running": False, "done": 2, "total": 2}))
+        status, _ = self.c.json("GET", "/api/v/unbekannt/progress")
+        self.assertEqual(status, 404)
+
     def test_file_endpoint_traversal_blocked(self):
         r, data = self.c.req("GET", f"/api/v/{self.vid}/file/bild.png")
         self.assertEqual((r.status, data), (200, b"\x89PNG-bild"))

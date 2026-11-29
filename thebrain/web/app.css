@@ -405,6 +405,23 @@ details.callout > summary { cursor: default; }
 .lightbox { padding: 4vh 4vw; align-items: center; cursor: zoom-out; background: rgba(10, 12, 14, 0.82); }
 .lightbox img { max-width: 100%; max-height: 92vh; border-radius: 6px; }
 
+.progress {
+  position: fixed;
+  bottom: 18px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--raised);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  padding: 8px 14px;
+  border-radius: 8px;
+  font: 12px var(--ui);
+  z-index: 20;
+}
+.progress progress { width: 160px; accent-color: var(--accent); }
 .toast {
   position: fixed;
   bottom: 18px;

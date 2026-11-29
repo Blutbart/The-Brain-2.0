@@ -112,11 +112,22 @@ def remove_vault(home, vault_id: str) -> None:
     except KeyError as e:
         raise ApiError(404, e.args[0]) from None
     _last_run.pop((str(home), vault_id), None)
+    with _locks_guard:
+        _progress.pop((str(home), vault_id), None)
 
 
 _locks: dict = {}
 _last_run: dict = {}
+_progress: dict = {}  # (home, vault_id) -> {"running", "done", "total"}
 _locks_guard = threading.Lock()
+
+
+def progress_view(home, vault_id: str) -> dict:
+    """Stand des Einlesens für die Fortschrittsanzeige."""
+    _vault(home, vault_id)
+    with _locks_guard:
+        p = _progress.get((str(home), vault_id))
+        return dict(p) if p else {"running": False, "done": 0, "total": 0}
 
 
 def reindex(home, vault_id: str, *, clock=time.monotonic, min_interval: float = 30.0, force: bool = False) -> dict:
@@ -130,9 +141,16 @@ def reindex(home, vault_id: str, *, clock=time.monotonic, min_interval: float = 
         return {"skipped": True, "reason": "Gerade erst eingelesen."}
     if not lock.acquire(blocking=False):
         return {"skipped": True, "reason": "Einlesen läuft bereits."}
+    def progress(done: int, total: int) -> None:
+        with _locks_guard:
+            _progress[key] = {"running": True, "done": done, "total": total}
+
+    with _locks_guard:
+        old = _progress.get(key) or {}
+        _progress[key] = {"running": True, "done": 0, "total": old.get("total", 0)}
     try:
         try:
-            report = run_index(home, vault_id)
+            report = run_index(home, vault_id, progress=progress)
         except (OSError, ValueError) as e:
             raise ApiError(500, f"Einlesen fehlgeschlagen: {e}") from None
         data = asdict(report)
@@ -143,6 +161,9 @@ def reindex(home, vault_id: str, *, clock=time.monotonic, min_interval: float = 
         _last_run[key] = now
         return {"skipped": False, "report": data}
     finally:
+        with _locks_guard:
+            if key in _progress:
+                _progress[key]["running"] = False
         lock.release()
 
 
