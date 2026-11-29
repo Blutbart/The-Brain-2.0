@@ -11,7 +11,7 @@ Voraussetzung: Mac mit Apple-Chip (M1 oder neuer), macOS 14 oder neuer.
 3. Erster Start (die App ist nicht von Apple beglaubigt):
    - **macOS 15 und neuer:** Die App per Doppelklick öffnen, den Hinweis schließen. Dann *Systemeinstellungen → Datenschutz & Sicherheit* öffnen, nach unten scrollen und bei „The Brain 2.0“ auf **Trotzdem öffnen** klicken, danach mit dem Passwort bestätigen.
    - **macOS 14:** Rechtsklick auf die App → **Öffnen** → **Öffnen**.
-4. Beim ersten Start „Ordner wählen …“ klicken, den Notizordner auswählen und „Einbinden und einlesen“ drücken.
+4. Beim ersten Start „Ordner wählen …“ klicken (oder den Notizordner aus dem Finder aufs Fenster ziehen) und „Einbinden und einlesen“ drücken.
 
 Danach öffnet die App normal per Doppelklick. Über das App-Menü lässt sie sich mit „Beim Anmelden starten“ automatisch starten.
 
@@ -25,9 +25,30 @@ Danach öffnet die App normal per Doppelklick. Über das App-Menü lässt sie si
 | ⌘[ / ⌘] | zurück / vor |
 | ⌘+ / ⌘− / ⌘0 | Schrift größer / kleiner / Originalgröße |
 
-Die App liest den Tresor beim Start, per ⌘R und wenn das Fenster nach vorn kommt (höchstens einmal pro Minute) neu ein. Ausschlüsse, Bereiche der Übersicht und den Katalog stellst du unter **Einstellungen** ein.
+Die App liest den Tresor beim Start, per ⌘R und wenn das Fenster nach vorn kommt (höchstens einmal pro Minute) neu ein. Ausschlüsse, Bereiche des Überblicks und den Katalog stellst du unter **Einstellungen → Tresor** ein.
 
-Einzige Datei, die die App in den Tresor schreibt, ist der Katalog `INDEX.md` – und nur, wenn er eingeschaltet ist. Eine vorhandene fremde `INDEX.md` wird nie überschrieben. Alles andere (Landkarte `graph.json`, Suchdatenbank, Einstellungen, Protokoll) liegt unter `~/Library/Application Support/The Brain 2.0`.
+Weitere Ordner bindest du ein, indem du sie aus dem Finder aufs Fenster oder aufs Dock-Symbol ziehst. Es öffnet sich die Einrichtung mit fertigem Pfad; eingebunden wird erst, wenn du „Einbinden und einlesen“ drückst. Ein schon eingebundener Ordner wechselt nur zu diesem Tresor.
+
+## Überblick
+
+Die Startseite zeigt den Tresor in drei Ansichten, umschaltbar oben rechts. Die zuletzt gewählte Ansicht merkt sich die App.
+
+- **Wolke** (Standard): jede Notiz ist ein leuchtender Punkt, jeder Bereich ein farbiger Nebel um eine Figur in der Mitte. Die Lage berechnet der Kern fest; nach dem Neu-Einlesen steht jede Notiz an derselben Stelle. Große Punkte haben viele Rückverweise.
+  - Maus über einem Punkt: Titel und Bereich. Maus über der Figur: Kennzahlen des Tresors.
+  - Klick: Vorschau rechts mit Anfang der Notiz und Verweisen in beide Richtungen. Doppelklick oder „In Leseansicht öffnen“: Leseansicht; ⌘[ führt an dieselbe Stelle der Wolke zurück.
+  - Mausrad zoomt um den Zeiger, Ziehen verschiebt, Doppelklick ins Leere zeigt wieder alles. Tasten: `+` / `-` / `0` zoomen, Esc schließt die Vorschau.
+- **Schichten**: Zusammenfassung mit Wissensbereichen als Kugel-Säulen (Klick springt zum Bereich in der Wolke), häufigsten Tags, Pflege (Verweise ins Leere und Notizen ohne Rückverweis lassen sich aufklappen), Anweisungen für Claude (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`, Vorlagen-Ordner), Anbindungen (ab Stufe 4) und Fundament.
+- **Liste**: die Bereiche als Karten mit den meistverlinkten Notizen.
+
+Unter **Einstellungen → Darstellung** (gilt für alle Tresore):
+
+- Erscheinung System · Hell · Dunkel (auch unten in der Seitenleiste). Hell zeigt die Wolke auf hellem Grund ohne Sterne.
+- Figur in der Mitte: Raumschiff, Gehirn, Reaper, Atomkern oder ein eigenes Bild (PNG oder SVG bis 2 MB, liegt in den App-Daten, nie im Tresor).
+- Leuchtfarbe Orange oder Blau, Stil Nebel oder Sternbild, Bewegung an oder aus. Ist macOS auf „Bewegung reduzieren“ gestellt oder das Fenster verdeckt, steht die Wolke still.
+
+In den Tresor-Einstellungen lässt sich wählen, ob Bereiche nach **Ordnern** oder nach **Tags** gebildet werden. Anhänge wie PDF öffnen per Klick im Standardprogramm (Vorschau).
+
+Einzige Datei, die die App in den Tresor schreibt, ist der Katalog `INDEX.md` – und nur, wenn er eingeschaltet ist. Eine vorhandene fremde `INDEX.md` wird nie überschrieben. Alles andere (Landkarte `graph.json`, Anordnung der Wolke `layout.json`, Suchdatenbank, Einstellungen, Protokoll) liegt unter `~/Library/Application Support/The Brain 2.0`.
 
 ## Selbst bauen
 
@@ -39,7 +60,7 @@ sh mac/build.sh install
 
 Das Skript lädt ein festes Python (python-build-standalone, Version und Prüfsumme in `mac/python.env`), baut die Hülle mit `swiftc`, signiert ad hoc und kopiert die App nach `/Applications`. Gebaut wird außerhalb von iCloud unter `~/Library/Caches/thebrain-build/`. Mit `--zip` entsteht zusätzlich die ZIP-Datei; `sh mac/smoke.sh` prüft die gebaute App.
 
-Eine neue Version erscheint, wenn ein Tag wie `v0.2.0` gepusht wird, der zu `__version__` in `thebrain/__init__.py` passt. GitHub Actions baut dann die ZIP-Datei und legt sie unter Releases ab.
+Eine neue Version erscheint, wenn ein Tag wie `v0.3.0` gepusht wird, der zu `__version__` in `thebrain/__init__.py` passt. GitHub Actions baut dann die ZIP-Datei und legt sie unter Releases ab.
 
 ## Kommandozeile
 
