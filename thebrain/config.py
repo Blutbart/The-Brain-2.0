@@ -9,7 +9,12 @@ import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from .vaultwrite import check_folder
+
 CLUSTER_MODES = ("folder", "tag")
+FOLDER_KEYS = ("inbox_dir", "plan_dir", "project_dir", "template_dir")
+FOLDER_LABELS = {"inbox_dir": "Posteingang", "plan_dir": "Vorplanung", "project_dir": "Projekte",
+                 "template_dir": "Vorlagen"}
 DEFAULT_EXCLUDE = (".git/", ".obsidian/", ".claude/", ".trash/", "node_modules/", ".thebrain/")
 
 
@@ -35,6 +40,12 @@ class VaultConfig:
     catalog_top_n: int = 10
     title_keys: list = field(default_factory=lambda: ["titel", "title"])
     tag_keys: list = field(default_factory=lambda: ["tags"])
+    # Ordner im Tresor, in die die App nach einem Klick schreibt (Stufe 4); werden beim ersten Schreiben angelegt
+    inbox_dir: str = "Posteingang"
+    plan_dir: str = "Vorplanung"
+    project_dir: str = "Projekte"
+    template_dir: str = "Vorlagen"
+    watch: bool = True  # bei Dateiänderungen automatisch neu einlesen
 
 
 _UMLAUTE = {"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"}
@@ -65,6 +76,8 @@ def load_registry(home: Path) -> list:
         for v in vaults:
             if not all(isinstance(x, list) for x in (v.exclude, v.title_keys, v.tag_keys)):
                 raise TypeError("exclude, title_keys und tag_keys müssen Listen sein")
+            if not all(isinstance(getattr(v, k), str) for k in FOLDER_KEYS) or not isinstance(v.watch, bool):
+                raise TypeError("Ordner-Einstellungen müssen Text sein, watch ja/nein")
         return vaults
     except (TypeError, KeyError, AttributeError) as e:
         raise ValueError(f"Die Datei vaults.json ist fehlerhaft ({e}). Bitte prüfen: {f}") from e
@@ -141,7 +154,8 @@ def _check_range(name: str, value, lo: int, hi: int) -> int:
 
 def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclude: "list | None" = None,
                  cluster_depth: "int | None" = None, cluster_min_size: "int | None" = None,
-                 catalog: "bool | None" = None, cluster_mode: "str | None" = None) -> VaultConfig:
+                 catalog: "bool | None" = None, cluster_mode: "str | None" = None,
+                 watch: "bool | None" = None, **folders) -> VaultConfig:
     vaults = load_registry(home)
     for v in vaults:
         if v.id == vault_id:
@@ -150,6 +164,20 @@ def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclud
         raise KeyError(f"Kein Tresor mit der Kennung „{vault_id}“ eingebunden.")
     if cluster_mode is not None and cluster_mode not in CLUSTER_MODES:
         raise ValueError("Bereiche bilden nach: erlaubt sind nur Ordner oder Tags.")
+    unknown = set(folders) - set(FOLDER_KEYS)
+    if unknown:
+        raise TypeError(f"Unbekannte Einstellung: {', '.join(sorted(unknown))}")
+    checked = {}
+    for k, val in folders.items():
+        if val is None:
+            continue
+        try:
+            checked[k] = check_folder(val)
+        except ValueError:
+            raise ValueError(f"Ordner für {FOLDER_LABELS[k]}: bitte einen Ordner im Tresor angeben "
+                             "(ohne „..“, nicht versteckt).") from None
+    if watch is not None and not isinstance(watch, bool):
+        raise ValueError("Automatisch neu einlesen: nur an oder aus.")
     if name is not None:
         name = unicodedata.normalize("NFC", name.strip())
         if not name:
@@ -165,6 +193,10 @@ def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclud
         v.catalog_path = "INDEX.md" if catalog else None
     if cluster_mode is not None:
         v.cluster_mode = cluster_mode
+    for k, val in checked.items():
+        setattr(v, k, val)
+    if watch is not None:
+        v.watch = watch
     _save_registry(home, vaults)
     return v
 

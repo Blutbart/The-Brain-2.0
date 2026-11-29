@@ -72,7 +72,8 @@ def _vault_dict(home, v: config.VaultConfig) -> dict:
         "id": v.id, "name": v.name, "path": v.path, "exclude": list(v.exclude),
         "cluster_depth": v.cluster_depth, "cluster_min_size": v.cluster_min_size,
         "cluster_mode": v.cluster_mode, "catalog": bool(v.catalog_path), "indexed": schema_version(_db(home, v.id)) > 0,
-        "report": _report(home, v.id),
+        "report": _report(home, v.id), "watch": v.watch,
+        **{k: getattr(v, k) for k in config.FOLDER_KEYS},
     }
 
 
@@ -94,7 +95,8 @@ def add_vault(home, path, name=None, catalog: bool = True) -> dict:
     return _vault_dict(home, v)
 
 
-_UPDATE_KEYS = ("name", "exclude", "cluster_depth", "cluster_min_size", "catalog", "cluster_mode")
+_UPDATE_KEYS = ("name", "exclude", "cluster_depth", "cluster_min_size", "catalog", "cluster_mode", "watch",
+                *config.FOLDER_KEYS)
 
 
 def update_vault(home, vault_id: str, changes: dict) -> dict:

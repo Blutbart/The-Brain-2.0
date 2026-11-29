@@ -149,6 +149,30 @@ class VaultAdminTests(unittest.TestCase):
                 config.update_vault(self.home, self.v.id, cluster_mode=bad)
         self.assertEqual(config.get_vault(self.home, self.v.id).cluster_mode, "folder")
 
+    def test_update_vault_folders_validated(self):
+        v = config.update_vault(self.home, self.v.id, inbox_dir="00 Posteingang/", plan_dir="05 Vorplanung",
+                                watch=False)
+        self.assertEqual((v.inbox_dir, v.plan_dir, v.project_dir, v.watch), ("00 Posteingang", "05 Vorplanung", "Projekte", False))
+        self.assertEqual(config.get_vault(self.home, self.v.id).inbox_dir, "00 Posteingang")
+        for bad in ("../raus", "/abs", ".geheim", "", 3):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                config.update_vault(self.home, self.v.id, project_dir=bad)
+        with self.assertRaises(TypeError):
+            config.update_vault(self.home, self.v.id, unbekannt="x")
+        with self.assertRaises(ValueError):
+            config.update_vault(self.home, self.v.id, watch="ja")
+        self.assertEqual(config.get_vault(self.home, self.v.id).project_dir, "Projekte")
+
+    def test_old_registry_gets_defaults(self):
+        import json
+        data = json.loads((self.home / "vaults.json").read_text(encoding="utf-8"))
+        for k in ("inbox_dir", "plan_dir", "project_dir", "template_dir", "watch"):
+            data["vaults"][0].pop(k)
+        (self.home / "vaults.json").write_text(json.dumps(data), encoding="utf-8")
+        v = config.get_vault(self.home, self.v.id)
+        self.assertEqual((v.inbox_dir, v.plan_dir, v.project_dir, v.template_dir, v.watch),
+                         ("Posteingang", "Vorplanung", "Projekte", "Vorlagen", True))
+
     def test_update_catalog_off(self):
         v = config.update_vault(self.home, self.v.id, catalog=False)
         self.assertIsNone(v.catalog_path)

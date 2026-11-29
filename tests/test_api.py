@@ -41,7 +41,8 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(len(vs), 1)
         v = vs[0]
         self.assertEqual(set(v), {"id", "name", "path", "exclude", "cluster_depth", "cluster_min_size", "cluster_mode",
-                                  "catalog", "indexed", "report"})
+                                  "catalog", "indexed", "report", "watch", "inbox_dir", "plan_dir", "project_dir",
+                              "template_dir"})
         self.assertTrue(v["indexed"])
         self.assertFalse(v["catalog"])
         self.assertEqual(v["report"]["notes"], 5)
