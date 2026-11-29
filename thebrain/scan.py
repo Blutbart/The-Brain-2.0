@@ -1,0 +1,72 @@
+"""Scanner: findet Notizen im Tresor. Liest nur Verzeichnisse, nie Inhalte."""
+import fnmatch
+import os
+import unicodedata
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Sequence
+
+
+@dataclass
+class ScanResult:
+    notes: list = field(default_factory=list)
+    skipped: list = field(default_factory=list)
+
+
+def _nfc(s: str) -> str:
+    return unicodedata.normalize("NFC", s)
+
+
+def _split_rules(exclude: Sequence[str]):
+    root_dirs, dir_names, file_patterns = set(), set(), []
+    for rule in exclude:
+        if rule.startswith("/"):
+            root_dirs.add(_nfc(rule.strip("/")))
+        elif rule.endswith("/"):
+            dir_names.add(_nfc(rule.rstrip("/")))
+        elif rule:
+            file_patterns.append(_nfc(rule))
+    return root_dirs, dir_names, file_patterns
+
+
+def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence[str] = ()) -> ScanResult:
+    root = Path(root)
+    if not root.is_dir():
+        raise FileNotFoundError(f"Tresor-Ordner nicht gefunden: {root}")
+    root_dirs, dir_names, patterns = _split_rules(exclude)
+    extra = {_nfc(e) for e in extra_exclude_files}
+    notes, skipped = [], []
+
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        rel_dir = os.path.relpath(dirpath, root)
+        rel_dir = "" if rel_dir == "." else _nfc(Path(rel_dir).as_posix())
+        kept = []
+        for d in sorted(dirnames):
+            rel = f"{rel_dir}/{_nfc(d)}" if rel_dir else _nfc(d)
+            if _nfc(d) in dir_names or rel in root_dirs:
+                continue
+            full = os.path.join(dirpath, d)
+            if os.path.islink(full):
+                skipped.append((rel, "symlink"))
+                continue
+            kept.append(d)
+        dirnames[:] = kept
+        for f in sorted(filenames):
+            nf = _nfc(f)
+            rel = f"{rel_dir}/{nf}" if rel_dir else nf
+            if rel in extra or any(fnmatch.fnmatchcase(nf, p) for p in patterns):
+                continue
+            if f.endswith(".icloud"):
+                skipped.append((rel, "icloud-platzhalter"))
+                continue
+            if not f.lower().endswith(".md"):
+                continue
+            full = os.path.join(dirpath, f)
+            if os.path.islink(full):
+                skipped.append((rel, "symlink"))
+                continue
+            if not os.access(full, os.R_OK):
+                skipped.append((rel, "unlesbar"))
+                continue
+            notes.append(rel)
+    return ScanResult(notes=sorted(notes), skipped=sorted(skipped))

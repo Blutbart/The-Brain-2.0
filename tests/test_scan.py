@@ -1,0 +1,66 @@
+import os
+import tempfile
+import unicodedata
+import unittest
+from pathlib import Path
+
+from tests.helpers import make_vault
+from thebrain.scan import scan_vault
+
+
+class ScanTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / "v"
+
+    def test_finds_md_sorted_and_nfc(self):
+        nfd = unicodedata.normalize("NFD", "Über.md")
+        make_vault(self.root, {"b.md": "x", nfd: "x", "a/c.MD": "x", "a/n.txt": "x"})
+        res = scan_vault(self.root, [])
+        self.assertEqual(res.notes, sorted(["Über.md", "a/c.MD", "b.md"]))
+        self.assertIn("Über.md", res.notes)
+        self.assertTrue(all(unicodedata.is_normalized("NFC", n) for n in res.notes))
+
+    def test_excludes_dirname_anywhere(self):
+        make_vault(self.root, {"a/.git/x.md": "x", ".git/y.md": "x", "a/ok.md": "x"})
+        self.assertEqual(scan_vault(self.root, [".git/"]).notes, ["a/ok.md"])
+
+    def test_excludes_root_path(self):
+        make_vault(self.root, {"Archiv/x.md": "x", "b/Archiv/y.md": "x"})
+        self.assertEqual(scan_vault(self.root, ["/Archiv/"]).notes, ["b/Archiv/y.md"])
+
+    def test_file_pattern(self):
+        make_vault(self.root, {"a.tmp.md": "x", "b.md": "x"})
+        self.assertEqual(scan_vault(self.root, ["*.tmp.md"]).notes, ["b.md"])
+
+    def test_icloud_placeholder_skipped(self):
+        make_vault(self.root, {".Notiz.md.icloud": "x", "ok.md": "x"})
+        res = scan_vault(self.root, [])
+        self.assertEqual(res.notes, ["ok.md"])
+        self.assertEqual(res.skipped, [(".Notiz.md.icloud", "icloud-platzhalter")])
+
+    def test_symlink_not_followed(self):
+        make_vault(self.root, {"a.md": "x"})
+        try:
+            os.symlink(self.root, self.root / "schleife")
+            os.symlink(self.root / "a.md", self.root / "link.md")
+        except (OSError, NotImplementedError):
+            self.skipTest("Symlinks nicht möglich")
+        res = scan_vault(self.root, [])
+        self.assertEqual(res.notes, ["a.md"])
+        self.assertIn(("link.md", "symlink"), res.skipped)
+
+    def test_extra_exclude_file(self):
+        make_vault(self.root, {"INDEX.md": "x", "b.md": "x"})
+        res = scan_vault(self.root, [], extra_exclude_files=["INDEX.md"])
+        self.assertEqual(res.notes, ["b.md"])
+        self.assertEqual(res.skipped, [])
+
+    def test_missing_root_raises(self):
+        with self.assertRaises(FileNotFoundError):
+            scan_vault(self.root, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
