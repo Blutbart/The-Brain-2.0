@@ -52,7 +52,7 @@ def run_index(home: Path, vault_id: str) -> IndexReport:
     scan = scan_vault(root, vault.exclude, extra_exclude_files=extra)
     skipped = list(scan.skipped)
 
-    notes, warnings = [], []
+    notes, warnings, seen = [], [], set()
     for rel in scan.notes:
         try:
             raw = (root / scan.disk_paths.get(rel, rel)).read_bytes()
@@ -60,6 +60,11 @@ def run_index(home: Path, vault_id: str) -> IndexReport:
             skipped.append((rel, "unlesbar"))
             continue
         note = parse_note(rel, raw, vault.title_keys, vault.tag_keys)
+        if note.id in seen:
+            warnings.append(f"{note.path}: doppelte Notiz-Kennung „{note.id}“, übersprungen")
+            skipped.append((rel, "doppelt"))
+            continue
+        seen.add(note.id)
         warnings.extend(f"{note.path}: {w}" for w in note.warnings)
         notes.append(note)
 

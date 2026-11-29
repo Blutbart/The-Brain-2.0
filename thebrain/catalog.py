@@ -30,7 +30,14 @@ def render_catalog(graph: dict, top_n: int) -> str:
 
 
 def write_catalog(root: Path, rel_path: str, content: str) -> str:
-    target = Path(root) / rel_path
+    rel = Path(rel_path)
+    if rel.is_absolute() or ".." in rel.parts:
+        raise CatalogConflict(
+            f"Der Katalogpfad {rel_path} liegt nicht im Tresor. Erlaubt sind nur relative Pfade ohne „..“."
+        )
+    target = Path(root) / rel
+    if target.is_symlink():
+        raise CatalogConflict(f"Am Katalogpfad {rel_path} liegt eine Verknüpfung. Sie wird nicht überschrieben.")
     if target.exists():
         try:
             existing = target.read_text(encoding="utf-8")

@@ -1,6 +1,7 @@
 """Scanner: findet Notizen im Tresor. Liest nur Verzeichnisse, nie Inhalte."""
 import fnmatch
 import os
+import stat
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -67,6 +68,13 @@ def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence
             full = os.path.join(dirpath, f)
             if os.path.islink(full):
                 skipped.append((rel, "symlink"))
+                continue
+            try:
+                if not stat.S_ISREG(os.stat(full).st_mode):
+                    skipped.append((rel, "keine-datei"))
+                    continue
+            except OSError:
+                skipped.append((rel, "unlesbar"))
                 continue
             if not os.access(full, os.R_OK):
                 skipped.append((rel, "unlesbar"))

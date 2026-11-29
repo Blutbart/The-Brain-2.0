@@ -65,3 +65,18 @@ class ConfigTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NfdNameTests(unittest.TestCase):
+    def test_slugify_nfd_input(self):
+        import unicodedata
+        self.assertEqual(config.slugify(unicodedata.normalize("NFD", "Größe Ü")), "groesse-ue")
+
+    def test_add_vault_nfd_folder_name_is_nfc(self):
+        import unicodedata
+        with tempfile.TemporaryDirectory() as t:
+            folder = Path(t) / unicodedata.normalize("NFD", "Größe")
+            folder.mkdir()
+            v = config.add_vault(Path(t) / "home", folder)
+            self.assertEqual(v.id, "groesse")
+            self.assertEqual(v.name, "Größe")

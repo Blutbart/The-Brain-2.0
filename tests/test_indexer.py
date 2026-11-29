@@ -110,3 +110,66 @@ class IndexerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewFixTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.home = self.base / "home"
+
+    def test_duplicate_ids_do_not_crash(self):
+        root = make_vault(self.base / "T", {
+            "Notiz.md": "# A", "Notiz.MD": "# B",
+            unicodedata.normalize("NFD", "Über.md"): "# C", "Über.md": "# D",
+        })
+        v = add_vault(self.home, root)
+        r = run_index(self.home, v.id)
+        self.assertEqual(r.notes, 2)
+        self.assertEqual(r.skipped, 2)
+        self.assertEqual(sum("doppelt" in w for w in r.warnings), 2)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "mkfifo fehlt")
+    def test_named_pipe_skipped(self):
+        root = make_vault(self.base / "T", {"a.md": "# A"})
+        os.mkfifo(root / "pipe.md")
+        from thebrain.scan import scan_vault
+        res = scan_vault(root, [])
+        self.assertEqual(res.notes, ["a.md"])
+        self.assertIn(("pipe.md", "keine-datei"), res.skipped)
+
+    def test_catalog_path_outside_vault_rejected(self):
+        import json
+        root = make_vault(self.base / "T", {"a.md": "# A"})
+        v = add_vault(self.home, root)
+        for bad in ["../draussen.md", str(self.base / "abs.md")]:
+            reg = json.loads((self.home / "vaults.json").read_text(encoding="utf-8"))
+            reg["vaults"][0]["catalog_path"] = bad
+            (self.home / "vaults.json").write_text(json.dumps(reg), encoding="utf-8")
+            r = run_index(self.home, v.id)
+            self.assertTrue(r.catalog.startswith("Konflikt"), r.catalog)
+        self.assertFalse((self.base / "draussen.md").exists())
+        self.assertFalse((self.base / "abs.md").exists())
+
+    def test_cli_catalog_write_error_exit_1(self):
+        root = make_vault(self.base / "T", {"a.md": "# A"})
+        v = add_vault(self.home, root)
+        (root / "INDEX.md").mkdir()  # Ordner am Katalogpfad
+        env = dict(os.environ, THEBRAIN_HOME=str(self.home))
+        r = subprocess.run([sys.executable, "-m", "thebrain", "index", v.id], cwd=REPO, env=env,
+                           capture_output=True, text=True, encoding="utf-8")
+        self.assertIn(r.returncode, (1, 2), r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_broken_registry_german_error(self):
+        import json
+        (self.home).mkdir(parents=True)
+        for content in ['{"vaults": [{"id": "x", "bogus": 1}]}', '[]', '{"vaults": [', '{"vaults": [{"id":"a","name":"a","path":"p","exclude":null}]}']:
+            (self.home / "vaults.json").write_text(content, encoding="utf-8")
+            env = dict(os.environ, THEBRAIN_HOME=str(self.home))
+            r = subprocess.run([sys.executable, "-m", "thebrain", "vault", "list"], cwd=REPO, env=env,
+                               capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 1, content)
+            self.assertIn("vaults.json", r.stderr)
+            self.assertNotIn("Traceback", r.stderr)

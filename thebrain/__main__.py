@@ -49,7 +49,9 @@ def main(argv=None) -> int:
                 print(f"Warnung: {w}")
             print(f"Katalog: {r.catalog}")
             print(f"Dauer: {r.seconds:.1f} s")
-            return 2 if r.catalog.startswith("Konflikt") else 0
+            if r.catalog.startswith("Konflikt"):
+                return 2
+            return 1 if r.catalog.startswith("Fehler") else 0
         if args.cmd == "search":
             from .config import get_vault
             get_vault(home, args.id)

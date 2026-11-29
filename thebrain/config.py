@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -35,7 +36,7 @@ _UMLAUTE = {"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"}
 
 
 def slugify(name: str) -> str:
-    s = name.casefold()
+    s = unicodedata.normalize("NFC", name).casefold()
     for k, v in _UMLAUTE.items():
         s = s.replace(k, v)
     s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
@@ -50,8 +51,18 @@ def load_registry(home: Path) -> list:
     f = _registry_file(home)
     if not f.exists():
         return []
-    data = json.loads(f.read_text(encoding="utf-8"))
-    return [VaultConfig(**item) for item in data.get("vaults", [])]
+    try:
+        data = json.loads(f.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        raise ValueError(f"Die Datei vaults.json ist fehlerhaft ({e}). Bitte prüfen: {f}") from e
+    try:
+        vaults = [VaultConfig(**item) for item in data["vaults"]]
+        for v in vaults:
+            if not all(isinstance(x, list) for x in (v.exclude, v.title_keys, v.tag_keys)):
+                raise TypeError("exclude, title_keys und tag_keys müssen Listen sein")
+        return vaults
+    except (TypeError, KeyError, AttributeError) as e:
+        raise ValueError(f"Die Datei vaults.json ist fehlerhaft ({e}). Bitte prüfen: {f}") from e
 
 
 def _save_registry(home: Path, vaults: list) -> None:
@@ -72,7 +83,7 @@ def add_vault(home: Path, path: Path, name: "str | None" = None) -> VaultConfig:
     vaults = load_registry(home)
     if any(v.path == resolved for v in vaults):
         raise ValueError(f"Dieser Ordner ist schon eingebunden: {resolved}")
-    final_name = name or folder.resolve().name
+    final_name = unicodedata.normalize("NFC", name or folder.resolve().name)
     vault_id = slugify(final_name)
     if any(v.id == vault_id for v in vaults):
         raise ValueError(f"Es gibt schon einen Tresor mit der Kennung „{vault_id}“. Bitte anderen Namen wählen.")
