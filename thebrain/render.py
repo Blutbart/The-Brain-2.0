@@ -3,14 +3,22 @@
 Arbeitet zeilenweise ohne verschachtelte reguläre Ausdrücke, damit auch riesige oder
 kaputte Notizen in linearer Zeit fertig werden. Rohes HTML wird nie durchgereicht.
 """
+import bisect
 import html
+import posixpath
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from urllib.parse import quote, unquote
 
 from .graph import LinkIndex
 
 MAX_DEPTH = 30
+MAX_INLINE_DEPTH = 8
+MAX_CANDIDATES = 64
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic")
+FILE_EXT = IMAGE_EXT + (".pdf",)
+ALLOWED_TAGS = ("br", "sub", "sup", "kbd", "mark", "u", "details", "summary")
 
 
 @dataclass
@@ -47,6 +55,57 @@ _TASK = re.compile(r"^\[([ xX])\][ \t]+")
 _CALLOUT = re.compile(r"^\[!([A-Za-z0-9][\w-]*)\]([+-]?)[ \t]*(.*)$")
 _DELIM_CELL = re.compile(r"^[ \t]*:?-+:?[ \t]*$")
 _TAGS = re.compile(r"<[^>]*>")
+_SPECIAL = re.compile(r"[\\`*_~=\[!<#]|https?://")
+_SCHEME = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*):")
+_AUTOLINK = re.compile(r"<((?:https?://|mailto:)[^\s<>]+)>")
+_HTMLTAG = re.compile(r"<(/?)([A-Za-z]+)\s*/?>")
+_BAREURL = re.compile(r"https?://[^\s<>\"]+")
+_TAG = re.compile(r"#([^\W\d][\w/-]*)")
+_PUNCT = set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
+_FINDERS = {
+    "**": re.compile(r"\*\*"), "__": re.compile(r"__"), "~~": re.compile(r"~~"), "==": re.compile(r"=="),
+    "*": re.compile(r"(?<!\*)\*(?!\*)"), "_": re.compile(r"(?<!_)_(?!_)"),
+    "]]": re.compile(r"\]\]"), "]": re.compile(r"\]"), ")": re.compile(r"\)"),
+}
+
+
+class _Positions:
+    """Vorberechnete Fundstellen je Zeichenfolge, damit jede Suche nach dem Gegenstück O(log n) kostet."""
+
+    def __init__(self, text: str):
+        self.text = text
+        self._cache = {}
+        self._ticks = None
+
+    def all(self, key: str) -> list:
+        lst = self._cache.get(key)
+        if lst is None:
+            lst = [m.start() for m in _FINDERS[key].finditer(self.text)]
+            self._cache[key] = lst
+        return lst
+
+    def after(self, key: str, start: int):
+        """Fundstellen ab start (Generator, höchstens MAX_CANDIDATES)."""
+        lst = self.all(key)
+        k = bisect.bisect_left(lst, start)
+        return lst[k:k + MAX_CANDIDATES]
+
+    def next(self, key: str, start: int) -> int:
+        c = self.after(key, start)
+        return c[0] if c else -1
+
+    def tick_run(self, length: int, start: int) -> int:
+        if self._ticks is None:
+            self._ticks = {}
+            for m in re.finditer(r"`+", self.text):
+                self._ticks.setdefault(len(m.group()), []).append(m.start())
+        lst = self._ticks.get(length, [])
+        k = bisect.bisect_left(lst, start)
+        return lst[k] if k < len(lst) else -1
+
+
+def _is_word(ch: str) -> bool:
+    return ch.isalnum()
 
 
 def _strip_comments(lines: list) -> list:
@@ -135,9 +194,261 @@ class _Renderer:
         self.warnings = []
         self._slugs = {}
 
-    # --- Inline (Task 5 ergänzt) -------------------------------------------------
-    def inline(self, text: str) -> str:
-        return esc(text)
+    # --- Inline ----------------------------------------------------------------
+    def inline(self, text: str, depth: int = 0) -> str:
+        if depth > MAX_INLINE_DEPTH:
+            return esc(text)
+        pos = _Positions(text)
+        out, i, n = [], 0, len(text)
+        while i < n:
+            m = _SPECIAL.search(text, i)
+            if not m:
+                out.append(esc(text[i:]))
+                break
+            j = m.start()
+            if j > i:
+                out.append(esc(text[i:j]))
+                i = j
+            res = self._token(text, i, pos, depth)
+            if res is None:
+                out.append(esc(text[i]))
+                i += 1
+            else:
+                out.append(res[0])
+                i = res[1]
+        return "".join(out)
+
+    def _token(self, text: str, i: int, pos: _Positions, depth: int):
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < len(text) else ""
+        prev = text[i - 1] if i > 0 else ""
+        if c == "\\":
+            if nxt and nxt in _PUNCT:
+                return esc(nxt), i + 2
+            return None
+        if c == "`":
+            k = i
+            while k < len(text) and text[k] == "`":
+                k += 1
+            run = k - i
+            close = pos.tick_run(run, k)
+            if close < 0:
+                return esc(text[i:k]), k
+            code = text[k:close].replace("\n", " ")
+            if len(code) > 2 and code[0] == " " and code[-1] == " " and code.strip():
+                code = code[1:-1]
+            return f"<code>{esc(code)}</code>", close + run
+        if c == "!" and text.startswith("![[", i):
+            return self._embed(text, i, pos)
+        if c == "!" and nxt == "[":
+            return self._mdlink(text, i + 1, pos, depth, image=True)
+        if c == "[" and nxt == "[":
+            return self._wikilink(text, i, pos)
+        if c == "[":
+            return self._mdlink(text, i, pos, depth, image=False)
+        if c == "<":
+            m = _AUTOLINK.match(text, i)
+            if m:
+                url = m.group(1)
+                return f'<a class="ext" href="{esc(url)}" rel="noopener">{esc(url)}</a>', m.end()
+            m = _HTMLTAG.match(text, i)
+            if m and m.group(2).lower() in ALLOWED_TAGS:
+                tag = m.group(2).lower()
+                if tag == "br":
+                    return "<br>", m.end()
+                return f"<{m.group(1)}{tag}>", m.end()
+            return None
+        if c == "#":
+            if prev and (prev.isalnum() or prev in "_#/&"):
+                return None
+            m = _TAG.match(text, i)
+            if m:
+                return f'<span class="tag">{esc(m.group())}</span>', m.end()
+            return None
+        if c == "h":
+            if prev and (prev.isalnum() or prev in "/:"):
+                return None
+            m = _BAREURL.match(text, i)
+            if not m:
+                return None
+            url = m.group().rstrip(".,;:!?'")
+            while url.endswith(")") and url.count("(") < url.count(")"):
+                url = url[:-1]
+            return f'<a class="ext" href="{esc(url)}" rel="noopener">{esc(url)}</a>', i + len(url)
+        if c in "*_~=":
+            return self._emphasis(text, i, pos, depth)
+        return None
+
+    def _emphasis(self, text: str, i: int, pos: _Positions, depth: int):
+        c = text[i]
+        double = text.startswith(c * 2, i)
+        if c in "~=" and not double:
+            return None
+        key = c * 2 if double else c
+        width = len(key)
+        prev = text[i - 1] if i > 0 else ""
+        if c == "_" and prev and _is_word(prev):
+            return None
+        start = i + width
+        if start >= len(text) or text[start].isspace():
+            return None
+        for close in pos.after(key, start + 1 if not double else start):
+            content = text[start:close]
+            if not content or content[-1].isspace():
+                continue
+            after = text[close + width] if close + width < len(text) else ""
+            if c == "_" and after and _is_word(after):
+                continue
+            tag = {"**": "strong", "__": "strong", "*": "em", "_": "em", "~~": "del", "==": "mark"}[key]
+            return f"<{tag}>{self.inline(content, depth + 1)}</{tag}>", close + width
+        return None
+
+    def _note_href(self, note_id: str, anchor: str) -> str:
+        h = "#/n/" + quote(note_id, safe="/")
+        slug = heading_slug(anchor) if anchor else ""
+        return h + (f"?a={slug}" if slug else "")
+
+    def _note_link(self, note_id: str, anchor: str, label_html: str, cls: str = "wl") -> str:
+        return (f'<a class="{cls}" href="{esc(self._note_href(note_id, anchor))}" '
+                f'data-note="{esc(note_id)}">{label_html}</a>')
+
+    def _file_url(self, rel: str) -> str:
+        return self.ctx.file_base + quote(rel, safe="/")
+
+    @staticmethod
+    def _broken(label: str, what: str = "Notiz") -> str:
+        return f'<span class="wl broken" title="{what} nicht gefunden">{esc(label)}</span>'
+
+    def _wikilink(self, text: str, i: int, pos: _Positions):
+        close = pos.next("]]", i + 2)
+        if close < 0:
+            return None
+        inner = text[i + 2:close]
+        if "\n" in inner or "[[" in inner or not inner.strip():
+            return None
+        target, _, alias = inner.partition("|")
+        target, _, anchor = target.partition("#")
+        target, anchor, alias = target.strip(), anchor.strip(), alias.strip()
+        if not target:
+            label = alias or anchor
+            return self._note_link(self.ctx.source_id, anchor, esc(label)), close + 2
+        label = alias or (f"{target} > {anchor}" if anchor else target)
+        if target.lower().endswith(FILE_EXT):
+            asset = self.ctx.links.resolve_asset(self.ctx.source_id, target)
+            if asset:
+                return f'<a class="file" href="{esc(self._file_url(asset))}">{esc(label)}</a>', close + 2
+            return self._broken(label, "Anhang"), close + 2
+        chosen, _ = self.ctx.links.resolve_note(self.ctx.source_id, target)
+        if chosen is None:
+            return self._broken(label), close + 2
+        return self._note_link(chosen, anchor, esc(label)), close + 2
+
+    def _image(self, asset: str, alt: str, width: str = "") -> str:
+        w = f' width="{width}"' if width else ""
+        return f'<img src="{esc(self._file_url(asset))}" alt="{esc(alt)}" loading="lazy"{w}>'
+
+    @staticmethod
+    def _size(spec: str):
+        """„300“ oder „300x200“ → ("300", ""), sonst ("", spec) als Alternativtext."""
+        m = re.match(r"^\s*(\d{1,5})(?:x\d{1,5})?\s*$", spec)
+        return (m.group(1), "") if m else ("", spec.strip())
+
+    def _embed(self, text: str, i: int, pos: _Positions):
+        close = pos.next("]]", i + 3)
+        if close < 0:
+            return None
+        inner = text[i + 3:close]
+        if "\n" in inner or "[[" in inner or not inner.strip():
+            return None
+        target, _, spec = inner.partition("|")
+        target = target.split("#", 1)[0].strip()
+        if not target:
+            return None
+        end = close + 2
+        low = target.lower()
+        if low.endswith(FILE_EXT):
+            asset = self.ctx.links.resolve_asset(self.ctx.source_id, target)
+            if not asset:
+                return self._broken(target, "Anhang"), end
+            if low.endswith(".pdf"):
+                return f'<a class="file" href="{esc(self._file_url(asset))}">{esc(posixpath.basename(asset))}</a>', end
+            width, alt = self._size(spec)
+            return self._image(asset, alt or posixpath.basename(target), width), end
+        chosen, _ = self.ctx.links.resolve_note(self.ctx.source_id, target)
+        if chosen is None:
+            return self._broken(target), end
+        label = spec.strip() or posixpath.basename(chosen)
+        return self._note_link(chosen, "", "↪ " + esc(label), cls="embed-note wl"), end
+
+    def _mdlink(self, text: str, i: int, pos: _Positions, depth: int, image: bool):
+        close = pos.next("]", i + 1)
+        if close < 0 or close + 1 >= len(text) or text[close + 1] != "(":
+            return None
+        pclose = pos.next(")", close + 2)
+        if pclose < 0:
+            return None
+        label = text[i + 1:close]
+        spec = text[close + 2:pclose].strip()
+        if "\n" in spec:
+            return None
+        title = ""
+        if spec.startswith("<") and ">" in spec:
+            url, rest = spec[1:spec.index(">")], spec[spec.index(">") + 1:].strip()
+        else:
+            url, _, rest = spec.partition(" ")
+            rest = rest.strip()
+        if rest:
+            if len(rest) >= 2 and rest[0] == rest[-1] and rest[0] in "\"'":
+                title = rest[1:-1]
+            else:
+                return None
+        end = pclose + 1
+        sm = _SCHEME.match(url)
+        if sm:
+            scheme = sm.group(1).lower()
+            if scheme in ("http", "https") and image:
+                if self.ctx.allow_remote_images:
+                    return f'<img src="{esc(url)}" alt="{esc(label)}" loading="lazy">', end
+                return (f'<a class="ext remote-img" href="{esc(url)}" rel="noopener">'
+                        f'Externes Bild öffnen: {esc(label)}</a>'), end
+            if scheme in ("http", "https", "mailto"):
+                t = f' title="{esc(title)}"' if title else ""
+                return (f'<a class="ext" href="{esc(url)}" rel="noopener"{t}>'
+                        f'{self.inline(label, depth + 1)}</a>'), end
+            return (esc(label) if image else self.inline(label, depth + 1)), end
+        raw_path, _, anchor = url.partition("#")
+        path = unquote(raw_path)
+        anchor = unquote(anchor)
+        src = self.ctx.source_id
+        if image:
+            alt, _, spec2 = label.partition("|")
+            width, _ = self._size(spec2) if spec2 else ("", "")
+            asset = self.ctx.links.resolve_asset(src, path) if path else None
+            if not asset:
+                return self._broken(alt or path, "Anhang"), end
+            return self._image(asset, alt, width), end
+        label_html = self.inline(label, depth + 1)
+        if not path:
+            if anchor:
+                return self._note_link(src, anchor, label_html), end
+            return None
+        if path.startswith("/"):
+            target = path.lstrip("/")
+        else:
+            target = posixpath.normpath(posixpath.join(posixpath.dirname(src), path))
+        if path.lower().endswith(".md") or not path.lower().endswith(FILE_EXT):
+            if target.startswith("../") or target == "..":
+                chosen = None
+            else:
+                chosen, _ = self.ctx.links.resolve_note(src, target)
+            if chosen:
+                return self._note_link(chosen, anchor, label_html), end
+            if path.lower().endswith(".md"):
+                return f'<span class="wl broken" title="Notiz nicht gefunden">{label_html}</span>', end
+        asset = self.ctx.links.resolve_asset(src, path)
+        if asset:
+            return f'<a class="file" href="{esc(self._file_url(asset))}">{label_html}</a>', end
+        return f'<span class="wl broken" title="Datei nicht gefunden">{label_html}</span>', end
 
     # --- Hilfen ----------------------------------------------------------------
     def _heading(self, level: int, raw: str) -> str:

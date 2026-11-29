@@ -79,7 +79,7 @@ class BlockTests(unittest.TestCase):
         self.assertIn('<th class="al-r">C</th>', h)
         rows = h.split("<tr>")[2:]
         self.assertEqual(rows[0].count("<td"), 3)
-        self.assertIn("a|b", rows[0])
+        self.assertIn(">b</span></td>", rows[0])
         self.assertEqual(rows[1].count("<td"), 3)
         self.assertIn('<div class="table-wrap"><table>', h)
         self.assertIn("<p>Danach</p>", h)
