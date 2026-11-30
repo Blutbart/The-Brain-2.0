@@ -251,11 +251,10 @@ def build_prompt(blocks: list, profile: dict, sources: list = (), title: str = "
 
 
 # --- Übergabe an Claude Code ------------------------------------------------------------
-def handoff_command(folder: str, prompt_file: str) -> str:
-    """Inhalt der .command-Datei. Ordner und Datei sind sicher in Anführungszeichen."""
-    f, p = shlex.quote(str(folder)), shlex.quote(str(prompt_file))
+def _script(folder: str, comment: str, run_line: str, missing: str = "") -> str:
+    f = shlex.quote(str(folder))
     return ("#!/bin/zsh -l\n"
-            "# Von The Brain 2.0 erzeugt: startet Claude Code mit dem Prompt aus der Vorplanung.\n"
+            f"# Von The Brain 2.0 erzeugt: {comment}\n"
             'export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"\n'
             f"cd -- {f} || {{ echo 'Ordner nicht gefunden.'; exit 1; }}\n"
             "if ! command -v claude >/dev/null 2>&1; then\n"
@@ -263,10 +262,24 @@ def handoff_command(folder: str, prompt_file: str) -> str:
             "fi\n"
             "if ! command -v claude >/dev/null 2>&1; then\n"
             "  echo 'Claude Code (Befehl „claude“) wurde nicht gefunden.'\n"
-            f"  echo 'Der Prompt liegt hier:' {p}\n"
+            f"{missing}"
             "  exit 1\n"
             "fi\n"
-            f'exec claude "$(cat -- {p})"\n')
+            f"{run_line}\n")
+
+
+def handoff_command(folder: str, prompt_file: str) -> str:
+    """Inhalt der .command-Datei. Ordner und Datei sind sicher in Anführungszeichen."""
+    p = shlex.quote(str(prompt_file))
+    return _script(folder, "startet Claude Code mit dem Prompt aus der Vorplanung.", f'exec claude "$(cat -- {p})"',
+                   f"  echo 'Der Prompt liegt hier:' {p}\n")
+
+
+def resume_command(folder: str, session: str) -> str:
+    """Setzt einen Hintergrund-Lauf im Terminal fort (K7). Die Sitzung besteht nur aus Buchstaben, Ziffern, '-'."""
+    if not isinstance(session, str) or not re.match(r"^[A-Za-z0-9][A-Za-z0-9-]{0,99}$", session):
+        raise ValueError("Ungültige Sitzung.")
+    return _script(folder, "setzt einen Hintergrund-Lauf von Claude Code fort.", f"exec claude --resume {session}")
 
 
 def _cleanup(folder: Path, keep: int = HANDOFF_KEEP) -> None:
@@ -305,3 +318,20 @@ def handoff(home, folder: Path, prompt: str, runner, before=None) -> dict:
     if isinstance(extra, dict):
         res.update(extra)
     return res
+
+
+def resume_handoff(home, folder: Path, session: str, runner) -> dict:
+    """Schreibt eine .command-Datei, die die Sitzung im Terminal fortsetzt, und öffnet sie."""
+    folder = Path(folder)
+    if not folder.is_dir():
+        raise FileNotFoundError("Ordner nicht gefunden.")
+    script = resume_command(str(folder.absolute()), session)
+    out = Path(home) / "uebergabe"
+    out.mkdir(parents=True, exist_ok=True)
+    os.chmod(out, 0o700)
+    cf = out / f"uebergabe-{secrets.token_hex(4)}.command"
+    cf.write_text(script, encoding="utf-8")
+    os.chmod(cf, 0o700)
+    runner(["/usr/bin/open", "-a", "Terminal", str(cf.absolute())])
+    _cleanup(out)
+    return {"ok": True, "folder": str(folder.absolute())}

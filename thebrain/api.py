@@ -897,12 +897,31 @@ def plan_prompt(home, vault_id: str, plan_id: str, body) -> dict:
             "vault_path": str(root)}
 
 
-def plan_handoff(home, vault_id: str, plan_id: str, body, runner=None) -> dict:
-    from . import keychain, plans, prompt
+def _backup_before(home, v, root: Path, folder_rel: str, reason: str):
+    """Sicherung vor Claude Code (Übergabe, Hintergrund-Lauf, Antwort), wenn im Tresor eingeschaltet."""
+    if not v.backup:
+        return None
+
+    def before():
+        from . import backup
+        b = _backup_call(backup.create, home, v.id, root, folder_rel, reason, _clock(), exclude=v.exclude,
+                         limits=backup.LIMITS, keep=v.backup_keep, skip_files=[v.catalog_path or ""])
+        return {"backup": b["id"]}
+    return before
+
+
+def plan_handoff(home, vault_id: str, plan_id: str, body, runner=None, clock=None) -> dict:
+    """Body: {"prompt", "target": vault|project, "mode"?: terminal|background, "level"?, "skip_backup"?}."""
+    from . import keychain, plans, prompt, settings
     v = _vault(home, vault_id)
     root = Path(v.path)
     if not isinstance(body, dict):
         raise ApiError(400, "Ungültige Anfrage.")
+    stored = settings.load(home)
+    mode = body.get("mode", stored["handoff_mode"])
+    level = body.get("level", stored["handoff_level"])
+    if mode not in settings.MODES or level not in settings.LEVELS:
+        raise ApiError(400, "Unbekannte Art der Übergabe oder Rechte-Stufe.")
     folder, folder_rel = root, ""
     plan = _plan_call(plans.load_plan, root, v, plan_id)
     if body.get("target") == "project":
@@ -911,14 +930,18 @@ def plan_handoff(home, vault_id: str, plan_id: str, body, runner=None) -> dict:
         if not p.is_dir() or p.is_symlink():
             raise ApiError(404, "Den Projektordner gibt es noch nicht.")
         folder = p
-    before = None
-    if v.backup and not body.get("skip_backup"):
-        def before():
-            from . import backup
-            b = _backup_call(backup.create, home, vault_id, root, folder_rel, f"vor Übergabe: {plan['title']}",
-                             _clock(), exclude=v.exclude, limits=backup.LIMITS, keep=v.backup_keep,
-                             skip_files=[v.catalog_path or ""])
-            return {"backup": b["id"]}
+    if mode != stored["handoff_mode"] or level != stored["handoff_level"]:
+        try:
+            settings.save(home, {"handoff_mode": mode, "handoff_level": level}, trusted=True)
+        except OSError:
+            pass
+    before = None if body.get("skip_backup") else _backup_before(home, v, root, folder_rel,
+                                                                 f"vor Übergabe: {plan['title']}")
+    if mode == "background":
+        res = _start_run(home, v, folder, folder_rel, plan["title"], body.get("prompt"), level, before,
+                         clock or _clock(), runner)
+        res["mode"] = "background"
+        return res
 
     def default_runner(args):
         code, _ = keychain.run(args)
@@ -926,9 +949,137 @@ def plan_handoff(home, vault_id: str, plan_id: str, body, runner=None) -> dict:
             raise prompt.HandoffError("Das Terminal konnte nicht geöffnet werden.")
     from . import backup
     try:
-        return _prompt_call(prompt.handoff, home, folder, body.get("prompt"), runner or default_runner, before)
+        res = _prompt_call(prompt.handoff, home, folder, body.get("prompt"), runner or default_runner, before)
     except backup.BackupTooLarge as e:
         return {"ask": "too_large", "size": e.size, "count": e.count}
+    res["mode"] = "terminal"
+    return res
+
+
+# --- Hintergrund-Läufe -------------------------------------------------------------------
+def _run_call(fn, *args, **kw):
+    from . import runs
+    try:
+        return fn(*args, **kw)
+    except runs.RunBusy as e:
+        raise ApiError(409, str(e)) from None
+    except runs.RunError as e:
+        raise ApiError(409, str(e)) from None
+    except LookupError as e:
+        raise ApiError(404, str(e)) from None
+    except FileNotFoundError as e:
+        raise ApiError(404, str(e) or "Nicht gefunden.") from None
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    except OSError as e:
+        raise ApiError(500, f"Dateifehler: {e.strerror or e}") from None
+
+
+def _start_run(home, v, folder: Path, folder_rel: str, title: str, text, level: str, before, clock,
+               runner=None, resume=None) -> dict:
+    from . import backup, prompt, runs
+    if not isinstance(text, str) or not text.strip() or len(text) > prompt.PROMPT_MAX + 100:
+        raise ApiError(400, "Der Auftrag ist leer oder zu lang.")
+    path = claude_path(home, runner)
+    if not path:
+        raise ApiError(409, "Claude Code wurde auf diesem Mac nicht gefunden (Einstellungen → Claude Code).")
+    if runs.active() is not None:  # vor der Sicherung prüfen; start() prüft noch einmal sicher
+        raise ApiError(409, "Claude arbeitet gerade an einem anderen Auftrag. Bitte warten oder den Lauf abbrechen.")
+    try:
+        return _run_call(runs.start, home, v.id, folder, folder_rel, title, text, level, clock, path,
+                         before=before, resume=resume)
+    except backup.BackupTooLarge as e:
+        return {"ask": "too_large", "size": e.size, "count": e.count}
+
+
+def _run_data(home, run_id: str) -> dict:
+    from . import runs
+    run = _run_call(runs.get, home, run_id)
+    return run.summary() if isinstance(run, runs.Run) else dict(run or {})
+
+
+def _run_folder(home, data: dict):
+    """Tresor und Ordner eines Laufs neu bestimmen (nie dem gespeicherten absoluten Pfad vertrauen)."""
+    from . import vaultwrite as vw
+    v = _vault(home, str(data.get("vault") or ""))
+    root = Path(v.path)
+    rel = data.get("folder_rel") or ""
+    if rel:
+        try:
+            vw.check_folder(rel)
+        except ValueError:
+            raise ApiError(404, "Den Ordner des Laufs gibt es nicht mehr.") from None
+    folder = root / rel if rel else root
+    if not folder.is_dir() or (rel and folder.is_symlink()):
+        raise ApiError(404, "Den Ordner des Laufs gibt es nicht mehr.")
+    return v, root, rel, folder
+
+
+def _resumable(data: dict) -> str:
+    if data.get("status") == "running":
+        raise ApiError(409, "Der Lauf ist noch nicht fertig.")
+    session = data.get("session") or ""
+    if not session:
+        raise ApiError(409, "Dieser Lauf lässt sich nicht fortsetzen (keine Sitzung).")
+    return session
+
+
+def runs_list(home) -> dict:
+    from . import runs
+    return {"runs": runs.list_runs(home)}
+
+
+def runs_active(home) -> dict:
+    from . import runs
+    run = runs.active()
+    if run is None:
+        return {"run": None}
+    s = run.summary()
+    s.pop("result", None)
+    return {"run": s}
+
+
+def run_status(home, run_id: str, since) -> dict:
+    from . import runs
+    try:
+        since = max(0, int(since or 0))
+    except (TypeError, ValueError):
+        since = 0
+    return _run_call(runs.status, home, run_id, since)
+
+
+def run_cancel(home, run_id: str) -> dict:
+    from . import runs
+    _run_data(home, run_id)
+    return {"ok": runs.cancel(run_id)}
+
+
+def run_reply(home, run_id: str, body, runner=None, clock=None) -> dict:
+    """Antwort auf einen fertigen Lauf: gleiche Sitzung (--resume), gleiche Rechte, neue Sicherung (V16)."""
+    data = _run_data(home, run_id)
+    text = body.get("text") if isinstance(body, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        raise ApiError(400, "Die Antwort ist leer.")
+    session = _resumable(data)
+    v, root, rel, folder = _run_folder(home, data)
+    title = str(data.get("title") or "Auftrag")
+    before = _backup_before(home, v, root, rel, f"vor Antwort: {title}")
+    return _start_run(home, v, folder, rel, title, text, data.get("level"), before, clock or _clock(), runner,
+                      resume=session)
+
+
+def run_terminal(home, run_id: str, runner=None) -> dict:
+    """Setzt die Sitzung eines fertigen Laufs im Terminal fort (K7)."""
+    from . import keychain, prompt
+    data = _run_data(home, run_id)
+    session = _resumable(data)
+    _, _, _, folder = _run_folder(home, data)
+
+    def default_runner(args):
+        code, _ = keychain.run(args)
+        if code != 0:
+            raise prompt.HandoffError("Das Terminal konnte nicht geöffnet werden.")
+    return _prompt_call(prompt.resume_handoff, home, folder, session, runner or default_runner)
 
 
 def claude_key_set(home, body, runner=None) -> dict:

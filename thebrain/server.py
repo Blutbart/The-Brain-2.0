@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import api, state, watch
+from . import api, runs, settings, state, watch
 from .config import load_registry
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -121,7 +121,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         limit = (api.FIGURE_MAX if path in ("/api/figure", "/api/avatar") else
                  api.CAPTURE_MAX_BODY if path.endswith("/capture") or path.endswith("/plan/image") else
-                 PROMPT_BODY if path.endswith("/plan/handoff") or path == "/api/claude/sharpen" else MAX_BODY)
+                 PROMPT_BODY if (path.endswith("/plan/handoff") or path == "/api/claude/sharpen"
+                                 or path.endswith("/reply")) else MAX_BODY)
         if n > limit:
             self._raw_error = api.ApiError(413, "Anfrage zu groß.")
             self.close_connection = True
@@ -243,6 +244,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, api.claude_code_view(home, self.server.runner, check=True))
         if path == "/api/entry/cancel" and m == "POST":
             return self._json(200, api.entry_cancel(home, self._body()))
+        if path == "/api/runs" and m == "GET":
+            return self._json(200, api.runs_list(home))
+        if path == "/api/runs/active" and m == "GET":
+            return self._json(200, api.runs_active(home))
+        if path.startswith("/api/runs/"):
+            rid, _, action = path[len("/api/runs/"):].partition("/")
+            rid = unquote(rid)
+            if not action and m == "GET":
+                return self._json(200, api.run_status(home, rid, q("since", "0")))
+            if action == "cancel" and m == "POST":
+                return self._json(200, api.run_cancel(home, rid))
+            if action == "reply" and m == "POST":
+                return self._json(200, api.run_reply(home, rid, self._body(), self.server.runner))
+            if action == "terminal" and m == "POST":
+                return self._json(200, api.run_terminal(home, rid, self._handoff_runner()))
         if path == "/api/claude/sharpen" and m == "POST":
             return self._json(200, api.claude_sharpen(home, self._body(), self.server.runner, self.server.urlopen))
         if path == "/api/setup/templates" and m == "GET":
@@ -530,6 +546,16 @@ def watch_parent(pid: int, stop, getppid=os.getppid, sleep=None, interval: float
     stop()
 
 
+def watch_runs(home: Path, stop: threading.Event, every: float = 5.0) -> None:
+    """Wächter für Hintergrund-Läufe: bricht nach der Höchstdauer aus den Einstellungen ab (V17)."""
+    from datetime import datetime
+    while not stop.wait(every):
+        try:
+            runs.tick(datetime.now, settings.load(home)["run_minutes"])
+        except Exception:
+            log.error("Wächter für Läufe\n%s", traceback.format_exc())
+
+
 def serve(home: Path, port: int = 0, token: "str | None" = None, open_browser: bool = False) -> int:
     home = Path(home)
     home.mkdir(parents=True, exist_ok=True)
@@ -569,6 +595,7 @@ def serve(home: Path, port: int = 0, token: "str | None" = None, open_browser: b
         watch.run(w, watch_stop)
 
     threading.Thread(target=start_watch, daemon=True).start()
+    threading.Thread(target=watch_runs, args=(home, watch_stop), daemon=True).start()
     if open_browser:
         import webbrowser
         webbrowser.open(url)
@@ -576,6 +603,7 @@ def serve(home: Path, port: int = 0, token: "str | None" = None, open_browser: b
         server.serve_forever()
     finally:
         watch_stop.set()
+        runs.stop_all()
         server.server_close()
         log.info("Server beendet")
     return 0
