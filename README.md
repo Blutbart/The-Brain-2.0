@@ -70,7 +70,7 @@ Die Startseite zeigt den Tresor in drei Ansichten, umschaltbar oben rechts. Die 
   - Maus über einem Punkt: Titel und Bereich. Maus über der Tresor-Wolke: Kennzahlen des Tresors.
   - Klick: Vorschau rechts mit Anfang der Notiz und Verweisen in beide Richtungen. Doppelklick oder „In Leseansicht öffnen“: Leseansicht; ⌘[ führt an dieselbe Stelle der Wolke zurück.
   - Mausrad zoomt um den Zeiger, Ziehen verschiebt, Doppelklick ins Leere zeigt wieder alles. Tasten: `+` / `-` / `0` zoomen, Esc schließt die Vorschau.
-- **Schichten**: Zusammenfassung mit Wissensbereichen als Kugel-Säulen (Klick springt zum Bereich in der Wolke), häufigsten Tags, Pflege (Verweise ins Leere und Notizen ohne Rückverweis lassen sich aufklappen), Anweisungen für Claude (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`, Vorlagen-Ordner), Anbindungen (ab Stufe 4) und Fundament.
+- **Schichten**: Zusammenfassung mit Wissensbereichen als Kugel-Säulen (Klick springt zum Bereich in der Wolke), häufigsten Tags, Pflege (ins Leere, mehrdeutig, ohne Rückverweis, Anhänge), Anweisungen für Claude (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`, Vorlagen-Ordner), Anbindungen (Stand auf diesem Mac, grüner Haken = eingerichtet) und Fundament. Jede Kachel klappt beim Klick eine Liste auf.
 - **Liste**: die Bereiche als Karten mit den meistverlinkten Notizen.
 
 Unter **Einstellungen → Darstellung** (gilt für alle Tresore):

@@ -18,8 +18,8 @@ from .note import parse_note
 from .render import RenderContext, esc, render_markdown
 from .layout import VERSION as LAYOUT_VERSION
 from .layout import compute_layout
-from .store import (MARK_END, MARK_START, asset_count, asset_exists, backlinks, list_notes, load_link_index,
-                    note_meta, note_paths, outlinks, schema_version, search)
+from .store import (MARK_END, MARK_START, asset_count, asset_exists, asset_paths, backlinks, list_notes,
+                    load_link_index, note_meta, note_paths, outlinks, schema_version, search)
 
 STALE = "Notiz nicht mehr vorhanden, bitte neu einlesen."
 REINDEX_HINT = "Der Tresor ist noch nicht (oder mit einer älteren Version) eingelesen. Bitte neu einlesen."
@@ -333,7 +333,6 @@ TOP_TAGS = 6
 INSTRUCTION_FILES = {"claude.md": "claude_md", "agents.md": "agents_md", "skill.md": "skills"}
 TEMPLATE_WORDS = ("vorlage", "template")
 LIST_MAX = 500  # Listen „ins Leere“ und „ohne Rückverweis“ in den Schichten
-CONNECTIONS = ("Claude Code", "Claude API", "Schlüsselbund", "Paperless")
 _P_BLOCK = re.compile(r"<p>(.*?)</p>", re.S)
 _ANY_TAG = re.compile(r"<[^>]*>")
 
@@ -422,16 +421,36 @@ def note_file(home, vault_id: str, note_id: str) -> Path:
     return p
 
 
-def _instructions(paths: list) -> dict:
-    out = {"claude_md": 0, "agents_md": 0, "skills": 0, "templates": 0}
+def _instruction_lists(paths: list, titles: dict) -> dict:
+    """Gefundene Anweisungen für Claude je Art: CLAUDE.md, AGENTS.md, SKILL.md und Dateien in Vorlagen-Ordnern."""
+    out = {"claude_md": [], "agents_md": [], "skills": [], "templates": []}
     for path in paths:
         parts = path.split("/")
+        nid = re.sub(r"\.md$", "", path, flags=re.IGNORECASE)
+        entry = {"id": nid, "title": titles.get(nid, parts[-1]), "path": path}
         key = INSTRUCTION_FILES.get(parts[-1].casefold())
         if key:
-            out[key] += 1
+            out[key].append(entry)
         if any(w in part.casefold() for part in parts[:-1] for w in TEMPLATE_WORDS):
-            out["templates"] += 1
+            out["templates"].append(entry)
     return out
+
+
+def _connections(home, runner) -> list:
+    """Stand der Anbindungen; der Schlüssel wird nur nachgesehen, nie ausgelesen."""
+    from . import keychain, prompt
+    key = keychain.has_key(runner or keychain.run)
+    model = prompt.load_settings(home).get("model") or prompt.DEFAULT_MODEL
+    return [
+        {"name": "Claude Code", "ok": None, "href": "#/vorplanung",
+         "status": "Übergabe aus der Vorplanung per Terminal. Claude Code muss auf dem Mac installiert sein."},
+        {"name": "Claude API", "ok": key, "href": "#/einstellungen/prompt",
+         "status": f"Bereit für „Mit Claude schärfen“, Modell {model}." if key
+         else "Wahlweise: ohne Schlüssel bleibt „Mit Claude schärfen“ aus."},
+        {"name": "Schlüsselbund", "ok": key, "href": "#/einstellungen/prompt",
+         "status": "Schlüssel hinterlegt (The Brain 2.0 – Claude API)." if key else "Kein Schlüssel hinterlegt."},
+        {"name": "Paperless", "ok": None, "href": None, "status": "Noch nicht angebunden, für später vorgemerkt."},
+    ]
 
 
 def _care_lists(g: dict) -> dict:
@@ -440,10 +459,26 @@ def _care_lists(g: dict) -> dict:
     broken = [{"id": s, "title": titles.get(s, s), "target": t}
               for s, t in g.get("broken", [])[:LIST_MAX] if isinstance(s, str) and isinstance(t, str)]
     orphans = sorted((n for n in g["nodes"] if n["in"] == 0), key=lambda n: (sort_key(n["title"]), n["id"]))
-    return {"broken": broken, "orphans": [{"id": n["id"], "title": n["title"]} for n in orphans[:LIST_MAX]]}
+    ambiguous = [{"id": a["source"], "title": titles.get(a["source"], a["source"]), "target": a.get("target", ""),
+                  "chosen": a.get("chosen", ""), "candidates": a.get("candidates", [])[:20]}
+                 for a in g.get("ambiguous", [])[:LIST_MAX] if isinstance(a, dict) and isinstance(a.get("source"), str)]
+    return {"broken": broken, "orphans": [{"id": n["id"], "title": n["title"]} for n in orphans[:LIST_MAX]],
+            "ambiguous": ambiguous}
 
 
-def layers_view(home, vault_id: str) -> dict:
+def _tag_lists(g: dict, top: list) -> dict:
+    """Notizen je Tag (nur für die angezeigten häufigsten Tags), nach Titel sortiert."""
+    want = {t for t, _ in top}
+    out: dict = {t: [] for t in want}
+    for n in g["nodes"]:
+        for t in n.get("tags", []):
+            if t in want:
+                out[t].append(n)
+    return {t: [{"id": n["id"], "title": n["title"]}
+                for n in sorted(ns, key=lambda n: (sort_key(n["title"]), n["id"]))[:LIST_MAX]] for t, ns in out.items()}
+
+
+def layers_view(home, vault_id: str, runner=None) -> dict:
     """Zusammenfassung für die Ansicht „Schichten“."""
     v = _vault(home, vault_id)
     g = _graph(home, vault_id)
@@ -460,16 +495,21 @@ def layers_view(home, vault_id: str) -> dict:
                  "in": sorted(ins.get(c["id"], []), reverse=True)} for c in g.get("clusters", [])]
     clusters.sort(key=lambda c: (-c["count"], c["label"].casefold(), c["id"]))
     stats = g.get("stats", {})
+    top = [[t, k] for t, k in sorted(tags.items(), key=lambda x: (-x[1], x[0].casefold(), x[0]))[:TOP_TAGS]]
+    titles = {n["id"]: n["title"] for n in g["nodes"]}
+    ins_lists = _instruction_lists(note_paths(db), titles)
+    lists = _care_lists(g)
+    lists.update(instructions=ins_lists, tags=_tag_lists(g, top), assets=asset_paths(db, LIST_MAX))
     return {
         "indexed": True,
         "clusters": clusters,
-        "tags": [[t, k] for t, k in sorted(tags.items(), key=lambda x: (-x[1], x[0].casefold(), x[0]))[:TOP_TAGS]],
+        "tags": top,
         "care": {"edges": stats.get("edges", 0), "broken": stats.get("broken", 0),
                  "ambiguous": stats.get("ambiguous", 0),
                  "orphans": sum(1 for n in g["nodes"] if n["in"] == 0), "assets": asset_count(db)},
-        "instructions": _instructions(note_paths(db)),
-        "connections": [{"name": name, "status": "ab Stufe 4"} for name in CONNECTIONS],
-        "lists": _care_lists(g),
+        "instructions": {k: len(v) for k, v in ins_lists.items()},
+        "connections": _connections(home, runner),
+        "lists": lists,
         "base": {"name": v.name, "notes": stats.get("notes", len(g["nodes"])),
                  "clusters": stats.get("clusters", len(clusters))},
     }

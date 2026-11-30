@@ -342,7 +342,38 @@ class OverviewApiTests(unittest.TestCase):
         self.assertEqual(counts, sorted(counts, reverse=True))
         names = [c["name"] for c in lay["connections"]]
         self.assertEqual(names, ["Claude Code", "Claude API", "Schlüsselbund", "Paperless"])
-        self.assertTrue(all(c["status"] == "ab Stufe 4" for c in lay["connections"]))
+        self.assertFalse(any("ab Stufe 4" in c["status"] for c in lay["connections"]))
+
+    def test_layers_connections_show_key_state(self):
+        # Abnahme A8: echter Stand statt „–“; der Schlüssel selbst taucht nie auf
+        calls = []
+
+        def runner(args, input_text=None):
+            calls.append(args)
+            return (0 if have else 44), ""
+        for have in (True, False):
+            con = {c["name"]: c for c in api.layers_view(self.home, self.vid, runner)["connections"]}
+            self.assertEqual(con["Claude API"]["ok"], have)
+            self.assertEqual(con["Schlüsselbund"]["ok"], have)
+            self.assertIn("Schlüssel hinterlegt" if have else "Kein Schlüssel", con["Schlüsselbund"]["status"])
+            self.assertEqual(con["Claude API"]["href"], "#/einstellungen/prompt")
+            self.assertIsNone(con["Paperless"]["ok"])
+            for c in con.values():
+                self.assertEqual(set(c), {"name", "ok", "status", "href"})
+        self.assertTrue(all("-w" not in a for a in calls))  # nur nachsehen, nie auslesen
+
+    def test_layers_lists_for_every_tile(self):
+        # Abnahme A7: jede Kachel klappt eine Liste auf
+        lists = api.layers_view(self.home, self.vid, lambda a, i=None: (44, ""))["lists"]
+        ins = lists["instructions"]
+        self.assertEqual([x["path"] for x in ins["claude_md"]], ["CLAUDE.md"])
+        self.assertEqual([x["path"] for x in ins["agents_md"]], ["sub/AGENTS.md"])
+        self.assertEqual([x["path"] for x in ins["skills"]], ["sub/SKILL.md"])
+        self.assertEqual([x["path"] for x in ins["templates"]], ["Vorlagen/a.md", "Vorlagen/b.md", "Vorlagen/c.md"])
+        self.assertEqual(ins["claude_md"][0], {"id": "CLAUDE", "title": "Anweisungen", "path": "CLAUDE.md"})
+        self.assertEqual([x["id"] for x in lists["tags"]["regel"]], ["CLAUDE", "Haus", "sub/SKILL", "Vorlagen/c"])
+        self.assertEqual(lists["assets"], ["bild.png", "doc.pdf"])
+        self.assertEqual(lists["ambiguous"], [])
 
     def test_layers_lists_broken_and_orphans(self):
         lay = api.layers_view(self.home, self.vid)

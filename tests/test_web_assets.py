@@ -194,6 +194,17 @@ class AbnahmeStufe4Tests(unittest.TestCase):
         self.assertNotIn('host.segmented(MODES', ov)  # die Leiste gehört jetzt der App, nicht dem Überblick
         self.assertIn("setMode,", ov)
 
+    def test_a7_a8_layers_expand_and_key_state(self):
+        ov = self.js("overview.js")
+        for call in ('showTag(t, n)', 'showCare("ambiguous")', 'showCare("assets")', 'showIns("claude_md")',
+                     'showIns("templates")', "showCon(c)"):
+            self.assertIn(call, ov)
+        self.assertNotIn("ab Stufe 4", ov)
+        self.assertIn('icon("check")', ov)
+        pl = self.js("planner.js")
+        self.assertIn('"Schlüssel hinterlegt"', pl)
+        self.assertIn('window.TBOverview.icon(s.key ? "check" : "dot")', pl)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -131,6 +131,17 @@ def note_paths(db_path: Path) -> list:
         con.close()
 
 
+def asset_paths(db_path: Path, limit: int) -> list:
+    """Pfade der Anhänge (relativ zum Tresor), sortiert, höchstens limit."""
+    con = _connect(db_path)
+    if con is None:
+        return []
+    try:
+        return [r[0] for r in con.execute("SELECT path FROM assets ORDER BY path LIMIT ?", (limit,))]
+    finally:
+        con.close()
+
+
 def asset_count(db_path: Path) -> int:
     con = _connect(db_path)
     if con is None:

@@ -599,7 +599,7 @@
       const o = opts || {};
       const tag = o.onclick ? "button" : "div";
       return el(tag, { class: "ov-it" + (o.off ? " off" : "") + (o.onclick ? " click" : ""), type: o.onclick ? "button" : null, onclick: o.onclick || null, title: o.title || null },
-        icon(ic), el("b", {}, String(value)), el("span", {}, label));
+        icon(ic), value instanceof Node ? value : el("b", {}, String(value)), el("span", {}, label));
     }
     function layer(color, title, sub, ...body) {
       const s = el("section", { class: "ov-layer" + (title ? "" : " top") },
@@ -623,20 +623,49 @@
       const cs = D ? ["#4fd1ff", "#a78bfa", "#fb923c", "#4ade80", "#60a5fa"] : ["#0b7fb3", "#6d4fd8", "#c8580f", "#1e8f4a", "#2a62d6"];
       const glow = appearance().glow === "orange" ? (D ? "#ff9a3c" : "#c4620c") : (D ? "#7cb4ff" : "#2a56b8");
       const bub = el("canvas", { class: "ov-bub", role: "img", "aria-label": "Wissensbereiche als Kugel-Säulen" });
-      const careList = el("div", { class: "ov-carelist", hidden: true });
-      const lists = L.lists || { broken: [], orphans: [] };
+      const lists = L.lists || {};
+      // Jede Kachel klappt darunter eine Liste auf (zweiter Klick schließt sie wieder)
+      function expander() {
+        const box = el("div", { class: "ov-carelist", hidden: true });
+        return {
+          box,
+          toggle(kind, title, rows, total, footer) {
+            if (!box.hidden && box.dataset.kind === kind) { box.hidden = true; return; }
+            box.dataset.kind = kind;
+            fill(box, el("h6", {}, title),
+              rows.length ? el("ul", {}, rows.map((r) => el("li", {}, r))) : el("p", { class: "ov-meta" }, "Keine."),
+              total > rows.length ? el("p", { class: "ov-meta" }, `Die ersten ${fmt(rows.length)} von ${fmt(total)}.`) : null,
+              footer || null);
+            box.hidden = false;
+          },
+        };
+      }
+      const noteLink = (r, extra) => [el("a", { href: host.noteHref(r.id), title: r.id }, r.title || r.id),
+        extra ? el("span", { class: "ov-meta" }, extra) : null];
+      const fileLink = (path) => el("a", { class: "file", href: vpath("file/" + path.split("/").map(encodeURIComponent).join("/")), title: "Mit dem passenden Programm öffnen" }, path);
+      const tagX = expander(), careX = expander(), insX = expander(), conX = expander();
+      const tagLists = lists.tags || {};
+      const showTag = (t, n) => tagX.toggle("tag:" + t, `Notizen mit #${t} (${fmt(n)})`, (tagLists[t] || []).map((r) => noteLink(r)), n);
       function showCare(kind) {
-        const rows = kind === "broken" ? lists.broken : lists.orphans;
-        if (!careList.hidden && careList.dataset.kind === kind) { careList.hidden = true; return; }
-        careList.dataset.kind = kind;
-        const total = kind === "broken" ? L.care.broken : L.care.orphans;
-        fill(careList,
-          el("h6", {}, kind === "broken" ? `Verweise ins Leere (${fmt(total)})` : `Notizen ohne Rückverweis (${fmt(total)})`),
-          rows.length ? el("ul", {}, rows.map((r) => el("li", {},
-            el("a", { href: host.noteHref(r.id), title: r.id }, r.title),
-            r.target ? el("span", { class: "ov-meta" }, " → " + r.target) : null))) : el("p", { class: "ov-meta" }, "Keine."),
-          total > rows.length ? el("p", { class: "ov-meta" }, `Die ersten ${fmt(rows.length)} von ${fmt(total)}.`) : null);
-        careList.hidden = false;
+        const total = L.care[kind === "orphans" ? "orphans" : kind];
+        if (kind === "broken") careX.toggle(kind, `Verweise ins Leere (${fmt(total)})`,
+          (lists.broken || []).map((r) => noteLink(r, " → " + r.target)), total);
+        if (kind === "orphans") careX.toggle(kind, `Notizen ohne Rückverweis (${fmt(total)})`,
+          (lists.orphans || []).map((r) => noteLink(r)), total);
+        if (kind === "ambiguous") careX.toggle(kind, `Mehrdeutige Verweise (${fmt(total)})`,
+          (lists.ambiguous || []).map((r) => noteLink(r, ` → ${r.target}: gewählt ${r.chosen} (von ${r.candidates.length})`)), total);
+        if (kind === "assets") careX.toggle(kind, `Anhänge (${fmt(total)})`, (lists.assets || []).map(fileLink), total,
+          el("p", { class: "ov-meta" }, "Klick öffnet die Datei mit dem passenden Programm."));
+      }
+      const INS = { claude_md: "CLAUDE.md", agents_md: "AGENTS.md", skills: "Skills (SKILL.md)", templates: "Vorlagen" };
+      const insLists = lists.instructions || {};
+      const showIns = (k) => insX.toggle(k, `${INS[k]} (${fmt(L.instructions[k])})`,
+        (insLists[k] || []).map((r) => noteLink(r, r.title !== r.path ? "  " + r.path : "")), L.instructions[k]);
+      const conIcon = (c) => c.ok === true ? el("b", { class: "ov-ok", title: "eingerichtet" }, icon("check"))
+        : c.ok === false ? el("b", { class: "ov-no", title: "nicht eingerichtet" }, icon("dot")) : el("b", { class: "ov-na" }, "–");
+      function showCon(c) {
+        conX.toggle("con:" + c.name, c.name, [el("span", {}, conIcon(c), " ", c.status)], 1,
+          c.href ? el("p", {}, el("a", { href: c.href, class: "ov-go" }, "Zur Einstellung ›")) : null);
       }
       const care = L.care;
       const ins = L.instructions;
@@ -645,20 +674,23 @@
         el("div", { class: "ov-lay-h" }, el("b", {}, host.vaultName()), el("small", {}, "Schichtenansicht · alles aus dem letzten Einlesen")),
         layer(cs[0], "", "", el("h6", { class: "ov-lay-title" }, "Wissensbereiche",
           el("small", {}, "Jede Kugel ist eine Notiz, große Kugeln haben viele Rückverweise. Klick öffnet den Bereich in der Wolke.")), bub),
-        layer(cs[1], "Tags", "häufigste", el("div", { class: "ov-items" },
-          L.tags.length ? L.tags.map(([t, n]) => item("tag", "#" + t, fmt(n))) : el("p", { class: "ov-meta" }, "Keine Tags gefunden."))),
+        layer(cs[1], "Tags", "häufigste · Klick zeigt die Notizen", el("div", { class: "ov-items" },
+          L.tags.length ? L.tags.map(([t, n]) => item("tag", "#" + t, fmt(n), { onclick: () => showTag(t, n), title: "Notizen mit diesem Tag zeigen" }))
+            : el("p", { class: "ov-meta" }, "Keine Tags gefunden.")), tagX.box),
         layer(cs[2], "Pflege", "Zustand der Verweise", el("div", { class: "ov-items" },
           item("link", "Verweise", fmt(care.edges)),
           item("broken", "ins Leere", fmt(care.broken), { onclick: () => showCare("broken"), title: "Betroffene Notizen zeigen" }),
-          item("twin", "mehrdeutig", fmt(care.ambiguous)),
+          item("twin", "mehrdeutig", fmt(care.ambiguous), { onclick: () => showCare("ambiguous"), title: "Betroffene Verweise zeigen" }),
           item("orphan", "ohne Rückverweis", fmt(care.orphans), { onclick: () => showCare("orphans"), title: "Betroffene Notizen zeigen" }),
-          item("img", "Anhänge", fmt(care.assets))), careList),
+          item("img", "Anhänge", fmt(care.assets), { onclick: () => showCare("assets"), title: "Anhänge zeigen" })), careX.box),
         layer(cs[3], "Anweisungen", "für Claude, im Tresor gefunden", el("div", { class: "ov-items" },
-          item("doc", "CLAUDE.md", fmt(ins.claude_md)), item("doc", "AGENTS.md", fmt(ins.agents_md)),
-          item("spark", "Skills", fmt(ins.skills)), item("tpl", "Vorlagen", fmt(ins.templates)))),
-        layer(cs[4], "Anbindungen", "im Profil, ab Stufe 4 (Paperless falls nötig)", el("div", { class: "ov-items" },
+          item("doc", "CLAUDE.md", fmt(ins.claude_md), { onclick: () => showIns("claude_md"), title: "Dateien zeigen" }),
+          item("doc", "AGENTS.md", fmt(ins.agents_md), { onclick: () => showIns("agents_md"), title: "Dateien zeigen" }),
+          item("spark", "Skills", fmt(ins.skills), { onclick: () => showIns("skills"), title: "Dateien zeigen" }),
+          item("tpl", "Vorlagen", fmt(ins.templates), { onclick: () => showIns("templates"), title: "Dateien zeigen" })), insX.box),
+        layer(cs[4], "Anbindungen", "Stand auf diesem Mac", el("div", { class: "ov-items" },
           L.connections.map((c) => item({ "Claude Code": "term", "Claude API": "api", "Schlüsselbund": "key", "Paperless": "paper" }[c.name] || "api",
-            c.name, "–", { off: true, title: c.status })))),
+            c.name, conIcon(c), { onclick: () => showCon(c), title: c.status, off: c.ok === null && !c.href }))), conX.box),
         layer(glow, "", "", el("div", { class: "ov-base" }, baseFig, el("div", {},
           el("h6", { class: "ov-lay-title" }, "Fundament: Markdown-Tresor"),
           el("p", { class: "ov-meta" }, `${fmt(L.base.notes)} Notizen in ${fmt(L.base.clusters)} Bereichen · Markdown ist die einzige Wahrheit · die App schreibt nur, wenn du es auslöst, und löscht nie`)))));

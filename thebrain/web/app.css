@@ -796,3 +796,19 @@ img.profile-avatar, img.avatar-big { border: 1px solid var(--line); background: 
 .avatar-big { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; flex: none; }
 .avatar-big.avatar-letter { font-size: 28px; }
 .profile-inputs { display: grid; gap: 8px; flex: 1; max-width: 340px; }
+
+/* --- Abnahme Stufe 4: Schichten aufklappbar, Stand der Anbindungen ------------------ */
+.ov-it .ov-ok svg { stroke: var(--c-green); width: 21px; height: 21px; stroke-width: 2; }
+.ov-it .ov-no svg { stroke: var(--muted); width: 12px; height: 12px; fill: none; stroke-width: 2; margin: 4px 0; }
+.ov-it .ov-na { color: var(--muted); }
+.ov-carelist span > .ov-ok svg, .ov-carelist span > .ov-no svg { width: 15px; height: 15px; vertical-align: -3px; fill: none; stroke-width: 2; }
+.ov-carelist .ov-ok svg { stroke: var(--c-green); }
+.ov-carelist .ov-no svg { stroke: var(--muted); }
+.ov-carelist li .ov-meta { margin-left: 4px; }
+.ov-go { color: var(--lc) !important; font-weight: 600; }
+.key-state { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; margin: 4px 0 8px; }
+.key-state svg { width: 18px; height: 18px; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.key-state.on { color: var(--c-green); }
+.key-state.on svg { stroke: var(--c-green); }
+.key-state.off { color: var(--muted); font-weight: 500; }
+.key-state.off svg { stroke: var(--muted); width: 12px; height: 12px; }

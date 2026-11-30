@@ -498,7 +498,12 @@
     }
 
     const keyIn = el("input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: "Schlüssel einfügen", "aria-label": "API-Schlüssel" });
-    const showKey = () => { keyStatus.textContent = s.key ? "Ein Schlüssel ist im Schlüsselbund eingetragen." : "Kein Schlüssel eingetragen."; };
+    // Abnahme A8: deutlich zeigen, ob ein Schlüssel hinterlegt ist (grüner Haken), nie den Schlüssel selbst
+    const showKey = () => {
+      keyStatus.className = "key-state " + (s.key ? "on" : "off");
+      keyStatus.replaceChildren(window.TBOverview.icon(s.key ? "check" : "dot"),
+        el("span", {}, s.key ? "Schlüssel hinterlegt" : "Kein Schlüssel hinterlegt"));
+    };
     showKey();
     async function setKey() {
       keyStatus.textContent = "Wird eingetragen …";
