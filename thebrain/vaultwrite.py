@@ -245,3 +245,40 @@ def set_header_field(root: Path, rel: str, key: str, value, expected: str) -> st
             return expected
         text = f"---{nl}{new_line}{nl}---{nl}" + text
     return replace_file(root, rel, bom + text.encode("utf-8"), expected)
+
+
+_TASK_BOX = re.compile(r"^(\s*(?:[-*+]|\d+[.)])\s+\[) \]")
+
+
+def set_task_done(root: Path, rel: str, line: int, text: str, expected: str) -> str:
+    """Hakt die offene Aufgabe in Zeile `line` (ab 1) ab: „[ ]“ wird „[x]“, sonst bleibt alles Byte für Byte.
+
+    Nur, wenn dort noch genau diese Aufgabe steht (gleicher Text, nicht in einem Code-Block) und der
+    Fingerabdruck passt. Liefert den neuen Fingerabdruck."""
+    from .note import open_tasks
+    if isinstance(line, bool) or not isinstance(line, int) or line < 1:
+        raise ValueError("Ungültige Zeile.")
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Ungültiger Aufgabentext.")
+    rel = check_rel(rel)
+    p = _walk(root, rel, create=False)
+    if not p.is_file() or p.is_symlink():
+        raise WriteConflict(f"„{rel}“ gibt es nicht mehr.")
+    if fingerprint(p) != expected:
+        raise WriteConflict("Die Datei wurde inzwischen geändert.")
+    raw = p.read_bytes()
+    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+    try:
+        body = raw[len(bom):].decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("Die Notiz ist nicht in UTF-8 gespeichert.") from None
+    want = " ".join(text.split())
+    if (line, want) not in open_tasks(body):
+        raise WriteConflict("Die Aufgabe steht nicht mehr in dieser Zeile.")
+    lines = _split_lines(body)
+    m = _TASK_BOX.match(lines[line - 1])
+    if not m:
+        raise WriteConflict("Die Aufgabe steht nicht mehr in dieser Zeile.")
+    pos = m.end(1)
+    lines[line - 1] = lines[line - 1][:pos] + "x" + lines[line - 1][pos + 1:]
+    return replace_file(root, rel, bom + "".join(lines).encode("utf-8"), expected)

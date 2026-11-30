@@ -7,7 +7,7 @@ from pathlib import Path
 
 from tests.helpers import make_vault
 from tests.test_store import fts5_available
-from thebrain import api, config, pdftext, state
+from thebrain import api, config, pdftext, state, vaultwrite
 
 NFD_DIR = unicodedata.normalize("NFD", "Ördner")
 FILES = {
@@ -641,6 +641,32 @@ class SmallFeatureTests2(unittest.TestCase):
         self.assertEqual(v["groups"][0]["title"], "Aufgaben A")
         self.assertEqual(v["groups"][0]["tasks"], [{"line": 5, "text": "eins"}, {"line": 7, "text": "zwei"}])
         self.assertEqual(v["groups"][1]["tasks"], [{"line": 4, "text": "drei"}])
+
+    def test_task_done_backs_up_first(self):
+        from thebrain import backup
+        before = (self.root / "a.md").read_bytes()
+        g = api.tasks_view(self.home, self.vid)["groups"][0]
+        self.assertEqual(g["fp"], vaultwrite.fingerprint(self.root / "a.md"))
+        n = api.note_view(self.home, self.vid, "a")
+        self.assertEqual(n["tasks"], [[5, "eins"], [7, "zwei"]])
+        res = api.task_done(self.home, self.vid, {"id": "a", "line": 7, "text": "zwei", "fp": g["fp"]})
+        self.assertEqual((self.root / "a.md").read_bytes(), before.replace(b"- [ ] zwei", b"- [x] zwei"))
+        self.assertEqual(res["fp"], vaultwrite.fingerprint(self.root / "a.md"))
+        bs = backup.list_backups(self.home, self.vid)
+        self.assertEqual(len(bs), 1)
+        self.assertTrue(bs[0]["single"])
+        saved = backup.backup_dir(self.home, self.vid, bs[0]["id"]) / "dateien" / "a.md"
+        self.assertEqual(saved.read_bytes(), before)
+        self.assertEqual(api.tasks_view(self.home, self.vid)["groups"][0]["tasks"], [{"line": 5, "text": "eins"}])
+        # alter Fingerabdruck: 409, keine weitere Sicherung, nichts geschrieben
+        with self.assertRaises(api.ApiError) as cm:
+            api.task_done(self.home, self.vid, {"id": "a", "line": 5, "text": "eins", "fp": g["fp"]})
+        self.assertEqual(cm.exception.status, 409)
+        self.assertEqual(len(backup.list_backups(self.home, self.vid)), 1)
+        for bad in (None, {"id": "a", "line": 5, "text": "eins"}, {"id": "a", "line": "5", "text": "eins", "fp": "x"}):
+            with self.assertRaises(api.ApiError) as cm:
+                api.task_done(self.home, self.vid, bad)
+            self.assertEqual(cm.exception.status, 400)
 
     def test_peek_strips_header(self):
         p = api.peek_view(self.home, self.vid, "lang")

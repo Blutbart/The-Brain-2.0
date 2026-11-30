@@ -270,6 +270,14 @@ class AbnahmeStufe4Tests(unittest.TestCase):
             self.assertIn(part, planner)
 
 
+    def test_web_can_tick_tasks(self):
+        pages = (WEB / "pages.js").read_text(encoding="utf-8")
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        self.assertIn('vpath("task/done")', pages)
+        self.assertIn("fp: note.fp", pages)
+        self.assertIn("boxes.length !== list.length", pages)  # im Leser nur bei eindeutiger Zuordnung
+        self.assertIn("window.TBPages.enableTasks(content, n, pagesCtx())", app)
+
     def test_web_has_ocr_switch_and_image_hits(self):
         js = (WEB / "app.js").read_text(encoding="utf-8")
         self.assertIn("Text in Scans und Bildern erkennen", js)

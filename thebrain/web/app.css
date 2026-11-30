@@ -878,6 +878,8 @@ mark.find-hit.current { background: var(--c-orange); color: #fff; }
 .task-group h2 .muted { font: 12px var(--ui); color: var(--muted); }
 .task-list .task-box { flex: none; width: 12px; height: 12px; border: 1.5px solid var(--muted); border-radius: 3px; }
 .task-list a { flex: 1; }
+.task-list .task-check { flex: none; margin: 0; }
+.task-list li.done a, .content li.task.done { color: var(--muted); text-decoration: line-through; }
 .check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px 12px; }
 .check-grid .check { margin-bottom: 6px; }
 .review-group .pop-menu { left: auto; right: 0; }

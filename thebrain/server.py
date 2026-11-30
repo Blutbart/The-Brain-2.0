@@ -368,6 +368,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.daily_note(home, vid))
             elif sub == "edit" and m == "POST":
                 return self._open_note(vid, q("id"))
+            elif sub == "task/done" and m == "POST":
+                return self._json(200, api.task_done(home, vid, self._body()))
             elif sub == "review" and m == "POST":
                 res = api.review_set(home, vid, q("id"), self._body())
                 self._reindex_later(vid)

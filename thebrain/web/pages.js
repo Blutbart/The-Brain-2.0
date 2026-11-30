@@ -222,7 +222,22 @@
       (d.later || []).length ? group("Später", d.later, "later") : null));
   }
 
-  // --- Aufgaben (nur lesen) ---------------------------------------------------------
+  // --- Aufgaben: ansehen und abhaken (Stufe 6, K2) -------------------------------
+  // Abhaken ändert in der Datei genau ein Zeichen („[ ]“ → „[x]“), vorher Einzelsicherung im Kern.
+  async function taskDone(ctx, note, t, box, onDone) {
+    box.disabled = true;
+    try {
+      const r = await ctx.api("POST", ctx.vpath("task/done"), { id: note.id, line: t.line, text: t.text, fp: note.fp });
+      note.fp = r.fp;
+      onDone();
+      ctx.toast("Erledigt. Die Notiz wurde vorher gesichert.");
+    } catch (e) {
+      box.checked = false;
+      box.disabled = false;
+      ctx.toast(e.status === 409 ? "Die Notiz wurde inzwischen geändert. Bitte neu laden." : e.message);
+    }
+  }
+
   async function tasks(view, ctx) {
     const { el, api, vpath, errorBox, noteHref } = ctx;
     ctx.setCrumbs(["Aufgaben"]);
@@ -230,19 +245,42 @@
     let d;
     try { d = await api("GET", vpath("tasks")); } catch (e) { view.replaceChildren(errorBox(e.message, e.status === 409)); return; }
     const href = (id, text) => noteHref(id) + "?f=" + enc(text);
+    const row = (g, t) => {
+      const li = el("li", {});
+      const box = el("input", { type: "checkbox", class: "task-check", "aria-label": "Erledigt: " + t.text,
+        title: "Abhaken: setzt „[x]“ in der Datei (vorher gesichert)" });
+      box.addEventListener("change", () => {
+        if (box.checked) taskDone(ctx, g, t, box, () => { li.classList.add("done"); if (ctx.refresh) ctx.refresh(); });
+      });
+      li.append(box, el("a", { href: href(g.id, t.text) }, t.text), el("span", { class: "muted" }, "Zeile " + t.line));
+      return li;
+    };
     view.replaceChildren(el("div", { class: "panel wide" },
       el("h1", {}, "Aufgaben"),
       el("p", { class: "lead" }, d.count
         ? `${fmtNum(d.count)} offene Aufgaben („- [ ]“) in ${fmtNum(d.groups.length)} Notizen.`
         : "Keine offenen Aufgaben („- [ ]“) im Tresor."),
-      el("p", { class: "help" }, "Nur zum Ansehen. Abhaken geht in der Notiz selbst (Im Editor öffnen, ⌥⌘E). Ein Klick springt zur Stelle."),
+      el("p", { class: "help" }, "Kästchen anklicken hakt die Aufgabe ab: In der Datei wird aus „[ ]“ ein „[x]“, sonst bleibt alles gleich. Vorher legt die App eine Sicherung an. Ein Klick auf den Text springt zur Stelle."),
       d.groups.map((g) => el("section", { class: "task-group" },
         el("h2", {}, el("a", { href: noteHref(g.id), title: g.id }, g.title),
           g.folder ? el("span", { class: "muted" }, " " + g.folder) : null),
-        el("ul", { class: "plain-list task-list" }, g.tasks.map((t) => el("li", {},
-          el("span", { class: "task-box", "aria-hidden": "true" }),
-          el("a", { href: href(g.id, t.text) }, t.text),
-          el("span", { class: "muted" }, "Zeile " + t.line))))))));
+        el("ul", { class: "plain-list task-list" }, g.tasks.map((t) => row(g, t)))))));
+  }
+
+  // Im Leser: offene Kästchen anklickbar machen, wenn sie eindeutig den Aufgaben der Datei entsprechen
+  function enableTasks(content, n, ctx) {
+    const boxes = [...content.querySelectorAll("li.task > input[type=checkbox]")].filter((b) => !b.checked);
+    const list = n.tasks || [];
+    if (!n.fp || !boxes.length || boxes.length !== list.length) return;  // sonst nur anzeigen
+    boxes.forEach((box, i) => {
+      const t = { line: list[i][0], text: list[i][1] };
+      box.disabled = false;
+      box.title = "Abhaken: setzt „[x]“ in der Datei (vorher gesichert)";
+      box.setAttribute("aria-label", "Erledigt: " + t.text);
+      box.addEventListener("change", () => {
+        if (box.checked) taskDone(ctx, n, t, box, () => box.closest("li").classList.add("done"));
+      });
+    });
   }
 
   // --- Zuletzt geändert -------------------------------------------------------------
@@ -271,5 +309,5 @@
         : el("p", { class: "help" }, "Keine Änderungen in diesem Zeitraum.")));
   }
 
-  window.TBPages = { backups, review, tasks, recent, fmtDate, fmtStamp, fmtSize };
+  window.TBPages = { backups, review, tasks, enableTasks, recent, fmtDate, fmtStamp, fmtSize };
 })();

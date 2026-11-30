@@ -569,6 +569,7 @@
     content.innerHTML = n.html; // vom Kern erzeugt und bereinigt (render.py)
     const first = content.firstElementChild;
     if (first && first.tagName === "H1" && first.textContent.trim() === n.title.trim()) first.remove();
+    window.TBPages.enableTasks(content, n, pagesCtx());
     const back = el("section", { class: "backlinks" },
       el("h2", {}, n.backlinks.length ? "Verweise auf diese Notiz (" + n.backlinks.length + ")" : "Keine Verweise auf diese Notiz"),
       n.backlinks.length ? el("ul", {}, n.backlinks.map((b) => el("li", {}, el("a", { href: noteHref(b.id) }, b.title)))) : null);

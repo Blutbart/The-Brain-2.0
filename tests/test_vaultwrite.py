@@ -121,6 +121,32 @@ class HeaderFieldTests(unittest.TestCase):
         vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)
         self.assertEqual(self.get(), b"---\ntitel: A\nwiedervorlage: 2030-02-03\n---\nText\n")
 
+    def test_task_done_one_char(self):
+        src = "\ufeff---\r\ntitel: A\r\n---\r\n# A\r\n- [ ] eins\r\n  * [ ]   zwei   mit  Leer\r\nEnde".encode("utf-8")
+        fp = self.put(src)
+        new_fp = vw.set_task_done(self.root, "n.md", 6, "zwei mit Leer", fp)
+        out = self.get()
+        self.assertEqual(out, src.replace(b"* [ ]   zwei", b"* [x]   zwei"))
+        self.assertEqual(sum(1 for a, b in zip(src, out) if a != b), 1)  # genau ein Zeichen anders
+        self.assertEqual(new_fp, vw.fingerprint(self.root / "n.md"))
+        fp = vw.set_task_done(self.root, "n.md", 5, "eins", new_fp)
+        self.assertIn(b"- [x] eins\r\n", self.get())
+
+    def test_task_done_line_moved_conflict(self):
+        src = b"# A\n- [ ] eins\n- [ ] zwei\n```\n- [ ] Code\n```\n"
+        fp = self.put(src)
+        for line, text in ((2, "zwei"), (3, "eins"), (9, "eins"), (1, "A"), (5, "Code"), (2, "ein")):
+            with self.assertRaises(vw.WriteConflict, msg=(line, text)):
+                vw.set_task_done(self.root, "n.md", line, text, fp)
+        self.assertEqual(self.get(), src)
+        # Datei inzwischen geändert (eine Zeile davor eingefügt): alter Fingerabdruck passt nicht mehr
+        self.put(b"neu\n" + src)
+        with self.assertRaises(vw.WriteConflict):
+            vw.set_task_done(self.root, "n.md", 3, "zwei", fp)
+        for bad in ((0, "eins"), ("2", "eins"), (True, "eins"), (2, "")):
+            with self.assertRaises(ValueError, msg=bad):
+                vw.set_task_done(self.root, "n.md", bad[0], bad[1], vw.fingerprint(self.root / "n.md"))
+
     def test_set_field_adds_header(self):
         fp = self.put(b"# Titel\nText")
         vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)

@@ -356,7 +356,7 @@ def note_view(home, vault_id: str, note_id: str) -> dict:
         "html": r.html, "headings": [list(h) for h in r.headings], "backlinks": backlinks(db, note.id),
         "warnings": note.warnings + r.warnings,
         "review": note.review, "review_field": v.review_field, "fp": _note_fp(v, note.path),
-        "daily": _is_daily(v, note.path),
+        "daily": _is_daily(v, note.path), "tasks": [list(x) for x in note.tasks],
     }
 
 
@@ -1399,11 +1399,34 @@ def tasks_view(home, vault_id: str) -> dict:
     _vault(home, vault_id)
     db = _require_index(home, vault_id)
     groups: dict = {}
+    v = _vault(home, vault_id)
     for nid, title, line, text in open_tasks(db):
         g = groups.setdefault(nid, {"id": nid, "title": title, "folder": posixpath.dirname(nid), "tasks": []})
         g["tasks"].append({"line": line, "text": text})
+    for g in groups.values():  # Fingerabdruck zum Abhaken
+        meta = note_meta(db, g["id"])
+        g["fp"] = _note_fp(v, meta["path"]) if meta else ""
     out = sorted(groups.values(), key=lambda g: (sort_key(g["id"]), g["id"]))
     return {"groups": out, "count": sum(len(g["tasks"]) for g in out)}
+
+
+def task_done(home, vault_id: str, body, clock=None) -> dict:
+    """Body: {"id": Notiz, "line": Zeile ab 1, "text": Aufgabentext, "fp": Fingerabdruck}. Vorher Einzelsicherung."""
+    from . import backup, vaultwrite
+    if (not isinstance(body, dict) or not isinstance(body.get("id"), str) or not isinstance(body.get("text"), str)
+            or not isinstance(body.get("fp"), str) or isinstance(body.get("line"), bool)
+            or not isinstance(body.get("line"), int)):
+        raise ApiError(400, "Ungültige Anfrage.")
+    v = _vault(home, vault_id)
+    root = Path(v.path)
+    _, meta, _ = _read_note(home, vault_id, body["id"])
+    p = _disk_path(root, meta["path"])
+    if p is None or _note_fp(v, meta["path"]) != body["fp"]:
+        raise ApiError(409, "Die Datei wurde inzwischen geändert.")
+    _backup_call(backup.create_single, home, v.id, root, meta["path"], "vor Aufgabe erledigt", clock or _clock())
+    fp = _backup_call(vaultwrite.set_task_done, root, meta["path"], body["line"], body["text"], body["fp"])
+    reindex(home, vault_id, force=True)
+    return {"fp": fp, "line": body["line"]}
 
 
 PEEK_CHARS = 300
