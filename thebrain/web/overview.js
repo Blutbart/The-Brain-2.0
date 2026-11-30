@@ -43,6 +43,20 @@
     api: [["path", { d: "M4 15a4 4 0 0 1 2-7.5A6 6 0 0 1 17.5 9 3.5 3.5 0 0 1 18 16H6" }]],
     paper: [["path", { d: "M5 3h10l4 4v14H5z" }], ["path", { d: "M8 10h8M8 14h8M8 18h5" }]],
     key: [["circle", { cx: 8, cy: 15, r: 4 }], ["path", { d: "M11 12l9-9M17 6l3 3M15 8l2 2" }]],
+    // Seitenleiste und Kopfleiste
+    plus: [["path", { d: "M12 5v14M5 12h14" }]],
+    plan: [["rect", { x: 4, y: 3, width: 16, height: 18, rx: 2 }], ["path", { d: "M8 8l1.5 1.5L12 7M8 14l1.5 1.5L12 13M14 8.5h2M14 14.5h2" }]],
+    dice: [["rect", { x: 4, y: 4, width: 16, height: 16, rx: 3 }], ["circle", { cx: 9, cy: 9, r: 1 }], ["circle", { cx: 15, cy: 15, r: 1 }], ["circle", { cx: 12, cy: 12, r: 1 }]],
+    star: [["path", { d: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" }]],
+    clock: [["circle", { cx: 12, cy: 12, r: 8.5 }], ["path", { d: "M12 7.5V12l3 2" }]],
+    collapse: [["path", { d: "M7 4l5 5 5-5M7 20l5-5 5 5" }]],
+    expand: [["path", { d: "M7 9l5-5 5 5M7 15l5 5 5-5" }]],
+    cloud: [["circle", { cx: 12, cy: 12, r: 3 }], ["circle", { cx: 5, cy: 7, r: 1.6 }], ["circle", { cx: 19, cy: 8, r: 1.6 }], ["circle", { cx: 17, cy: 18, r: 1.6 }], ["circle", { cx: 6, cy: 17, r: 1.6 }], ["path", { d: "M6.4 8l3.2 2.3M17.6 9l-3.1 1.8M16 16.7l-2-2.2M7.3 16l2.4-2" }]],
+    layers: [["path", { d: "M12 3l9 5-9 5-9-5z" }], ["path", { d: "M3 13l9 5 9-5" }], ["path", { d: "M3 17.5l9 5 9-5" }]],
+    list: [["path", { d: "M8 6h13M8 12h13M8 18h13" }], ["circle", { cx: 4, cy: 6, r: 1 }], ["circle", { cx: 4, cy: 12, r: 1 }], ["circle", { cx: 4, cy: 18, r: 1 }]],
+    gear: [["circle", { cx: 12, cy: 12, r: 3 }], ["path", { d: "M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" }]],
+    check: [["circle", { cx: 12, cy: 12, r: 9 }], ["path", { d: "M7.5 12.5l3 3 6-6.5" }]],
+    dot: [["circle", { cx: 12, cy: 12, r: 8 }]],
   };
   function icon(name) {
     const s = document.createElementNS(svgNS, "svg");
@@ -798,5 +812,5 @@
     };
   }
 
-  window.TBOverview = { mount, MODES };
+  window.TBOverview = { mount, MODES, icon };
 })();

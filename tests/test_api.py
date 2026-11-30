@@ -407,6 +407,19 @@ class StateTests(unittest.TestCase):
             for fig in ("ship", "brain", "reaper", "core", "custom"):
                 self.assertEqual(state.save_state(home, {"appearance": {"figure": fig}})["appearance"]["figure"], fig)
 
+    def test_state_open_folders_clean(self):
+        with tempfile.TemporaryDirectory() as t:
+            home = Path(t) / "home"
+            root = Path(t) / "T"
+            root.mkdir()
+            vid = config.add_vault(home, root).id
+            s = state.save_state(home, {"open_folders": {vid: ["a", "a", 3, "a/b", ""], "weg": ["x"]}})
+            self.assertEqual(s["open_folders"], {vid: ["a", "a/b"]})
+            s = state.save_state(home, {"open_folders": {vid: [f"o{i}" for i in range(5000)]}})
+            self.assertEqual(len(s["open_folders"][vid]), state.MAX_OPEN_FOLDERS)
+            self.assertEqual(state.save_state(home, {"open_folders": "kaputt"})["open_folders"], {})
+            self.assertEqual(state.load_state(home)["open_folders"], {})
+
     def test_state_favorites_clean(self):
         with tempfile.TemporaryDirectory() as t:
             home = Path(t) / "home"
@@ -428,7 +441,7 @@ class StateTests(unittest.TestCase):
             self.assertEqual(state.load_state(home)["overview_mode"], "list")
             self.assertEqual(state.save_state(home, {"overview_mode": "gitter"})["overview_mode"], "cloud")
             self.assertEqual(set(state.load_state(home)),
-                             {"active_vault", "recent", "favorites", "appearance", "overview_mode"})
+                             {"active_vault", "recent", "favorites", "open_folders", "appearance", "overview_mode"})
 
     def test_state_drops_unknown_vaults_and_caps(self):
         with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as v:

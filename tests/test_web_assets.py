@@ -147,6 +147,16 @@ class AbnahmeStufe4Tests(unittest.TestCase):
         self.assertIn('"Knopf „Zufällig“ in der Seitenleiste"', app)
         self.assertIn('e.key.toLowerCase() === "r") { e.preventDefault(); randomNote(); }', app)  # ⇧⌘R bleibt
 
+    def test_a3_collapse_expand_all_remembered(self):
+        app = self.js()
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="tb-tree-tools"', html)
+        self.assertIn('"Alles einklappen"', app)
+        self.assertIn('"Alles ausklappen"', app)
+        self.assertIn("function rememberOpen()", app)
+        self.assertIn("S.ui.open_folders[S.active] = [...S.open]", app)
+        self.assertIn("window.TBOverview.icon", app)
+
 
 if __name__ == "__main__":
     unittest.main()

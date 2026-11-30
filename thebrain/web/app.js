@@ -194,6 +194,10 @@
   async function loadTree() {
     S.tree = null;
     S.titles.clear();
+    if (S.openFor !== S.active) {  // anderer Tresor: dessen gemerkte aufgeklappte Ordner
+      S.open = new Set((S.ui.open_folders && S.ui.open_folders[S.active]) || []);
+      S.openFor = S.active;
+    }
     if (!S.active) { renderTree(); return; }
     try {
       S.tree = await api("GET", vpath("tree"));
@@ -235,11 +239,11 @@
     const btn = (label, title, onclick, active) => el("button", {
       type: "button", class: "quick-btn" + (active ? " active" : ""), title, onclick,
     }, label);
-    box.replaceChildren(
+    box.replaceChildren(...[
       btn("＋ Erfassen", "Text oder Screenshot in den Posteingang (⌥⌘J)", () => { location.hash = "#/erfassen"; }, r.view === "capture"),
       btn("Vorplanung", "Vorhaben planen und Prompt erzeugen", () => { location.hash = "#/vorplanung"; }, r.view === "plans" || r.view === "plan" || r.view === "prompt"),
       appearance().random ? btn("Zufällig", "Zufällige Notiz öffnen (⇧⌘R)", randomNote) : null,
-      btn("Waisen", "Notizen ohne Verweis darauf", () => { location.hash = "#/waisen"; }, r.view === "orphans"));
+      btn("Waisen", "Notizen ohne Verweis darauf", () => { location.hash = "#/waisen"; }, r.view === "orphans")].filter(Boolean));
   }
 
   function renderSideLists() {
@@ -264,12 +268,43 @@
       section("recent", "Zuletzt geöffnet", recent, "Noch nichts geöffnet."));
   }
 
+  // Aufgeklappte Ordner je Tresor merken (gesammelt, damit schnelles Klicken nicht jedes Mal speichert)
+  let openTimer = 0;
+  function rememberOpen() {
+    if (!S.active) return;
+    if (!S.ui.open_folders) S.ui.open_folders = {};
+    S.ui.open_folders[S.active] = [...S.open];
+    clearTimeout(openTimer);
+    openTimer = setTimeout(saveUi, 400);
+  }
+  function allFolderPaths(node, out) {
+    node.folders.forEach((f) => { out.push(f.path); allFolderPaths(f, out); });
+    return out;
+  }
+  function setAllFolders(open) {
+    S.open = new Set(open && S.tree ? allFolderPaths(S.tree, []) : []);
+    rememberOpen();
+    renderTree();
+  }
+  function sideIcon(name) { return window.TBOverview.icon(name); }
+  function renderTreeTools() {
+    const box = $("tb-tree-tools");
+    if (!box) return;
+    const tool = (ic, label, onclick) => el("button", { type: "button", class: "tree-tool", title: label, "aria-label": label, onclick },
+      sideIcon(ic));
+    box.replaceChildren(
+      tool("collapse", "Alles einklappen", () => setAllFolders(false)),
+      tool("expand", "Alles ausklappen", () => setAllFolders(true)));
+    box.hidden = !S.tree;
+  }
+
   function countNotes(f) {
     return f.notes.length + f.folders.reduce((a, x) => a + countNotes(x), 0);
   }
 
   function renderTree() {
     renderSideLists();
+    renderTreeTools();
     const box = $("tb-tree");
     if (!S.tree) {
       box.replaceChildren(el("p", { class: "help t-row" }, S.active ? "Noch nicht eingelesen." : ""));
@@ -282,6 +317,7 @@
         type: "button", class: "t-row t-folder", "aria-expanded": S.open.has(f.path) ? "true" : "false",
         onclick: () => {
           if (S.open.has(f.path)) S.open.delete(f.path); else S.open.add(f.path);
+          rememberOpen();
           renderTree();
         },
       }, el("span", { class: "t-caret", "aria-hidden": "true" }, "›"), el("span", { class: "t-label" }, f.name),
@@ -305,7 +341,9 @@
 
   function expandTo(id) {
     const parts = id.split("/");
+    const before = S.open.size;
     for (let i = 1; i < parts.length; i++) S.open.add(parts.slice(0, i).join("/"));
+    if (S.open.size !== before) rememberOpen();
   }
 
   // --- Navigation -------------------------------------------------------------
