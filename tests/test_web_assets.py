@@ -50,7 +50,7 @@ class WebAssetTests(unittest.TestCase):
             text = p.read_text(encoding="utf-8")
             self.assertNotIn("style=", text, p.name)
             self.assertNotRegex(text, r"\bon[a-z]+=\"", p.name)
-        for name in ("app.js", "overview.js", "figures.js", "planner.js", "setup.js", "pages.js", "entry.js"):
+        for name in ("app.js", "overview.js", "figures.js", "planner.js", "setup.js", "pages.js", "entry.js", "runs.js"):
             js = (WEB / name).read_text(encoding="utf-8")
             self.assertNotIn("eval(", js, name)
             self.assertNotIn("confirm(", js, name)
@@ -59,7 +59,7 @@ class WebAssetTests(unittest.TestCase):
 
     def test_no_innerhtml_with_titles(self):
         # Titel und Namen nur über textContent/fillText. Ausnahmen in app.js: HTML, das der Kern erzeugt und bereinigt.
-        for name in ("overview.js", "figures.js", "planner.js", "setup.js", "pages.js", "entry.js"):
+        for name in ("overview.js", "figures.js", "planner.js", "setup.js", "pages.js", "entry.js", "runs.js"):
             text = (WEB / name).read_text(encoding="utf-8")
             self.assertNotIn("innerHTML", text, name)
             self.assertNotIn("insertAdjacentHTML", text, name)
@@ -248,6 +248,26 @@ class AbnahmeStufe4Tests(unittest.TestCase):
         pl = self.js("planner.js")
         self.assertIn('"Schlüssel hinterlegt"', pl)
         self.assertIn('window.TBOverview.icon(s.key ? "check" : "dot")', pl)
+
+
+    def test_web_has_run_page(self):
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        refs = re.findall(r'src="([^"]+)"', html)
+        self.assertLess(refs.index("/static/runs.js"), refs.index("/static/app.js"))
+        self.assertIn('id="tb-run"', html)
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        js = (WEB / "runs.js").read_text(encoding="utf-8")
+        planner = (WEB / "planner.js").read_text(encoding="utf-8")
+        for part in ('"#/lauf/"', '"#/laeufe"', "TBRuns.page", "TBRuns.list", "TBRuns.watcher", 'cmd: "runDone"'):
+            self.assertIn(part, app)
+        for part in ('"/api/runs/active"', '"/cancel"', '"/reply"', '"/terminal"', "Im Terminal fortsetzen",
+                     "Vorher/Nachher ansehen", "Antwort oder weiterer Auftrag", "Abgelehnt", "Geänderte Dateien",
+                     "Claude arbeitet …", "setTimeout(poll, 1000)", "onLeave"):
+            self.assertIn(part, js)
+        # Übergabe: Wahl Terminal/Hintergrund und Rechte-Stufe, beides geht an den Kern
+        for part in ('"Im Terminal"', '"Im Hintergrund"', '"Nur lesen"', '"Notizen bearbeiten"', '"Mit Befehlen"',
+                     "mode, level: levelSel.value"):
+            self.assertIn(part, planner)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ import Carbon.HIToolbox
 import PDFKit
 import ServiceManagement
 import UniformTypeIdentifiers
+import UserNotifications
 import WebKit
 
 private let appName = "The Brain 2.0"
@@ -112,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private var pendingFolder: (path: String, note: String)?
     private var mouseMonitor: Any?
     private var signalSources: [DispatchSourceSignal] = []
+    private var forceQuit = false   // Beenden von außen (Signal): ohne Nachfrage
 
     // MARK: Start und Ende
 
@@ -128,6 +130,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    // V18: Läuft ein Hintergrund-Lauf von Claude Code, fragt die App vor dem Beenden nach.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if forceQuit { return .terminateNow }
+        guard let active = coreRequest("GET", "/api/runs/active"),
+              let run = active["run"] as? [String: Any], let id = run["id"] as? String else { return .terminateNow }
+        showWindow()
+        let alert = NSAlert()
+        alert.messageText = "Claude arbeitet noch. Lauf abbrechen und beenden?"
+        let title = run["title"] as? String ?? ""
+        alert.informativeText = title.isEmpty ? "Der Lauf wird abgebrochen." : "„\(title)“ wird abgebrochen."
+        alert.addButton(withTitle: "Abbrechen")
+        alert.addButton(withTitle: "Beenden")
+        if alert.runModal() != .alertSecondButtonReturn { return .terminateCancel }
+        let safe = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-"))) ?? ""
+        _ = coreRequest("POST", "/api/runs/\(safe)/cancel")
+        return .terminateNow
+    }
+
+    // Kleine Anfrage an den eigenen Kern (wartet höchstens timeout Sekunden). Nur für Beenden und Läufe.
+    private func coreRequest(_ method: String, _ path: String, timeout: TimeInterval = 2) -> [String: Any]? {
+        guard ready, port != 0, !token.isEmpty, let url = URL(string: "http://127.0.0.1:\(port)\(path)") else { return nil }
+        var req = URLRequest(url: url, timeoutInterval: timeout)
+        req.httpMethod = method
+        req.httpShouldHandleCookies = false
+        req.setValue("tb_\(port)=\(token)", forHTTPHeaderField: "Cookie")
+        req.setValue("1", forHTTPHeaderField: "X-TheBrain")
+        if method == "POST" {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = Data("{}".utf8)
+        }
+        final class Box: @unchecked Sendable { var value: [String: Any]? }
+        let box = Box()
+        let sem = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: req) { data, resp, _ in
+            if let data = data, (resp as? HTTPURLResponse)?.statusCode == 200 {
+                box.value = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            }
+            sem.signal()
+        }.resume()
+        _ = sem.wait(timeout: .now() + timeout + 0.5)
+        return box.value
+    }
+
+    // K8: Lauf fertig. Ist die App nicht vorne: Dock-Symbol hüpft einmal, Marke, Mitteilung (wenn erlaubt).
+    private func runDone(title: String, status: String, notify: Bool) {
+        if NSApp.isActive { return }
+        NSApp.dockTile.badgeLabel = "1"
+        NSApp.requestUserAttention(.informationalRequest)
+        guard notify else { return }
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }  // nicht erlaubt (z. B. unsignierte App): Marke und Hüpfen bleiben
+            let content = UNMutableNotificationContent()
+            content.title = "Claude ist fertig"
+            content.body = title.isEmpty ? status : "„\(title)“ – \(status)"
+            center.add(UNNotificationRequest(identifier: "thebrain-run", content: content, trigger: nil))
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        NSApp.dockTile.badgeLabel = nil
+    }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showWindow()
@@ -179,7 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         for sig in [SIGTERM, SIGINT, SIGHUP] {
             signal(sig, SIG_IGN)
             let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
-            src.setEventHandler { NSApp.terminate(nil) }
+            src.setEventHandler { [weak self] in self?.forceQuit = true; NSApp.terminate(nil) }
             src.resume()
             signalSources.append(src)
         }
@@ -432,6 +497,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         case "closeCapture": closeCapture()
         case "restart": restartCore()
         case "setAppearance": setAppearance(body["theme"] as? String ?? "system")
+        case "runDone":
+            runDone(title: String((body["title"] as? String ?? "").prefix(200)), status: body["status"] as? String ?? "",
+                    notify: body["notify"] as? Bool ?? false)
         case "copy":
             if let text = body["text"] as? String {
                 NSPasteboard.general.clearContents()
@@ -627,6 +695,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             item("Aufgaben", #selector(openTasks)),
             item("Zuletzt geändert", #selector(openRecent)),
             item("Sicherungen", #selector(openBackups)),
+            item("Läufe", #selector(openRuns)),
             item("Waisen", #selector(openOrphans)),
             NSMenuItem.separator(),
             item("Schichten", #selector(show_layers), "1"),
@@ -690,6 +759,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @objc private func openTasks() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/aufgaben')") }
     @objc private func openRecent() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/zuletzt')") }
     @objc private func openBackups() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/sicherungen')") }
+    @objc private func openRuns() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/laeufe')") }
     @objc private func openOrphans() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/waisen')") }
 }
 

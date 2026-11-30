@@ -414,6 +414,13 @@
       return { view: "backups", id };
     }
     if (h.startsWith("#/erfassen")) return { view: "capture", mini: h.includes("klein") };
+    if (h.startsWith("#/laeufe")) return { view: "runs" };
+    if (h.startsWith("#/lauf/")) {
+      const raw = h.slice("#/lauf/".length);
+      let id;
+      try { id = decodeURIComponent(raw); } catch (e) { id = raw; }
+      return { view: "run", id };
+    }
     if (h.startsWith("#/vorplanung/")) {
       const parts = h.slice("#/vorplanung/".length).split("/");
       let id;
@@ -431,6 +438,8 @@
     target.addEventListener(type, fn);
     pageCleanup.push(() => target.removeEventListener(type, fn));
   }
+  // Aufräumen beim Verlassen der Seite (z. B. Abfrage-Zeitgeber)
+  function onLeave(fn) { pageCleanup.push(fn); }
 
   async function route() {
     const r = parseHash();
@@ -462,6 +471,7 @@
     if (r.view === "tasks") return showPage("tasks");
     if (r.view === "recent") return showPage("recent");
     if (r.view === "capture") return showCapture(r.mini);
+    if (r.view === "run" || r.view === "runs") return showRun(r);
     if (r.view === "plans" || r.view === "plan" || r.view === "prompt" || r.view === "project") return showPlanner(r);
     if (r.view === "settings") return showSettings();
     if (r.view === "appearance") return showAppearance();
@@ -928,6 +938,7 @@
       vault: () => S.vaults.find((x) => x.id === S.active) || {},
       vaultId: S.active,
       reindex: () => reindex(true, true),
+      runStarted: (id) => { if (S.runWatch) S.runWatch.started(id); },
     };
   }
   async function showPlanner(r) {
@@ -964,6 +975,26 @@
       const d = await api("GET", vpath("review"));
       if (S.counts.review !== d.count) { S.counts.review = d.count; renderQuick(); }
     } catch (e) { /* noch nicht eingelesen: keine Zahl */ }
+  }
+
+  // --- Hintergrund-Läufe (runs.js) -------------------------------------------------------
+  function runsCtx() {
+    return Object.assign(pagesCtx(), {
+      onLeave,
+      runStarted: (id) => { if (S.runWatch) S.runWatch.started(id); },
+      runChanged: () => { if (S.runWatch) S.runWatch.check(); },
+    });
+  }
+  function showRun(r) {
+    setView(el("p", { class: "help" }, "Wird geladen …"));
+    if (r.view === "runs") return window.TBRuns.list($("tb-view"), runsCtx());
+    return window.TBRuns.page($("tb-view"), runsCtx(), r.id);
+  }
+  // Ende eines Laufs: Meldung in der App; die Hülle zeigt Marke, Hüpfen und Mitteilung (K8)
+  function runEnded(run, notify) {
+    const word = window.TBRuns.STATUS[run.status] || run.status;
+    if (parseHash().view !== "run") toast("Claude: „" + run.title + "“ " + word + ".");
+    if (shell) shell.postMessage({ cmd: "runDone", title: String(run.title || ""), status: word, notify: !!notify });
   }
 
   // --- Waisen: Notizen ohne Verweis darauf -----------------------------------------
@@ -1794,6 +1825,7 @@
     }
     S.lastReindex = Date.now(); // der Kern liest beim Start ohnehin alles ein
     route();
+    if ($("tb-run") && window.TBRuns) S.runWatch = window.TBRuns.watcher(runsCtx(), $("tb-run"), runEnded);
     checkUpdate();
     pollChanges();
   }

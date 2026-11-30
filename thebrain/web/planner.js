@@ -286,11 +286,12 @@
 
   // --- Prompt aus einer Planung -----------------------------------------------------
   async function promptView(view, ctx, planId) {
-    const { el, api, vpath, toast, errorBox, copyText } = ctx;
-    let plan, settings;
+    const { el, api, vpath, toast, errorBox, copyText, segmented } = ctx;
+    let plan, settings, cc;
     try {
-      [plan, settings] = await Promise.all([
-        api("GET", vpath("plan?id=" + encodeURIComponent(planId))), api("GET", "/api/prompt")]);
+      [plan, settings, cc] = await Promise.all([
+        api("GET", vpath("plan?id=" + encodeURIComponent(planId))), api("GET", "/api/prompt"),
+        api("GET", "/api/claude-code").catch(() => ({}))]);
     } catch (e) { view.replaceChildren(errorBox(e.message, false)); return; }
     const planHref = "#/vorplanung/" + encodeURIComponent(plan.id);
     ctx.setCrumbs(["Vorplanung", plan.title, "Prompt"]);
@@ -328,13 +329,36 @@
     }
     profileSel.addEventListener("change", build);
 
+    // Stufe 6: im Terminal oder im Hintergrund, mit Rechte-Stufe (V11). Die letzte Wahl merkt sich der Kern.
+    const LEVEL_HELP = {
+      lesen: "Claude liest nur im Ordner und antwortet. Es wird nichts geändert.",
+      bearbeiten: "Claude darf Dateien im Ordner lesen und ändern, aber keine Befehle ausführen.",
+      befehle: "Claude darf zusätzlich Befehle ausführen. Riskante Befehle lehnt Claude Code selbst ab.",
+    };
+    let mode = cc.handoff_mode === "background" ? "background" : "terminal";
+    const levelSel = el("select", { "aria-label": "Rechte im Hintergrund" },
+      [["lesen", "Nur lesen"], ["bearbeiten", "Notizen bearbeiten"], ["befehle", "Mit Befehlen"]].map(([v, t]) =>
+        el("option", { value: v, selected: v === (cc.handoff_level || "bearbeiten") }, t)));
+    const levelHelp = el("p", { class: "help handoff-help" });
+    const modeSeg = segmented([["terminal", "Im Terminal"], ["background", "Im Hintergrund"]], mode,
+      (v) => { mode = v; drawMode(); }, null, "Art der Übergabe");
+    function drawMode() {
+      const bg = mode === "background";
+      levelSel.hidden = !bg;
+      levelHelp.textContent = bg ? LEVEL_HELP[levelSel.value] + " Was eine Rückfrage bräuchte, wird abgelehnt und danach aufgelistet."
+        : "Claude Code startet sichtbar im Terminal; dort beantwortest du Rückfragen selbst.";
+    }
+    levelSel.addEventListener("change", drawMode);
+    drawMode();
     const askBox = el("div", { class: "confirm", hidden: true });
     async function handoff(skipBackup) {
       askBox.hidden = true;
-      status.textContent = skipBackup ? "Terminal wird geöffnet …" : "Sicherung und Terminal …";
+      const bg = mode === "background";
+      status.textContent = bg ? (skipBackup ? "Claude startet im Hintergrund …" : "Sicherung und Start im Hintergrund …")
+        : (skipBackup ? "Terminal wird geöffnet …" : "Sicherung und Terminal …");
       try {
         const r = await api("POST", vpath("plan/handoff?id=" + encodeURIComponent(plan.id)),
-          { prompt: out.value, target: targetSel.value, skip_backup: skipBackup === true });
+          { prompt: out.value, target: targetSel.value, skip_backup: skipBackup === true, mode, level: levelSel.value });
         if (r.ask === "too_large") {
           status.textContent = "";
           const mb = (r.size / 1024 / 1024).toLocaleString("de-DE", { maximumFractionDigits: 0 });
@@ -344,6 +368,11 @@
               el("button", { type: "button", class: "btn danger", onclick: () => handoff(true) }, "Ohne Sicherung übergeben"),
               el("button", { type: "button", class: "btn", onclick: () => { askBox.hidden = true; } }, "Abbrechen")));
           askBox.hidden = false;
+          return;
+        }
+        if (r.mode === "background") {
+          if (ctx.runStarted) ctx.runStarted(r.run);
+          location.hash = "#/lauf/" + encodeURIComponent(r.run);
           return;
         }
         status.textContent = "Claude Code startet im Terminal in „" + r.folder + "“." +
@@ -372,8 +401,11 @@
       out, info, sources,
       el("div", { class: "row" },
         el("button", { type: "button", class: "btn primary", onclick: () => copyText(out.value, "Prompt") }, "Kopieren"),
-        el("button", { type: "button", class: "btn", onclick: () => handoff(false) }, "An Claude Code übergeben"), targetSel,
         sharpenBtn),
+      el("h2", {}, "An Claude Code übergeben"),
+      el("div", { class: "row handoff-row" }, modeSeg.node, levelSel, targetSel,
+        el("button", { type: "button", class: "btn", onclick: () => handoff(false) }, "Übergeben")),
+      levelHelp,
       settings.key ? null : el("p", { class: "help" }, "„Mit Claude schärfen“ braucht einen API-Schlüssel (Einstellungen → Prompt-Profile). Kopieren und Übergeben gehen ohne."),
       askBox, status, sharpenBox));
     build();

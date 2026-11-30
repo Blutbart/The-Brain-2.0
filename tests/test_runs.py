@@ -376,7 +376,7 @@ class RunRouteTests(unittest.TestCase):
 
     def test_run_routes(self):
         st, res = self.c.json("GET", "/api/runs/active")
-        self.assertEqual((st, res), (200, {"run": None}))
+        self.assertEqual((st, res), (200, {"run": None, "notify": True}))
         st, res = self.c.json("POST", f"/api/v/{self.vid}/plan/handoff?id=Plan%20A",
                               {"prompt": "Los", "target": "vault", "mode": "background", "level": "lesen"})
         self.assertEqual(st, 200, res)

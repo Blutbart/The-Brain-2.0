@@ -190,6 +190,8 @@
       el("div", { class: "field" }, el("span", {}, "KI für Einträge"), engineSeg.node,
         el("small", {}, "Die Claude-API braucht einen Schlüssel (Prompt-Profile) und kostet je Anfrage. Fehlt Claude Code, bietet die App die API an.")),
       el("h2", {}, "Im Hintergrund"),
+      el("p", { class: "help" }, "Einen Lauf startest du in der Vorplanung: Prompt → An Claude Code übergeben → Im Hintergrund. ",
+        el("a", { href: "#/laeufe" }, "Läufe ansehen")),
       el("label", { class: "field" }, el("span", {}, "Höchstdauer eines Laufs (Minuten)"), minutes,
         el("small", {}, "5 bis 120. Danach bricht die App den Lauf ab.")),
       el("label", { class: "check" }, notify, el("span", {}, "Mitteilung, wenn ein Lauf fertig ist (wenn macOS es erlaubt)")),

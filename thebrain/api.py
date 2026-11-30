@@ -1030,13 +1030,15 @@ def runs_list(home) -> dict:
 
 
 def runs_active(home) -> dict:
-    from . import runs
+    """Laufender Lauf (für Seitenleiste und Hülle) und ob die Hülle bei Ende eine Mitteilung zeigen soll."""
+    from . import runs, settings
     run = runs.active()
-    if run is None:
-        return {"run": None}
-    s = run.summary()
-    s.pop("result", None)
-    return {"run": s}
+    out = {"run": None, "notify": settings.load(home)["notify"]}
+    if run is not None:
+        s = run.summary()
+        s.pop("result", None)
+        out["run"] = s
+    return out
 
 
 def run_status(home, run_id: str, since) -> dict:

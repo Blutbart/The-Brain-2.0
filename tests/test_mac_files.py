@@ -126,5 +126,25 @@ class MacFilesTests(unittest.TestCase):
         self.assertIn("goForward()", monitor)
 
 
+    def test_swift_asks_before_quit_with_run(self):
+        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
+        build = (MAC / "build.sh").read_text(encoding="utf-8")
+        quit_fn = swift.split("func applicationShouldTerminate(")[1].split("private func coreRequest(")[0]
+        self.assertIn('coreRequest("GET", "/api/runs/active")', quit_fn)
+        self.assertIn("Claude arbeitet noch. Lauf abbrechen und beenden?", quit_fn)
+        self.assertIn(".terminateCancel", quit_fn)
+        self.assertIn("/cancel", quit_fn)
+        self.assertIn("if forceQuit { return .terminateNow }", quit_fn)  # Abmelden/Signal: ohne Nachfrage
+        # Anfrage an den eigenen Kern mit Cookie und Schreib-Kopfzeile, ohne fremde Cookies
+        req = swift.split("private func coreRequest(")[1].split("private func runDone(")[0]
+        for part in ('"http://127.0.0.1:\\(port)', 'tb_\\(port)=\\(token)', '"X-TheBrain"', "httpShouldHandleCookies = false"):
+            self.assertIn(part, req)
+        # K8: Marke, Hüpfen, Mitteilung; Menü „Läufe“
+        for part in ('case "runDone"', "dockTile.badgeLabel", "requestUserAttention(.informationalRequest)",
+                     "UNUserNotificationCenter", 'item("Läufe", #selector(openRuns))', "go('#/laeufe')"):
+            self.assertIn(part, swift)
+        self.assertIn("-framework UserNotifications", build)
+
+
 if __name__ == "__main__":
     unittest.main()

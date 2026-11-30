@@ -895,3 +895,27 @@ mark.find-hit.current { background: var(--c-orange); color: #fff; }
 .entry-diff pre { max-height: 360px; overflow: auto; }
 .entry-hint { color: var(--muted); font-style: italic; margin: 0 0 10px; }
 .note-act.entry-btn { color: var(--accent); }
+
+/* Stufe 6: Hintergrund-Läufe */
+.handoff-row select[hidden] { display: none; }
+.handoff-help { margin-top: 4px; }
+.run-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font: 13px var(--ui); color: var(--muted); margin: -4px 0 12px; }
+.run-folder { max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-status.run-done { background: color-mix(in srgb, var(--c-green) 16%, transparent); color: var(--c-green); }
+.run-status.run-error, .run-status.run-timeout { background: color-mix(in srgb, var(--c-red) 14%, transparent); color: var(--c-red); }
+.run-status.run-cancelled { background: color-mix(in srgb, var(--c-grey) 18%, transparent); color: var(--muted); }
+.run-log { border: 1px solid var(--line); border-radius: 10px; background: var(--raised); padding: 10px 14px; max-height: 50vh; overflow: auto; font: 14px/1.5 var(--ui); }
+.run-log:empty::before { content: "Noch nichts."; color: var(--muted); }
+.run-text { margin: 6px 0; white-space: pre-wrap; }
+.run-tool { margin: 2px 0; color: var(--muted); font: 12.5px var(--mono, ui-monospace, monospace); }
+.run-tool::before { content: "› "; }
+.run-note { margin: 6px 0; color: var(--c-orange); font-style: italic; }
+.run-result { white-space: pre-wrap; font: 14px/1.55 var(--ui); padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--raised); border-radius: 0 8px 8px 0; }
+.run-reply { margin-top: 18px; }
+.run-row a:first-child { font-weight: 600; }
+.run-pulse { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; animation: run-pulse 1.4s ease-in-out infinite; }
+@keyframes run-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .run-pulse { animation: none; } }
+.side-run { padding: 6px 12px; border-top: 1px solid var(--line); }
+.run-hint { display: flex; align-items: center; gap: 8px; font: 13px var(--ui); color: var(--accent); text-decoration: none; }
+.run-hint:hover { text-decoration: underline; }
