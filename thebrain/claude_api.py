@@ -53,11 +53,10 @@ def parse_response(data: dict) -> str:
     return text.strip() + "\n"
 
 
-def sharpen(key: str, model: str, prompt: str, urlopen=urllib.request.urlopen) -> str:
-    req = build_request(key, model, prompt)
+def _post(req, key: str, urlopen) -> dict:
     try:
         with urlopen(req, timeout=TIMEOUT) as r:
-            data = json.loads(r.read().decode("utf-8"))
+            return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         detail = ""
         try:
@@ -70,4 +69,38 @@ def sharpen(key: str, model: str, prompt: str, urlopen=urllib.request.urlopen) -
     except (urllib.error.URLError, OSError, ValueError) as e:
         reason = getattr(e, "reason", e)
         raise ApiCallError(_clean(f"Die Claude-API ist nicht erreichbar: {reason}", key)) from None
-    return parse_response(data)
+
+
+def sharpen(key: str, model: str, prompt: str, urlopen=urllib.request.urlopen) -> str:
+    return parse_response(_post(build_request(key, model, prompt), key, urlopen))
+
+
+def build_json_request(key: str, model: str, system: str, prompt: str, schema: dict) -> urllib.request.Request:
+    """Anfrage mit strukturierter Ausgabe (output_config.format = json_schema)."""
+    body = {
+        "model": model,
+        "max_tokens": MAX_TOKENS,
+        "system": system,
+        "messages": [{"role": "user", "content": prompt}],
+        "output_config": {"format": {"type": "json_schema", "schema": schema}},
+    }
+    return urllib.request.Request(
+        URL, data=json.dumps(body).encode("utf-8"), method="POST",
+        headers={"content-type": "application/json", "x-api-key": key, "anthropic-version": API_VERSION})
+
+
+def ask_json(key: str, model: str, system: str, prompt: str, schema: dict, urlopen=urllib.request.urlopen) -> dict:
+    """Fragt Claude und liefert die Antwort als Objekt nach dem Schema. Fehler → ApiCallError."""
+    data = _post(build_json_request(key, model, system, prompt, schema), key, urlopen)
+    if data.get("stop_reason") == "refusal":
+        raise ApiCallError("Claude hat die Anfrage abgelehnt.")
+    if data.get("stop_reason") == "max_tokens":
+        raise ApiCallError("Die Antwort von Claude war zu lang und wurde abgeschnitten.")
+    text = "".join(b.get("text", "") for b in data.get("content", []) if isinstance(b, dict) and b.get("type") == "text")
+    try:
+        out = json.loads(text)
+    except ValueError:
+        raise ApiCallError("Claude hat kein gültiges JSON geliefert.") from None
+    if not isinstance(out, dict):
+        raise ApiCallError("Claude hat kein gültiges JSON geliefert.")
+    return out

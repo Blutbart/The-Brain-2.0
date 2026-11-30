@@ -37,19 +37,19 @@ class FindTests(unittest.TestCase):
         def which(p):
             asked.append(p)
             return p == "/usr/local/bin/claude"
-        found = claude_code.find_claude({}, which=which, runner=lambda a: (1, ""), expand=lambda p: p.replace("~", "/H"))
+        found = claude_code.find_claude({}, which=which, runner=lambda a, i=None: (1, ""), expand=lambda p: p.replace("~", "/H"))
         self.assertEqual(found, "/usr/local/bin/claude")
         self.assertEqual(asked, ["/H/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"])
         # nichts an den üblichen Orten: Anmelde-Shell
         calls = []
 
-        def runner(args):
+        def runner(args, inp=None):
             calls.append(args)
             return 0, "/x/y/claude\n"
         found = claude_code.find_claude({}, which=lambda p: p == "/x/y/claude", runner=runner)
         self.assertEqual(found, "/x/y/claude")
         self.assertEqual(calls, [["/bin/zsh", "-lc", "command -v claude"]])
-        self.assertIsNone(claude_code.find_claude({}, which=lambda p: False, runner=lambda a: (1, "")))
+        self.assertIsNone(claude_code.find_claude({}, which=lambda p: False, runner=lambda a, i=None: (1, "")))
 
     def test_find_claude_settings_first(self):
         asked = []
@@ -69,7 +69,7 @@ class FindTests(unittest.TestCase):
     def test_version(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(claude_code.version(make_fake(Path(d))), "2.1.332")
-        self.assertEqual(claude_code.version("/x", runner=lambda a: (1, "")), "")
+        self.assertEqual(claude_code.version("/x", runner=lambda a, i=None: (1, "")), "")
 
     def test_settings_clean_and_check(self):
         with tempfile.TemporaryDirectory() as d:

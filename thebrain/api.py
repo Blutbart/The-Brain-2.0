@@ -346,7 +346,17 @@ def note_view(home, vault_id: str, note_id: str) -> dict:
         "html": r.html, "headings": [list(h) for h in r.headings], "backlinks": backlinks(db, note.id),
         "warnings": note.warnings + r.warnings,
         "review": note.review, "review_field": v.review_field, "fp": _note_fp(v, note.path),
+        "daily": _is_daily(v, note.path),
     }
+
+
+_DAILY_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.md$", re.IGNORECASE)
+
+
+def _is_daily(v, rel: str) -> bool:
+    """Tagesnotiz: Name JJJJ-MM-TT.md im Ordner der Tagesnotizen (leer = Posteingang)."""
+    folder = v.daily_dir or v.inbox_dir
+    return posixpath.dirname(rel) == (folder or "") and bool(_DAILY_NAME.match(posixpath.basename(rel)))
 
 
 def _note_fp(v, rel: str) -> str:
@@ -1235,3 +1245,155 @@ def recent_view(home, vault_id: str, days, now=None) -> dict:
     rows = recent_notes(db, t - d * 86_400)
     return {"days": d, "notes": [{"id": r[0], "title": r[1], "mtime": r[2], "folder": posixpath.dirname(r[0])}
                                  for r in rows]}
+
+
+# --- Claude Code (Einstellungen) -------------------------------------------------------------
+def claude_path(home, runner=None, remember: bool = True):
+    """Gefundener Pfad zu Claude Code (V1) oder None. Ein neuer Fund wird gemerkt."""
+    from . import claude_code, settings
+    s = settings.load(home)
+    found = claude_code.find_claude(s, runner=runner or claude_code.default_runner)
+    if found and remember and not s["claude_path"] and found != s["claude_found"]:
+        try:
+            settings.save(home, {"claude_found": found}, trusted=True)
+        except OSError:
+            pass
+    return found
+
+
+def claude_code_view(home, runner=None, check: bool = False) -> dict:
+    """Einstellungen → Claude Code: Pfad, Version (nur bei „Prüfen“), KI für Einträge, Übergabe."""
+    from . import claude_code, keychain, settings
+    s = settings.load(home)
+    path = claude_path(home, runner)
+    out = {k: s[k] for k in ("claude_path", "entry_engine", "handoff_mode", "handoff_level", "run_minutes", "notify",
+                             "entry_time")}
+    out.update({"found": path or "", "version": "", "key": keychain.has_key(keychain.run if runner is None else runner)})
+    if path and check:
+        out["version"] = claude_code.version(path, runner or claude_code.default_runner)
+    return out
+
+
+def claude_code_save(home, body, runner=None) -> dict:
+    from . import settings
+    try:
+        settings.save(home, body)
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    return claude_code_view(home, runner)
+
+
+# --- Eintrag einarbeiten ---------------------------------------------------------------------
+ENTRY_TIMEOUT = 180
+ENTRY_ARGS = ["--output-format", "json", "--json-schema", None, "--tools", "", "--no-session-persistence",
+              "--permission-prompts", "none"]
+_entry_jobs: dict = {}  # Kennung der Oberfläche → laufender Claude-Code-Prozess (für „Abbrechen“)
+_entry_guard = threading.Lock()
+
+
+def _entry_call(fn, *args, **kw):
+    from . import backup, claude_api, claude_code, entry, keychain, vaultwrite
+    try:
+        return fn(*args, **kw)
+    except entry.ProposalGone as e:
+        raise ApiError(410, str(e)) from None
+    except entry.EntryError as e:
+        raise ApiError(422, str(e)) from None
+    except vaultwrite.WriteConflict as e:
+        raise ApiError(409, str(e)) from None
+    except keychain.KeychainError as e:
+        raise ApiError(409, str(e)) from None
+    except (claude_code.ClaudeCodeError, claude_api.ApiCallError) as e:
+        raise ApiError(502, str(e)) from None
+    except backup.BackupTooLarge as e:
+        raise ApiError(500, str(e)) from None
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    except OSError as e:
+        raise ApiError(500, f"Dateifehler: {e.strerror or e}") from None
+
+
+def _entry_ask(home, engine: str, job, runner=None, urlopen=None):
+    """Liefert ask(prompt, schema, system, cwd) für Claude Code oder die API."""
+    import urllib.request
+    from . import claude_api, claude_code, entry, keychain, prompt
+    if engine == "api":
+        key = _entry_call(keychain.get_key, runner or keychain.run)
+        model = prompt.load_settings(home)["model"]
+        return lambda text, schema, system, cwd: claude_api.ask_json(key, model, system, text, schema,
+                                                                     urlopen or urllib.request.urlopen)
+    path = claude_path(home, runner)
+    if not path:
+        return None
+
+    def ask(text, schema, system, cwd):
+        args = list(ENTRY_ARGS)
+        args[args.index(None)] = json.dumps(schema, separators=(",", ":"))
+
+        def register(proc):
+            if job:
+                with _entry_guard:
+                    _entry_jobs[job] = proc
+        try:
+            data = claude_code.run_json(path, cwd, system + "\n\n" + text, args, ENTRY_TIMEOUT, on_start=register)
+        finally:
+            if job:
+                with _entry_guard:
+                    _entry_jobs.pop(job, None)
+        return entry.parse_json_answer(data)
+    return ask
+
+
+def _job(body):
+    j = body.get("job") if isinstance(body, dict) else None
+    return j if isinstance(j, str) and re.match(r"^[A-Za-z0-9_-]{8,64}$", j) else None
+
+
+def entry_propose(home, vault_id: str, note_id: str, body, runner=None, urlopen=None, clock=None) -> dict:
+    """Body: {"entry", "with_time", "engine"?: claude_code|api, "job"?}. Fehlt Claude Code → {"ask": "no_claude"}."""
+    from . import entry, keychain, settings
+    v = _vault(home, vault_id)
+    if not isinstance(body, dict):
+        raise ApiError(400, "Ungültige Anfrage.")
+    _, meta, _ = _read_note(home, vault_id, note_id)
+    engine = body.get("engine") if body.get("engine") in settings.ENGINES else settings.load(home)["entry_engine"]
+    ask = _entry_ask(home, engine, _job(body), runner, urlopen)
+    if ask is None:
+        return {"ask": "no_claude", "key": keychain.has_key(runner or keychain.run)}
+    res = _entry_call(entry.propose, home, v.id, Path(v.path), meta["path"], body.get("entry"),
+                      body.get("with_time") is True, ask, clock or _clock())
+    res["engine"] = engine
+    return res
+
+
+def entry_accept(home, vault_id: str, note_id: str, body, clock=None) -> dict:
+    from . import entry
+    v = _vault(home, vault_id)
+    if not isinstance(body, dict) or not isinstance(body.get("expected"), str):
+        raise ApiError(400, "Ungültige Anfrage.")
+    _read_note(home, vault_id, note_id)
+    return _entry_call(entry.accept, home, v.id, Path(v.path), body.get("id"), body["expected"], clock or _clock())
+
+
+def entry_append(home, vault_id: str, note_id: str, body, clock=None) -> dict:
+    from . import entry
+    v = _vault(home, vault_id)
+    if not isinstance(body, dict):
+        raise ApiError(400, "Ungültige Anfrage.")
+    _, meta, _ = _read_note(home, vault_id, note_id)
+    return _entry_call(entry.append, home, v.id, Path(v.path), meta["path"], body.get("entry"),
+                       body.get("with_time") is True, body.get("expected"), clock or _clock())
+
+
+def entry_cancel(home, body) -> dict:
+    """Bricht einen laufenden Vorschlag ab (job) oder verwirft einen fertigen (id)."""
+    from . import claude_code, entry
+    job = _job(body)
+    if job:
+        with _entry_guard:
+            proc = _entry_jobs.pop(job, None)
+        if proc is not None:
+            claude_code.stop_group(proc, grace=2)
+    if isinstance(body, dict) and isinstance(body.get("id"), str):
+        entry.cancel(body["id"])
+    return {"ok": True}

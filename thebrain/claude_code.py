@@ -57,7 +57,7 @@ def find_claude(settings: dict, which=_executable, runner=default_runner, expand
     for p in candidates:
         if which(p):
             return p
-    code, out = runner(list(LOGIN_SHELL))
+    code, out = runner(list(LOGIN_SHELL), None)
     if code == 0:
         for line in (out or "").splitlines():
             line = line.strip()
@@ -68,7 +68,7 @@ def find_claude(settings: dict, which=_executable, runner=default_runner, expand
 
 def version(path: str, runner=default_runner) -> str:
     """Versionsnummer wie „2.1.332“ oder "" (nicht ermittelbar)."""
-    code, out = runner([path, "--version"])
+    code, out = runner([path, "--version"], None)
     m = _VERSION.search(out or "") if code == 0 else None
     return m.group(1) if m else ""
 
@@ -132,6 +132,24 @@ def kill_group(proc, grace: float = KILL_GRACE) -> None:
         pass
     proc.wait()
     close_pipes(proc)
+
+
+def stop_group(proc, grace: float = KILL_GRACE) -> None:
+    """Wie kill_group, aber ohne zu warten (für einen anderen Faden, der den Prozess liest):
+    SIGTERM an die Gruppe sofort, SIGKILL nach grace Sekunden, falls dann noch jemand lebt."""
+    import threading
+    if proc.pid == os.getpgid(0):
+        return
+
+    def send(sig):
+        try:
+            os.killpg(proc.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+    send(signal.SIGTERM)
+    t = threading.Timer(grace, send, args=(signal.SIGKILL,))
+    t.daemon = True
+    t.start()
 
 
 def close_pipes(proc) -> None:

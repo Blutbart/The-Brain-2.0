@@ -234,6 +234,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.claude_key_set(home, self._body(), self.server.runner))
             if m == "DELETE":
                 return self._json(200, api.claude_key_delete(home, self.server.runner))
+        if path == "/api/claude-code":
+            if m == "GET":
+                return self._json(200, api.claude_code_view(home, self.server.runner))
+            if m == "PUT":
+                return self._json(200, api.claude_code_save(home, self._body(), self.server.runner))
+        if path == "/api/claude-code/check" and m == "POST":
+            return self._json(200, api.claude_code_view(home, self.server.runner, check=True))
+        if path == "/api/entry/cancel" and m == "POST":
+            return self._json(200, api.entry_cancel(home, self._body()))
         if path == "/api/claude/sharpen" and m == "POST":
             return self._json(200, api.claude_sharpen(home, self._body(), self.server.runner, self.server.urlopen))
         if path == "/api/setup/templates" and m == "GET":
@@ -284,6 +293,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.plan_add_image(home, vid, q("id"), self._raw))
             elif sub == "capture" and m == "POST":
                 res = api.capture_note(home, vid, self._body())
+                self._reindex_later(vid)
+                return self._json(200, res)
+            elif sub == "entry/propose" and m == "POST":
+                return self._json(200, api.entry_propose(home, vid, q("id"), self._body(), self.server.runner,
+                                                         self.server.urlopen))
+            elif sub == "entry/accept" and m == "POST":
+                res = api.entry_accept(home, vid, q("id"), self._body())
+                self._reindex_later(vid)
+                return self._json(200, res)
+            elif sub == "entry/append" and m == "POST":
+                res = api.entry_append(home, vid, q("id"), self._body())
                 self._reindex_later(vid)
                 return self._json(200, res)
             elif sub == "reveal" and m == "POST":
