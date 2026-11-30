@@ -485,8 +485,7 @@
     if (r.view === "paperless" || r.view === "paperlessDoc") {
       setView(el("p", { class: "help" }, "Wird geladen …"));
       return r.view === "paperless" ? window.TBPaperless.page($("tb-view"), paperlessCtx(), r.q)
-        : window.TBPaperless.doc ? window.TBPaperless.doc($("tb-view"), paperlessCtx(), r.id)
-          : setView(errorBox("Diese Seite gibt es noch nicht.", false));
+        : window.TBPaperless.doc($("tb-view"), paperlessCtx(), r.id);
     }
     if (r.view === "plans" || r.view === "plan" || r.view === "prompt" || r.view === "project") return showPlanner(r);
     if (r.view === "settings") return showSettings();
@@ -1807,6 +1806,12 @@
       if (file) {
         e.preventDefault();
         openFile(file);
+        return;
+      }
+      const pl = e.target.closest("a.paperless[data-paperless]");
+      if (pl) {  // K5: Verweis auf Paperless öffnet das Dokument in der App
+        e.preventDefault();
+        location.hash = "#/paperless/" + encodeURIComponent(pl.dataset.paperless);
         return;
       }
       const a = e.target.closest("a.ext");

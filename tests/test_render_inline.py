@@ -177,6 +177,26 @@ class InlineTests(unittest.TestCase):
             self.assertLess(time.perf_counter() - t0, 10, text[:10])
 
 
+class PaperlessLinkTests(unittest.TestCase):
+    def test_render_marks_paperless_link(self):
+        ctx = RenderContext(source_id="n", links=LinkIndex(NOTES, ASSETS), file_base="/api/v/t/file/",
+                            paperless_url="http://nas.local:8000")
+        h = render_markdown("[Rechnung](http://nas.local:8000/documents/42/details) und "
+                            "http://nas.local:8000/documents/7/ und <http://nas.local:8000/documents/9>"
+                            " und http://nas.local:8000/dashboard und http://andere.local/documents/5/", ctx).html
+        self.assertIn('class="ext paperless" href="http://nas.local:8000/documents/42/details" data-paperless="42"', h)
+        self.assertIn('data-paperless="7"', h)
+        self.assertIn('data-paperless="9"', h)
+        self.assertEqual(h.count("data-paperless"), 3)
+        self.assertIn('<a class="ext" href="http://nas.local:8000/dashboard"', h)
+        self.assertIn('<a class="ext" href="http://andere.local/documents/5/"', h)
+        # ohne eingestellte Adresse bleibt alles ein normaler Verweis
+        self.assertNotIn("data-paperless", R("[R](http://nas.local:8000/documents/42/details)"))
+        # nicht über ein Präfix täuschbar
+        h = render_markdown("http://nas.local:8000/documents/12abc http://nas.local:80001/documents/3/", ctx).html
+        self.assertNotIn("data-paperless", h)
+
+
 if __name__ == "__main__":
     unittest.main()
 

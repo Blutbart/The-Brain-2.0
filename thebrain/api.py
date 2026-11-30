@@ -311,10 +311,18 @@ def _read_note(home, vault_id: str, note_id: str):
     return db, meta, parse_note(meta["path"], raw, v.title_keys, v.tag_keys, review_key=v.review_field)
 
 
-def _render(db: Path, vault_id: str, note):
+def _render(db: Path, vault_id: str, note, home=None):
     ctx = RenderContext(source_id=note.id, links=load_link_index(db),
-                        file_base=f"/api/v/{quote(vault_id, safe='')}/file/")
+                        file_base=f"/api/v/{quote(vault_id, safe='')}/file/",
+                        paperless_url=_paperless_base(home) if home is not None else "")
     return render_markdown(note.body, ctx)
+
+
+def _paperless_base(home) -> str:
+    """Adresse von Paperless, wenn eingeschaltet (für Verweise in Notizen, K5)."""
+    from . import paperless
+    s = paperless.load_settings(home)
+    return s["url"] if s["enabled"] else ""
 
 
 WORDS_PER_MINUTE = 200
@@ -335,7 +343,7 @@ def wikilink_for(note_id: str, all_ids) -> str:
 
 def note_view(home, vault_id: str, note_id: str) -> dict:
     db, _, note = _read_note(home, vault_id, note_id)
-    r = _render(db, vault_id, note)
+    r = _render(db, vault_id, note, home)
     v = _vault(home, vault_id)
     return {
         "words": note.words, "minutes": reading_minutes(note.words),
@@ -473,7 +481,7 @@ def _excerpt(body_html: str) -> str:
 def preview_view(home, vault_id: str, note_id: str) -> dict:
     """Kurzansicht für die Wolke: Anfang der Notiz als reiner Text und Verweise in beide Richtungen."""
     db, meta, note = _read_note(home, vault_id, note_id)
-    body = _render(db, vault_id, note).html
+    body = _render(db, vault_id, note, home).html
     g = _graph(home, vault_id) or {}
     labels = {c["id"]: c["label"] for c in g.get("clusters", [])}
     return {"id": note.id, "title": note.title, "path": note.path,
@@ -1580,6 +1588,88 @@ def paperless_inbox_count(home, runner=None, fetch=None) -> dict:
         return {"enabled": False, "count": 0}
     c = paperless_client(home, runner, fetch)
     return {"enabled": True, "count": _paperless_call(c.inbox_count)}
+
+
+def _doc_id(value) -> int:
+    try:
+        i = int(str(value))
+    except (TypeError, ValueError):
+        raise ApiError(404, "Unbekanntes Dokument.") from None
+    if i <= 0 or i > 10 ** 12:
+        raise ApiError(404, "Unbekanntes Dokument.")
+    return i
+
+
+def paperless_doc(home, doc_id, runner=None, fetch=None) -> dict:
+    """Ein Dokument mit Daten, Notizen und Verweis zum Kopieren (V25, K5)."""
+    c = paperless_client(home, runner, fetch)
+    d = _paperless_call(c.document, _doc_id(doc_id))
+    title = re.sub(r"[\[\]\n\r]", " ", d["title"] or "Dokument").strip()
+    d["copy_link"] = f"[{title}]({d['link']})"
+    return d
+
+
+def paperless_preview(home, doc_id, runner=None, fetch=None):
+    """Archivierte PDF über den Kern (die Oberfläche sieht nie Token oder Adresse mit Token)."""
+    from . import paperless
+    c = paperless_client(home, runner, fetch)
+    return _paperless_call(c.preview, _doc_id(doc_id), paperless.PREVIEW_MAX)
+
+
+def paperless_similar(home, doc_id, runner=None, fetch=None) -> dict:
+    c = paperless_client(home, runner, fetch)
+    return _paperless_call(c.similar, _doc_id(doc_id))
+
+
+OPEN_CACHE_MAX = 200 * 1024 * 1024
+
+
+def _open_cache_dir(home) -> Path:
+    d = Path(home) / "paperless-vorschau"
+    d.mkdir(parents=True, exist_ok=True)
+    os.chmod(d, 0o700)
+    return d
+
+
+def _prune_open_cache(d: Path, limit: int, keep: Path) -> None:
+    files = sorted((p for p in d.iterdir() if p.is_file() and not p.is_symlink()), key=lambda p: p.stat().st_mtime)
+    total = sum(p.stat().st_size for p in files)
+    for p in files:
+        if total <= limit:
+            break
+        if p == keep:
+            continue
+        total -= p.stat().st_size
+        try:
+            p.unlink()
+        except OSError:
+            pass
+
+
+def paperless_open(home, doc_id, opener, runner=None, fetch=None, limit: int = OPEN_CACHE_MAX) -> dict:
+    """„In Vorschau öffnen“: Datei in den Zwischenspeicher der App-Daten (höchstens 200 MB, älteste fallen weg)."""
+    i = _doc_id(doc_id)
+    data, ctype = paperless_preview(home, i, runner, fetch)
+    c = paperless_client(home, runner, fetch)
+    try:
+        title = _paperless_call(c.document, i)["title"]
+    except ApiError:
+        title = ""
+    name = re.sub(r"[^\w .-]", "_", unicodedata.normalize("NFC", title or ""))[:60].strip(" .") or "Dokument"
+    ext = ".pdf" if ctype == "application/pdf" else (mimetypes.guess_extension(ctype) or ".bin")
+    d = _open_cache_dir(home)
+    p = d / f"paperless-{i} {name}{ext}"
+    tmp = d / f".paperless-{i}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.replace(tmp, p)
+    _prune_open_cache(d, limit, p)
+    try:
+        opener(str(p.absolute()))
+    except OSError as e:
+        raise ApiError(500, f"Konnte die Datei nicht öffnen: {e.strerror or e}") from None
+    return {"ok": True, "size": len(data)}
 
 
 def _paperless_connection(home, runner=None, fetch=None) -> dict:

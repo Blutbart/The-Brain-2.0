@@ -22,6 +22,7 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
        "frame-ancestors 'none'")
 SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+PREVIEW_CSP = "default-src 'none'; frame-ancestors 'self'"  # Paperless-Vorschau: nur in der eigenen Seite
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
                 ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png"}
 MAX_BODY = 1024 * 1024
@@ -265,6 +266,22 @@ class Handler(BaseHTTPRequestHandler):
                                                        self.server.paperless_fetch))
         if path == "/api/paperless/inbox/count" and m == "GET":
             return self._json(200, api.paperless_inbox_count(home, self.server.runner, self.server.paperless_fetch))
+        if path.startswith("/api/paperless/doc/"):
+            did, _, action = path[len("/api/paperless/doc/"):].partition("/")
+            fetch = self.server.paperless_fetch
+            if not action and m == "GET":
+                return self._json(200, api.paperless_doc(home, did, self.server.runner, fetch))
+            if action == "similar" and m == "GET":
+                return self._json(200, api.paperless_similar(home, did, self.server.runner, fetch))
+            if action == "preview" and m in ("GET", "HEAD"):
+                data, ctype = api.paperless_preview(home, did, self.server.runner, fetch)
+                self._headers(200, ctype, len(data), {"Cache-Control": "no-store", "Content-Disposition": "inline"},
+                              csp=PREVIEW_CSP)
+                if m != "HEAD":
+                    self.wfile.write(data)
+                return None
+            if action == "open" and m == "POST":
+                return self._json(200, api.paperless_open(home, did, self.server.opener, self.server.runner, fetch))
         if path == "/api/paperless/check" and m == "POST":
             return self._json(200, api.paperless_check(home, self.server.runner, self.server.paperless_fetch))
         if path == "/api/runs" and m == "GET":

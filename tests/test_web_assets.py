@@ -300,5 +300,16 @@ class AbnahmeStufe4Tests(unittest.TestCase):
             self.assertIn(part, js)
 
 
+    def test_web_has_paperless_doc(self):
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        js = (WEB / "paperless.js").read_text(encoding="utf-8")
+        for part in ("In Paperless öffnen", "In Vorschau öffnen", "Verweis kopieren", "Ähnliche Dokumente",
+                     "Erkannter Text", '"/preview"', '"/open"', '"/similar"', "d.copy_link"):
+            self.assertIn(part, js)
+        # Verweis in einer Notiz öffnet das Dokument in der App, vor der Behandlung externer Verweise
+        click = app.split('$("tb-view").addEventListener("click"')[1]
+        self.assertLess(click.index('a.paperless[data-paperless]'), click.index('closest("a.ext")'))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -342,5 +342,84 @@ class PaperlessSearchTests(unittest.TestCase):
         self.assertEqual(len(self.fake.requests), n)  # aus: keine Anfrage
 
 
+class PaperlessDocTests(unittest.TestCase):
+    def setUp(self):
+        paperless.clear_cache()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name) / "home"
+        self.sec = FakeSecurity()
+        self.fake = FakePaperless()
+        api.paperless_settings_save(self.home, {"url": URL, "enabled": True}, self.sec)
+        api.paperless_token_set(self.home, {"token": PL_TOKEN}, self.sec)
+
+    def test_doc_view_fields(self):
+        d = api.paperless_doc(self.home, "1", self.sec, self.fake)
+        for k in ("title", "created", "correspondent", "document_type", "tags", "asn", "notes", "content", "link"):
+            self.assertIn(k, d)
+        self.assertNotIn(PL_TOKEN, json.dumps(d))
+        for bad in ("abc", "0", "-1", "1/../2"):
+            with self.assertRaises(api.ApiError) as e:
+                api.paperless_doc(self.home, bad, self.sec, self.fake)
+            self.assertEqual(e.exception.status, 404)
+
+    def test_copy_link_format(self):
+        self.fake.docs[0] = doc(1, "Rechnung [Januar]\n2030")
+        paperless.clear_cache()
+        d = api.paperless_doc(self.home, 1, self.sec, self.fake)
+        self.assertEqual(d["copy_link"], "[Rechnung  Januar  2030](http://nas.local:8000/documents/1/details)")
+
+    def test_similar(self):
+        r = api.paperless_similar(self.home, 1, self.sec, self.fake)
+        self.assertEqual([x["id"] for x in r["results"]], [2])
+        req = [x for x, _ in self.fake.requests if "more_like_id" in x.full_url][0]
+        self.assertIn("more_like_id=1", req.full_url)
+        self.assertIn("page_size=5", req.full_url)
+
+    def test_preview_route_headers(self):
+        from thebrain.server import make_server
+        server = make_server(self.home, TOKEN, 0, runner=self.sec, paperless_fetch=self.fake)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        c = HttpClient(server.server_address[1])
+        r, body = c.req("GET", "/api/paperless/doc/1/preview")
+        self.assertEqual((r.status, body), (200, b"%PDF-1.7 Vorschau"))
+        self.assertEqual(r.getheader("Content-Type"), "application/pdf")
+        self.assertIn("frame-ancestors 'self'", r.getheader("Content-Security-Policy"))
+        r, _ = c.req("GET", "/api/paperless/doc/99/preview")
+        self.assertEqual(r.status, 404)
+
+    def test_open_cache_limit(self):
+        opened = []
+        big = b"%PDF" + b"x" * 1000
+        self.fake.docs[0] = doc(1, "A/../B: Rechnung")
+        orig = self.fake.__call__
+
+        def fetch(req, timeout=None):
+            if req.full_url.endswith("/preview/"):
+                self.fake.requests.append((req, timeout))
+                return FakeResp(big, {"Content-Type": "application/pdf"})
+            return orig(req, timeout)
+        for i in range(3):
+            api.paperless_open(self.home, 1, opened.append, self.sec, fetch, limit=2500)
+            d = self.home / "paperless-vorschau"
+            # andere Dateien im Zwischenspeicher (ältere Dokumente) nachbilden
+            (d / f"paperless-{100 + i} alt.pdf").write_bytes(b"y" * 1000)
+        d = self.home / "paperless-vorschau"
+        self.assertEqual(oct(d.stat().st_mode & 0o777), "0o700")
+        files = sorted(p.name for p in d.iterdir())
+        total = sum(p.stat().st_size for p in d.iterdir())
+        self.assertLessEqual(total, 2500 + 1000)  # nach dem letzten Öffnen kam noch eine Datei dazu
+        p = Path(opened[-1])
+        self.assertEqual(p.parent, d.absolute())
+        self.assertTrue(p.name.startswith("paperless-1 "))
+        self.assertTrue(p.name.endswith(".pdf"))
+        self.assertNotIn("/", p.name[len("paperless-1 "):])
+        self.assertEqual(oct(p.stat().st_mode & 0o777), "0o600")
+        self.assertIn(p.name, files)
+        self.assertNotIn(PL_TOKEN, "".join(files))
+
+
 if __name__ == "__main__":
     unittest.main()

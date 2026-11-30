@@ -160,5 +160,56 @@
     load(true);
   }
 
-  window.TBPaperless = { settings, page, docRow };
+  // --- Seite #/paperless/<id> (V25, K4, K5) ----------------------------------------------
+  async function doc(view, ctx, id) {
+    const { el, api, errorBox } = ctx;
+    const fmtDate = window.TBPages ? window.TBPages.fmtDate : (x) => x;
+    let d;
+    try { d = await api("GET", "/api/paperless/doc/" + enc(id)); }
+    catch (e) { view.replaceChildren(errorBox(e.status === 502 ? "Paperless ist nicht erreichbar." : e.message, false)); return; }
+    ctx.setCrumbs(["Paperless", d.title || "Dokument"]);
+    document.title = (d.title || "Dokument") + " – Paperless – The Brain 2.0";
+    const status = el("div", { class: "status", role: "status" });
+    const field = (label, value) => value || value === 0 ? el("div", { class: "pl-field" }, el("dt", {}, label), el("dd", {}, String(value))) : null;
+    const similar = el("ul", { class: "plain-list pl-list" }, el("li", { class: "help" }, "Wird gesucht …"));
+    const frame = el("iframe", { class: "pl-preview", src: "/api/paperless/doc/" + enc(id) + "/preview", title: "Vorschau" });
+    const text = el("pre", { class: "pl-text", hidden: true }, d.content || "Kein erkannter Text.");
+    const seg = ctx.segmented([["preview", "Vorschau"], ["text", "Erkannter Text"]], "preview", (v) => {
+      frame.hidden = v !== "preview";
+      text.hidden = v !== "text";
+    }, null, "Ansicht");
+    async function openPreview() {
+      status.textContent = "Wird geladen …";
+      try { await api("POST", "/api/paperless/doc/" + enc(id) + "/open", {}); status.textContent = ""; }
+      catch (e) { status.textContent = e.message; }
+    }
+    view.replaceChildren(el("div", { class: "panel wide pl-doc" },
+      el("div", { class: "pl-side" },
+        el("h1", {}, d.title || "Ohne Titel"),
+        el("dl", { class: "pl-fields" },
+          field("Datum", d.created ? fmtDate(d.created) : ""),
+          field("Korrespondent", d.correspondent),
+          field("Dokumenttyp", d.document_type),
+          field("ASN", d.asn),
+          field("Hinzugefügt", d.added ? fmtDate(d.added) : ""),
+          field("Datei", d.original_file_name)),
+        d.tags.length ? el("div", { class: "pl-tags" }, d.tags.map((t) => el("span", { class: "chip" }, t))) : null,
+        el("div", { class: "row pl-actions" },
+          el("a", { class: "btn ext", href: d.link, rel: "noopener" }, "In Paperless öffnen"),
+          el("button", { type: "button", class: "btn", onclick: openPreview }, "In Vorschau öffnen"),
+          el("button", { type: "button", class: "btn", onclick: () => ctx.copyText(d.copy_link, "Verweis") }, "Verweis kopieren")),
+        status,
+        d.notes.length ? el("div", {}, el("h2", {}, "Notizen in Paperless"),
+          el("ul", { class: "plain-list pl-notes" }, d.notes.map((n) => el("li", {},
+            el("p", {}, n.note), el("span", { class: "muted" }, [n.created ? fmtDate(n.created) : "", n.user].filter(Boolean).join(" · ")))))) : null,
+        el("h2", {}, "Ähnliche Dokumente"), similar),
+      el("div", { class: "pl-main" }, seg.node, frame, text)));
+    try {
+      const r = await api("GET", "/api/paperless/doc/" + enc(id) + "/similar");
+      const rows = r.results.filter((x) => String(x.id) !== String(id)).map((x) => docRow(el, x));
+      similar.replaceChildren(...(rows.length ? rows : [el("li", { class: "help" }, "Keine gefunden.")]));
+    } catch (e) { similar.replaceChildren(el("li", { class: "help" }, "Nicht verfügbar.")); }
+  }
+
+  window.TBPaperless = { settings, page, doc, docRow };
 })();

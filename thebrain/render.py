@@ -28,6 +28,7 @@ class RenderContext:
     links: LinkIndex
     file_base: str
     allow_remote_images: bool = False
+    paperless_url: str = ""   # Stufe 6 (K5): Verweise auf diese Paperless-Adresse öffnen sich in der App
 
 
 @dataclass
@@ -39,6 +40,14 @@ class RenderResult:
 
 def esc(s: str) -> str:
     return html.escape(s, quote=True)
+
+
+def paperless_id(url: str, base: str):
+    """Kennung eines Paperless-Dokuments, wenn url auf base/documents/<id>… zeigt, sonst None."""
+    if not base or not url.startswith(base.rstrip("/") + "/documents/"):
+        return None
+    m = re.match(r"(\d{1,12})(?:[/?#]|$)", url[len(base.rstrip("/") + "/documents/"):])
+    return m.group(1) if m else None
 
 
 def heading_slug(text: str) -> str:
@@ -301,7 +310,7 @@ class _Renderer:
             m = _AUTOLINK.match(text, i)
             if m:
                 url = m.group(1)
-                return f'<a class="ext" href="{esc(url)}" rel="noopener">{esc(url)}</a>', m.end()
+                return self._ext(url, esc(url)), m.end()
             m = _HTMLTAG.match(text, i)
             if m and m.group(2).lower() in ALLOWED_TAGS:
                 tag = m.group(2).lower()
@@ -325,7 +334,7 @@ class _Renderer:
             url = m.group().rstrip(".,;:!?'")
             while url.endswith(")") and url.count("(") < url.count(")"):
                 url = url[:-1]
-            return f'<a class="ext" href="{esc(url)}" rel="noopener">{esc(url)}</a>', i + len(url)
+            return self._ext(url, esc(url)), i + len(url)
         if c in "*_~=":
             return self._emphasis(text, i, pos, depth)
         return None
@@ -353,6 +362,13 @@ class _Renderer:
             tag = {"**": "strong", "__": "strong", "*": "em", "_": "em", "~~": "del", "==": "mark"}[key]
             return f"<{tag}>{self.inline(content, depth + 1)}</{tag}>", close + width
         return None
+
+    def _ext(self, url: str, inner_html: str, title: str = "") -> str:
+        t = f' title="{esc(title)}"' if title else ""
+        pid = paperless_id(url, self.ctx.paperless_url)
+        if pid:
+            return f'<a class="ext paperless" href="{esc(url)}" data-paperless="{pid}" rel="noopener"{t}>{inner_html}</a>'
+        return f'<a class="ext" href="{esc(url)}" rel="noopener"{t}>{inner_html}</a>'
 
     def _note_href(self, note_id: str, anchor: str) -> str:
         h = "#/n/" + quote(note_id, safe="/")
@@ -463,9 +479,7 @@ class _Renderer:
                 return (f'<a class="ext remote-img" href="{esc(url)}" rel="noopener">'
                         f'Externes Bild öffnen: {esc(label)}</a>'), end
             if scheme in ("http", "https", "mailto"):
-                t = f' title="{esc(title)}"' if title else ""
-                return (f'<a class="ext" href="{esc(url)}" rel="noopener"{t}>'
-                        f'{self.inline(label, depth + 1)}</a>'), end
+                return self._ext(url, self.inline(label, depth + 1), title), end
             return (esc(label) if image else self.inline(label, depth + 1)), end
         raw_path, _, anchor = url.partition("#")
         path = unquote(raw_path)
