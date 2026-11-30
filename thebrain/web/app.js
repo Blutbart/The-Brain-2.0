@@ -260,7 +260,7 @@
     if (!box) return;
     const r = parseHash();
     const btn = (ic, label, title, onclick, active, count) => el("button", {
-      type: "button", class: "quick-btn" + (active ? " active" : "") + (count ? " wide" : ""), title, onclick,
+      type: "button", class: "quick-btn" + (active ? " active" : "") + (count !== undefined ? " wide" : ""), title, onclick,
     }, sideIcon(ic), el("span", {}, label), count ? el("span", { class: "q-count" }, String(count)) : null);
     box.replaceChildren(...[
       btn("plus", "Erfassen", "Text oder Screenshot in den Posteingang (⌥⌘J)", () => { location.hash = "#/erfassen"; }, r.view === "capture"),
@@ -1375,10 +1375,14 @@
     ul.replaceChildren(...hits.map((h, i) => {
       const snip = el("div", { class: "hit-snip" });
       snip.innerHTML = h.snippet_html; // vom Kern escaped, nur <mark> eingefügt
+      const pdf = h.kind === "pdf";
       return el("li", {
-        role: "option", "aria-selected": i === 0 ? "true" : "false",
+        role: "option", "aria-selected": i === 0 ? "true" : "false", class: pdf ? "hit-pdf" : null,
         onmousemove: () => selectHit(i), onclick: () => chooseHit(i),
-      }, el("span", { class: "hit-title" }, h.title), h.folder ? el("span", { class: "hit-folder" }, h.folder) : null,
+      }, pdf ? el("span", { class: "hit-icon", title: "PDF" }, sideIcon("pdf")) : null,
+        el("span", { class: "hit-title" }, h.title),
+        pdf ? el("span", { class: "hit-page" }, "Seite " + h.page) : null,
+        h.folder ? el("span", { class: "hit-folder" }, h.folder) : null,
         h.snippet_html ? snip : null);
     }));
   }
@@ -1395,6 +1399,11 @@
     const h = search.hits[i];
     if (!h) return;
     closeSearch();
+    if (h.kind === "pdf") {  // im Standardprogramm (Vorschau); der Kern prüft den Pfad
+      api("POST", vpath("open?path=" + encodeURIComponent(h.path))).then(
+        () => toast(h.title + ": Seite " + h.page), (e) => toast(e.message));
+      return;
+    }
     location.hash = noteHref(h.id);
   }
 

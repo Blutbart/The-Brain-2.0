@@ -849,3 +849,6 @@ img.profile-avatar, img.avatar-big { border: 1px solid var(--line); background: 
 .side-menu .quick-btn > span:not(.q-count) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-menu .q-count { flex: none; min-width: 16px; padding: 0 4px; font-size: 10.5px; line-height: 16px; }
 .side-menu .quick-btn.wide { grid-column: 1 / -1; }
+.hits li.hit-pdf .hit-icon svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: 6px; fill: none;
+  stroke: var(--c-red); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.hit-page { margin-left: 8px; font: 600 11px var(--ui); color: var(--c-red); }

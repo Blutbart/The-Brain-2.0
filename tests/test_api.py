@@ -7,7 +7,7 @@ from pathlib import Path
 
 from tests.helpers import make_vault
 from tests.test_store import fts5_available
-from thebrain import api, config, state
+from thebrain import api, config, pdftext, state
 
 NFD_DIR = unicodedata.normalize("NFD", "Ördner")
 FILES = {
@@ -140,7 +140,7 @@ class ApiTests(unittest.TestCase):
         hits = api.search_view(self.home, self.vid, "Haus")
         haus = [h for h in hits if h["id"] == "Haus"][0]
         self.assertIn("&lt;b&gt;<mark>Haus</mark>&lt;/b&gt;", haus["snippet_html"])
-        self.assertEqual(set(haus), {"id", "title", "folder", "snippet_html"})
+        self.assertEqual(set(haus), {"kind", "id", "title", "folder", "snippet_html"})
         self.assertEqual(api.search_view(self.home, self.vid, ""), [])
 
     def test_progress_view_idle(self):
@@ -501,3 +501,37 @@ class StateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(fts5_available(), "SQLite ohne FTS5")
+class PdfSearchTests(unittest.TestCase):
+    def setUp(self):
+        from thebrain import pdftext
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        self.home = base / "home"
+        self.root = make_vault(base / "T", {"Haus.md": "# Haus\nLeuchtturm im Text", "Akten/Brief.pdf": b"%PDF"})
+        self.vid = api.add_vault(self.home, str(self.root), catalog=False)["id"]
+        pages = {"Akten/Brief.pdf": ["Erste Seite", "Der Leuchtturm steht am Meer"]}
+        pdftext.update(self.home, self.vid, self.root, ["Akten/Brief.pdf"],
+                       lambda p: pages[Path(p).relative_to(self.root).as_posix()])
+
+    def test_search_finds_pdf_page(self):
+        hits = api.search_view(self.home, self.vid, "leuchtturm")
+        self.assertEqual([h["kind"] for h in hits], ["note", "pdf"])
+        pdf = hits[1]
+        self.assertEqual((pdf["path"], pdf["page"], pdf["title"], pdf["folder"]), ("Akten/Brief.pdf", 2, "Brief.pdf", "Akten"))
+        self.assertIn("<mark>Leuchtturm</mark>", pdf["snippet_html"])
+        self.assertEqual(api.search_view(self.home, self.vid, "meer")[0]["kind"], "pdf")
+
+    def test_search_pdf_switch_off(self):
+        api.update_vault(self.home, self.vid, {"pdf_search": False})
+        self.assertEqual([h["kind"] for h in api.search_view(self.home, self.vid, "leuchtturm")], ["note"])
+
+    def test_search_without_pdfs_unchanged(self):
+        (self.root / "Akten/Brief.pdf").unlink()
+        api.reindex(self.home, self.vid, force=True)
+        hits = api.search_view(self.home, self.vid, "leuchtturm")
+        self.assertEqual([h["kind"] for h in hits], ["note"])  # verschwundene PDF: kein Treffer mehr
+        self.assertEqual(set(hits[0]), {"kind", "id", "title", "folder", "snippet_html"})

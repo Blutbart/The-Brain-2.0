@@ -355,13 +355,28 @@ def _note_fp(v, rel: str) -> str:
         return ""
 
 
+PDF_HITS = 8
+
+
+def _snip(text: str) -> str:
+    return esc(text).replace(MARK_START, "<mark>").replace(MARK_END, "</mark>")
+
+
 def search_view(home, vault_id: str, q: str, limit: int = 20) -> list:
-    _vault(home, vault_id)
+    """Notizen zuerst, danach PDF-Seiten (kind "pdf", wenn eingeschaltet und ausgelesen)."""
+    from . import pdftext
+    v = _vault(home, vault_id)
     db = _require_index(home, vault_id)
     out = []
     for h in search(db, q or "", limit=limit):
-        snip = esc(h["snippet"]).replace(MARK_START, "<mark>").replace(MARK_END, "</mark>")
-        out.append({"id": h["id"], "title": h["title"], "folder": posixpath.dirname(h["id"]), "snippet_html": snip})
+        out.append({"kind": "note", "id": h["id"], "title": h["title"], "folder": posixpath.dirname(h["id"]),
+                    "snippet_html": _snip(h["snippet"])})
+    if v.pdf_search:
+        for h in pdftext.search(home, vault_id, q or "", limit=PDF_HITS):
+            if not asset_exists(db, h["path"]):
+                continue
+            out.append({"kind": "pdf", "path": h["path"], "page": h["page"], "title": posixpath.basename(h["path"]),
+                        "folder": posixpath.dirname(h["path"]), "snippet_html": _snip(h["snippet"])})
     return out
 
 
