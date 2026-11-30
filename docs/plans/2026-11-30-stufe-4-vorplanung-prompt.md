@@ -47,6 +47,8 @@
 | V13 | Kleinigkeiten | Favoriten: Stern in der Notiz, Liste in der Seitenleiste. Zuletzt geöffnet: Liste in der Seitenleiste (bisher nur in der Suche). Zufällige Notiz: Knopf und Menü (⇧⌘R). Kopieren: „Pfad kopieren“ (voller Pfad) und „Verweis kopieren“ (`[[Name]]`). Im Finder zeigen. Lesezeit: Wortzahl / 200, aufgerundet. Waisen: eigene Seite „Waisen“ mit Notizen ohne Verweis darauf, Schalter „nur ganz ohne Verbindung“. | |
 | V14 | Version | 0.4.0. Den Tag pushst du selbst. | wie bisher |
 
+**Von Sven bestätigt (30.11.2026):** V8 mit Standardmodell `claude-opus-5-5` (statt `claude-sonnet-5-5`, in den Einstellungen änderbar). V12 mit Prüfung alle 4 s (statt 3 s).
+
 ## Globale Vorgaben
 
 - Python nur Standardbibliothek. Oberfläche ohne Fremdbibliotheken, ohne Build-Schritt, ohne Netzzugriff (Ausnahme: der optionale API-Aufruf läuft im Kern).
