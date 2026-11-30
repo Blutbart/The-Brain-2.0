@@ -96,8 +96,8 @@
     fill(root, box);
 
     const stats = el("span", { class: "ov-stats" });
-    const modeSeg = host.segmented(MODES, st.mode, (m) => setMode(m), "ov-modes", "Ansicht");
-    fill(host.barTools, stats, modeSeg.node);
+    const modeSeg = host.modeNav || { set() {} };  // die Leiste „Schichten · Wolke · Liste“ gehört der App
+    fill(host.barTools, stats);
 
     const scr = (x, y) => [st.view.x + x * st.view.k, st.view.y + y * st.view.k];
     const appearance = () => host.appearance();
@@ -796,6 +796,7 @@
 
     return {
       appearanceChanged,
+      setMode,
       unmount() {
         remember();
         st.alive = false;

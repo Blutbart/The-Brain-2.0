@@ -75,6 +75,7 @@ Die Startseite zeigt den Tresor in drei Ansichten, umschaltbar oben rechts. Die 
 
 Unter **Einstellungen → Darstellung** (gilt für alle Tresore):
 
+- Leiste „Schichten · Wolke · Liste“ steht immer oben, auch in der Leseansicht: ein Klick oder ⌘1 · ⌘2 · ⌘3 springt direkt in die Übersicht, die Wolke steht wieder an derselben Stelle.
 - Erscheinung System · Hell · Dunkel unter „Profil & Darstellung“ (Knopf unten links mit eigenem Profilbild). Hell zeigt die Wolke auf hellem Grund ohne Sterne.
 - Figur als Schmuck oben in der Seitenleiste und im Fundament der Schichten: Raumschiff, Gehirn, Reaper, Atomkern oder ein eigenes Bild (PNG oder SVG bis 2 MB, liegt in den App-Daten, nie im Tresor).
 - Leuchtfarbe Orange oder Blau (auch die Farbe der Tresor-Wolke), Stil Nebel oder Sternbild, Bewegung an oder aus.

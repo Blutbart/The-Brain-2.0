@@ -39,6 +39,13 @@ class MacFilesTests(unittest.TestCase):
                      'case "closeCapture"', 'purpose == "setup"', "canCreateDirectories = true"):
             self.assertIn(part, swift)
 
+    def test_shell_overview_shortcuts(self):
+        # Abnahme A2: ⌘1/⌘2/⌘3 springen direkt in Schichten, Wolke, Liste
+        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
+        for title, key, mode in (("Schichten", "1", "layers"), ("Wolke", "2", "cloud"), ("Liste", "3", "list")):
+            self.assertIn(f'item("{title}", #selector(show_{mode}), "{key}")', swift)
+            self.assertIn(f'window.TheBrain.showOverview(\'{mode}\')', swift)
+
     def test_python_env_complete(self):
         env = dict(line.split("=", 1) for line in (MAC / "python.env").read_text(encoding="utf-8").splitlines()
                    if line and not line.startswith("#"))

@@ -181,6 +181,19 @@ class AbnahmeStufe4Tests(unittest.TestCase):
         self.assertIn('"/api/avatar"', app)
         self.assertIn("image/jpeg", app)
 
+    def test_a2_overview_nav_always_visible(self):
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        bar = html.split('<header class="bar">', 1)[1].split("</header>", 1)[0]
+        self.assertIn('id="tb-ov-nav"', bar)
+        app = self.js()
+        self.assertIn("function showOverview(m)", app)
+        self.assertIn("modeNav: S.modeNav", app)
+        self.assertIn("showOverview,", app)  # für die Menüs der Hülle
+        self.assertRegex(app, r'e\.metaKey && \["1", "2", "3"\]\.includes\(e\.key\)')
+        ov = self.js("overview.js")
+        self.assertNotIn('host.segmented(MODES', ov)  # die Leiste gehört jetzt der App, nicht dem Überblick
+        self.assertIn("setMode,", ov)
+
 
 if __name__ == "__main__":
     unittest.main()

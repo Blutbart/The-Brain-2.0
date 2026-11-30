@@ -412,6 +412,7 @@
     S.busy = false;
     document.documentElement.classList.toggle("mini", r.view === "capture" && !!r.mini);
     renderQuick();
+    renderModeNav(r);
     setOutline([]);
     document.querySelectorAll(".side-link").forEach((a) => {
       a.classList.toggle("active", (a.id === "tb-profile" && r.view === "appearance") ||
@@ -542,6 +543,26 @@
   }
 
   // --- Überblick: Schichten, Wolke, Liste --------------------------------------
+  // Die Leiste „Schichten · Wolke · Liste“ steht immer oben: ein Klick springt aus jeder Seite direkt
+  // in die gewählte Übersicht. Die Wolke merkt sich Ausschnitt und Zoom (remember im Überblick).
+  function showOverview(m) {
+    if (!window.TBOverview.MODES.some(([v]) => v === m)) return;
+    if (!S.active) return;
+    if (S.overview && parseHash().view === "home") { S.overview.setMode(m); return; }
+    if (S.ui.overview_mode !== m) { S.ui.overview_mode = m; saveUi(); }
+    if (parseHash().view === "home") route(); else location.hash = "#/";
+  }
+  function renderModeNav(r) {
+    const box = $("tb-ov-nav");
+    if (!box) return;
+    if (!S.modeNav) {
+      S.modeNav = segmented(window.TBOverview.MODES, "", showOverview, "ov-modes", "Übersicht");
+      S.modeNav.node.querySelectorAll("button").forEach((b, i) => { b.title = `${b.textContent} (⌘${i + 1})`; });
+      box.replaceChildren(S.modeNav.node);
+    }
+    box.hidden = !S.active || r.view === "setup" || r.view === "wizard";
+    S.modeNav.set(r.view === "home" ? S.ui.overview_mode || "cloud" : "");
+  }
   function stopOverview() {
     if (S.overview) { S.overview.unmount(); S.overview = null; }
     $("tb-bar-tools").replaceChildren();
@@ -561,6 +582,7 @@
       vaultId: S.active,
       vaultName: () => (S.vaults.find((x) => x.id === S.active) || {}).name || "",
       barTools: $("tb-bar-tools"),
+      modeNav: S.modeNav,
       ui: () => S.ui,
       saveUi,
       appearance,
@@ -1366,6 +1388,10 @@
     document.addEventListener("keydown", (e) => {
       if (e.metaKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); openSearch(); }
       else if (e.metaKey && e.shiftKey && e.key.toLowerCase() === "r") { e.preventDefault(); randomNote(); }
+      else if (e.metaKey && ["1", "2", "3"].includes(e.key) && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        showOverview(window.TBOverview.MODES[Number(e.key) - 1][0]);
+      }
       else if (e.metaKey && e.key === "[") { e.preventDefault(); history.back(); }
       else if (e.metaKey && e.key === "]") { e.preventDefault(); history.forward(); }
       else if (e.key === "Escape") { closeSearch(); $("tb-lightbox").hidden = true; }
@@ -1413,6 +1439,7 @@
     },
     notice(msg) { toast(String(msg || "")); },
     randomNote,
+    showOverview,
     newPlan() { location.hash = "#/vorplanung"; },
     focusCapture() { const t = document.querySelector(".capture-text"); if (t) t.focus(); },
   };

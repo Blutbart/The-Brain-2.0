@@ -615,6 +615,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             item("Suchen", #selector(openSearch), "k"),
             item("Zufällige Notiz", #selector(randomNote), "r", [.command, .shift]),
             item("Vorplanung", #selector(openPlans), "p", [.command, .shift]),
+            NSMenuItem.separator(),
+            item("Schichten", #selector(show_layers), "1"),
+            item("Wolke", #selector(show_cloud), "2"),
+            item("Liste", #selector(show_list), "3"),
+            NSMenuItem.separator(),
             item("Zurück", #selector(goBack), "["),
             item("Vor", #selector(goForward), "]"),
         ]))
@@ -651,6 +656,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @objc private func newPlan() { showWindow(); js("window.TheBrain && window.TheBrain.newPlan && window.TheBrain.newPlan()") }
     @objc private func openPlans() { showWindow(); js("location.hash = '#/vorplanung'") }
     @objc private func randomNote() { showWindow(); js("window.TheBrain && window.TheBrain.randomNote()") }
+    @objc private func show_layers() { showWindow(); js("window.TheBrain && window.TheBrain.showOverview('layers')") }
+    @objc private func show_cloud() { showWindow(); js("window.TheBrain && window.TheBrain.showOverview('cloud')") }
+    @objc private func show_list() { showWindow(); js("window.TheBrain && window.TheBrain.showOverview('list')") }
     @objc private func reindex() { js("window.TheBrain && window.TheBrain.reindex()") }
     @objc private func openSearch() { showWindow(); js("window.TheBrain && window.TheBrain.openSearch()") }
     @objc private func goBack() { if webView.canGoBack { webView.goBack() } }
