@@ -39,6 +39,23 @@ class MacFilesTests(unittest.TestCase):
                      'case "closeCapture"', 'purpose == "setup"', "canCreateDirectories = true"):
             self.assertIn(part, swift)
 
+    def test_shell_stage_5(self):
+        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
+        build = (MAC / "build.sh").read_text(encoding="utf-8")
+        # PDF-Text: eigener Modus ohne Fenster, vor dem Start der App; Kern bekommt den Pfad der Hülle
+        self.assertIn("import PDFKit", swift)
+        self.assertIn("-framework PDFKit", build)
+        self.assertLess(swift.index('firstIndex(of: "--pdf-text")'), swift.index("let app = NSApplication.shared"))
+        self.assertIn('env["THEBRAIN_PDF_HELPER"]', swift)
+        for part in ('item("Tagesnotiz", #selector(dailyNote), "d")',
+                     'item("Im Editor öffnen", #selector(openInEditor), "e", [.command, .option])',
+                     'item("Suchen in Notiz", #selector(findInNote), "f")',
+                     'item("Wiedervorlage", #selector(openReview))', 'item("Sicherungen", #selector(openBackups))',
+                     'forKey: "pageZoom"'):
+            self.assertIn(part, swift)
+        smoke = (MAC / "smoke.sh").read_text(encoding="utf-8")
+        self.assertIn("--pdf-text", smoke)
+
     def test_shell_overview_shortcuts(self):
         # Abnahme A2: ⌘1/⌘2/⌘3 springen direkt in Schichten, Wolke, Liste
         swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
