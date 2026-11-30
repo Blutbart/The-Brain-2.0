@@ -296,3 +296,71 @@ class EntryApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WordDiffTests(unittest.TestCase):
+    def test_word_diff_ranges(self):
+        from thebrain.worddiff import add_word_ranges, word_ranges
+        ra, rb = word_ranges("Das Haus hat drei Zimmer.", "Das Haus hat vier große Zimmer.")
+        self.assertEqual(["Das Haus hat drei Zimmer."[a:b] for a, b in ra], ["drei"])
+        self.assertEqual(["Das Haus hat vier große Zimmer."[a:b] for a, b in rb], ["vier große"])
+        lines = add_word_ranges([[" ", "gleich"], ["-", "alt eins"], ["-", "ganz anders xyz"], ["+", "neu eins"],
+                                 ["+", "völlig fremde Zeile qqq"], ["+", "nur neu"], ["@", "@@ -1 +1 @@"]])
+        self.assertEqual(lines[0], [" ", "gleich"])
+        self.assertEqual(lines[1], ["-", "alt eins", [[0, 3]]])
+        self.assertEqual(lines[3], ["+", "neu eins", [[0, 3]]])
+        self.assertEqual(len(lines[2]), 2)  # zu verschieden: keine Wortmarken
+        self.assertEqual(len(lines[5]), 2)  # ohne Partner
+        d = entry.diff_lines(b"# A\nDas Haus hat drei Zimmer.\n", b"# A\nDas Haus hat vier Zimmer.\n")
+        self.assertIn(["+", "Das Haus hat vier Zimmer.", [[13, 17]]], d)
+
+
+@unittest.skipUnless(fts5_available(), "SQLite ohne FTS5")
+class UndoTests(unittest.TestCase):
+    def setUp(self):
+        from thebrain import comments
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        self.home = base / "home"
+        self.root = make_vault(base / "Tresor", {"a.md": "# A\n- [ ] eins\nText\n"})
+        self.vid = api.add_vault(self.home, str(self.root), catalog=False)["id"]
+        api.reindex(self.home, self.vid, force=True)
+        self.clock = Clock()
+        self.file = self.root / "a.md"
+        self.comments = comments
+
+    def done(self):
+        fp = vw.fingerprint(self.file)
+        return api.task_done(self.home, self.vid, {"id": "a", "line": 2, "text": "eins", "fp": fp}, clock=self.clock)
+
+    def test_undo_restores_when_unchanged(self):
+        res = self.done()
+        self.assertIn(b"- [x] eins", self.file.read_bytes())
+        u = api.undo(self.home, self.vid, {"backup": res["backup"], "path": res["path"], "fp": res["fp"]}, clock=self.clock)
+        self.assertEqual(self.file.read_text(encoding="utf-8"), "# A\n- [ ] eins\nText\n")
+        self.assertEqual(backup.info(self.home, self.vid, u["backup"])["reason"], "vor Zurücknehmen")
+        self.assertEqual(u["fp"], vw.fingerprint(self.file))
+
+    def test_undo_refuses_when_changed(self):
+        res = self.done()
+        self.file.write_text("# A\n- [x] eins\nText\nvon Hand\n", encoding="utf-8")
+        with self.assertRaises(api.ApiError) as cm:
+            api.undo(self.home, self.vid, {"backup": res["backup"], "path": res["path"], "fp": res["fp"]}, clock=self.clock)
+        self.assertEqual(cm.exception.status, 409)
+        self.assertIn("von Hand", self.file.read_text(encoding="utf-8"))
+        for bad in ({}, {"backup": res["backup"], "path": "a.md"}, {"backup": "x", "path": "a.md", "fp": res["fp"]}):
+            with self.assertRaises(api.ApiError):
+                api.undo(self.home, self.vid, bad, clock=self.clock)
+
+    def test_undo_reopens_comments(self):
+        c = self.comments
+        r = c.add(self.root, "Kommentare", "a.md", self.file.read_text(encoding="utf-8"), "Text", 3, None, "x", self.clock(), "")
+        kid = r["comment"]["id"]
+        res = self.done()
+        c.mark_done(self.root, "Kommentare", "a.md", [kid], self.clock())
+        u = api.undo(self.home, self.vid, {"backup": res["backup"], "path": res["path"], "fp": res["fp"],
+                                           "comments": [kid, "k-ffff", "kaputt"]}, clock=self.clock)
+        self.assertEqual(u["reopened"], [kid])
+        status = c.list_for(self.root, "Kommentare", "a.md", "")["comments"][0]["status"]
+        self.assertEqual(status, "offen")

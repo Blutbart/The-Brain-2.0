@@ -1473,10 +1473,10 @@ def task_done(home, vault_id: str, body, clock=None) -> dict:
     p = _disk_path(root, meta["path"])
     if p is None or _note_fp(v, meta["path"]) != body["fp"]:
         raise ApiError(409, "Die Datei wurde inzwischen geändert.")
-    _backup_call(backup.create_single, home, v.id, root, meta["path"], "vor Aufgabe erledigt", clock or _clock())
+    b = _backup_call(backup.create_single, home, v.id, root, meta["path"], "vor Aufgabe erledigt", clock or _clock())
     fp = _backup_call(vaultwrite.set_task_done, root, meta["path"], body["line"], body["text"], body["fp"])
     reindex(home, vault_id, force=True)
-    return {"fp": fp, "line": body["line"]}
+    return {"fp": fp, "line": body["line"], "backup": b["id"], "path": meta["path"]}
 
 
 PEEK_CHARS = 300
@@ -2096,3 +2096,28 @@ def run_comments_done(home, run_id: str, clock=None) -> dict:
                          (clock or _clock())())
     _run_call(runs.set_meta, home, run_id, "comments", dict(info, done=True))
     return {"done": done}
+
+
+# --- Zurücknehmen (Stufe 7, K5) -------------------------------------------------------------------
+def undo(home, vault_id: str, body, clock=None) -> dict:
+    """Body: {"backup", "path", "fp", "comments"?: [k-…]}. Holt die Einzelsicherung zurück, wenn die Datei seit dem
+    Schreiben unverändert ist, und macht die dabei erledigten Kommentare wieder offen."""
+    from . import backup, comments
+    if (not isinstance(body, dict) or not isinstance(body.get("backup"), str) or not isinstance(body.get("path"), str)
+            or not isinstance(body.get("fp"), str)):
+        raise ApiError(400, "Ungültige Anfrage.")
+    v = _vault(home, vault_id)
+    root = Path(v.path)
+    clk = clock or _clock()
+    res = _backup_call(backup.undo, home, v.id, body["backup"], root, body["path"], body["fp"], clk)
+    reopened = []
+    ids = [k for k in (body.get("comments") or []) if isinstance(k, str) and _KID.match(k)]
+    if ids:
+        f, fp = _comment_call(comments.load, root, v.comment_dir, res["path"])
+        todo = [c.id for c in f.comments if c.id in ids and c.status == "erledigt"]
+        if todo:
+            _comment_call(comments.set_status, root, v.comment_dir, res["path"], todo, "offen", clk(), fp)
+            reopened = todo
+    reindex(home, vault_id, force=True)
+    res["reopened"] = reopened
+    return res

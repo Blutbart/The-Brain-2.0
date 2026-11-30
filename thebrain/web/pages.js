@@ -128,9 +128,7 @@
           const d = await api("GET", vpath(base + "/diff?path=" + enc(path)));
           if (d.too_large) { box.replaceChildren(el("p", { class: "help" }, "Zu groß für die Gegenüberstellung.")); return; }
           if (!d.lines.length) { box.replaceChildren(el("p", { class: "help" }, "Keine Unterschiede in den Zeilen.")); return; }
-          box.replaceChildren(el("pre", {}, d.lines.map(([op, text]) => el("span", {
-            class: "d-line " + (op === "+" ? "d-add" : op === "-" ? "d-del" : op === "@" ? "d-hunk" : "d-same"),
-          }, (op === "@" ? "" : op + " ") + text + "\n"))));
+          box.replaceChildren(el("pre", {}, d.lines.map((l) => window.TBEntry.diffLine(el, l))));
         } catch (e) { box.replaceChildren(el("p", { class: "help" }, e.message)); }
       } }, "Vergleichen");
       return { toggle, box };
@@ -230,7 +228,7 @@
       const r = await ctx.api("POST", ctx.vpath("task/done"), { id: note.id, line: t.line, text: t.text, fp: note.fp });
       note.fp = r.fp;
       onDone();
-      ctx.toast("Erledigt. Die Notiz wurde vorher gesichert.");
+      if (ctx.undoToast) ctx.undoToast("Erledigt. Vorher gesichert.", r); else ctx.toast("Erledigt. Die Notiz wurde vorher gesichert.");
     } catch (e) {
       box.checked = false;
       box.disabled = false;

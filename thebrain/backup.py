@@ -319,7 +319,25 @@ def diff(home, vault_id: str, backup_id: str, root, rel: str) -> dict:
             lines.append(["@", ln])
         else:
             lines.append([ln[:1] or " ", ln[1:]])
-    return {"path": entry["path"], "lines": lines, "too_large": False, "exists": p is not None}
+    from .worddiff import add_word_ranges
+    return {"path": entry["path"], "lines": add_word_ranges(lines), "too_large": False, "exists": p is not None}
+
+
+def undo(home, vault_id: str, backup_id: str, root, rel: str, expected: str, clock, keep: int = SINGLE_KEEP) -> dict:
+    """Zurücknehmen (Stufe 7, K5): holt die Datei aus einer Einzelsicherung zurück, aber nur, wenn sie seit dem
+    Schreiben unverändert ist (Fingerabdruck). Vorher wird der jetzige Stand gesichert."""
+    root = Path(root)
+    if not isinstance(expected, str) or not expected:
+        raise ValueError("Ungültiger Fingerabdruck.")
+    data = info(home, vault_id, backup_id)
+    entry = _entry(data, rel)
+    p = _current(root, entry["path"])
+    if p is None or vw.fingerprint(p) != expected:
+        raise vw.WriteConflict("Die Datei wurde seitdem geändert. Nicht zurückgenommen.")
+    content = _saved_bytes(home, vault_id, backup_id, entry)
+    before = create_single(home, vault_id, root, entry["path"], "vor Zurücknehmen", clock, keep)
+    fp = vw.replace_file(root, entry["path"], content, expected)
+    return {"fp": fp, "backup": before["id"], "path": entry["path"]}
 
 
 def restore(home, vault_id: str, backup_id: str, root, expected: dict, clock, keep: int = SINGLE_KEEP) -> dict:

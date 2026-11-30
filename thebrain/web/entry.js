@@ -11,10 +11,23 @@
     return Array.from(a, (b) => b.toString(16).padStart(2, "0")).join("");
   }
 
+  // Eine Zeile der Gegenüberstellung; ranges (K4): geänderte Wörter [[von, bis], …] kräftiger
+  function diffLine(el, [op, text, ranges]) {
+    const parts = [];
+    if (Array.isArray(ranges) && ranges.length) {
+      let pos = 0;
+      ranges.forEach(([a, b]) => {
+        if (a > pos) parts.push(text.slice(pos, a));
+        parts.push(el("b", { class: "d-word" }, text.slice(a, b)));
+        pos = b;
+      });
+      parts.push(text.slice(pos));
+    } else parts.push(text);
+    return el("span", { class: "d-line " + (op === "+" ? "d-add" : op === "-" ? "d-del" : op === "@" ? "d-hunk" : "d-same") },
+      op === "@" ? "" : op + " ", ...parts, "\n");
+  }
   function diffView(el, lines) {
-    return el("div", { class: "diff entry-diff" }, el("pre", {}, lines.map(([op, text]) => el("span", {
-      class: "d-line " + (op === "+" ? "d-add" : op === "-" ? "d-del" : op === "@" ? "d-hunk" : "d-same"),
-    }, (op === "@" ? "" : op + " ") + text + "\n"))));
+    return el("div", { class: "diff entry-diff" }, el("pre", {}, lines.map((l) => diffLine(el, l))));
   }
 
   // Eintrag-Feld unter dem Notizkopf. n: Notiz aus /note, reload(): Notiz neu anzeigen.
@@ -87,10 +100,10 @@
     async function accept() {
       if (!current) return;
       try {
-        await api("POST", vpath("entry/accept?id=" + enc(n.id)), current);
+        const r = await api("POST", vpath("entry/accept?id=" + enc(n.id)), current);
         current = null;
         text.value = "";
-        toast("Eingearbeitet. Vorher gesichert (Sicherungen).");
+        if (ctx.undoToast) ctx.undoToast("Eingearbeitet. Vorher gesichert.", r); else toast("Eingearbeitet. Vorher gesichert (Sicherungen).");
         reload();
       } catch (e) {
         status.textContent = e.status === 409 ? "Die Notiz wurde inzwischen geändert. Nichts geschrieben. Bitte neu laden und noch einmal einarbeiten."
@@ -199,5 +212,5 @@
       status));
   }
 
-  window.TBEntry = { panel, settings, diffView };
+  window.TBEntry = { panel, settings, diffView, diffLine, jobId };
 })();

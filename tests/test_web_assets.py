@@ -109,6 +109,23 @@ class WebAssetTests(unittest.TestCase):
             self.assertIn(word, js)
         self.assertNotIn('"DELETE"', js)
 
+    def test_web_has_revise_panel(self):
+        js = (WEB / "comments.js").read_text(encoding="utf-8")
+        for part in ('vpath("revise/propose")', 'vpath("revise/accept")', 'vpath("revise/cancel")', 'vpath("revise/handoff")',
+                     "Kommentare umsetzen (", "Als Auftrag im Hintergrund", "Übernehmen", "Nochmal", "Verwerfen", "Abbrechen"):
+            self.assertIn(part, js)
+        runs = (WEB / "runs.js").read_text(encoding="utf-8")
+        self.assertIn('"/comments-done"', runs)
+        self.assertIn("Kommentare als erledigt markieren", runs)
+        entry = (WEB / "entry.js").read_text(encoding="utf-8")
+        self.assertIn('class: "d-word"', entry)  # K4
+        self.assertIn("window.TBEntry.diffLine", (WEB / "pages.js").read_text(encoding="utf-8"))
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        self.assertIn('"/undo"', app)  # K5
+        self.assertIn("5 * 60 * 1000", app)
+        self.assertIn("undoToast", (WEB / "pages.js").read_text(encoding="utf-8"))
+        self.assertIn("undoToast", entry)
+
     def test_web_has_review_page(self):
         app = (WEB / "app.js").read_text(encoding="utf-8")
         pages = (WEB / "pages.js").read_text(encoding="utf-8")

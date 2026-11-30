@@ -119,8 +119,8 @@ class ReviseApiTests(unittest.TestCase):
         before = self.file.read_bytes()
         r = self.propose(extra="Bitte knapp.")
         self.assertEqual(self.file.read_bytes(), before)  # noch nichts geschrieben
-        self.assertIn(["+", "Das Haus hat vier Zimmer."], r["diff"])
-        self.assertIn(["-", "Das Haus hat drei Zimmer."], r["diff"])
+        self.assertIn(["+", "Das Haus hat vier Zimmer.", [[13, 17]]], r["diff"])
+        self.assertIn(["-", "Das Haus hat drei Zimmer.", [[13, 17]]], r["diff"])
         self.assertEqual((r["erledigt"], r["nicht_umgesetzt"][0]["grund"]), ([self.k1], "Folie fehlt."))
         call = json.loads(self.log.read_text().splitlines()[0])
         for part in ("Tresor-Regel", self.k1, "> drei Zimmer", "Es sind vier Zimmer.", "Bitte knapp.", "- Garten",

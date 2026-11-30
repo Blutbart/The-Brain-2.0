@@ -17,6 +17,7 @@ from pathlib import Path
 
 from . import backup
 from . import vaultwrite as vw
+from .worddiff import add_word_ranges
 
 NOTE_MAX = 100 * 1024
 ENTRY_MAX = 10_000
@@ -194,7 +195,8 @@ def append_text(raw: bytes, entry: str) -> bytes:
 
 
 def diff_lines(old: bytes, new: bytes) -> list:
-    """Gegenüberstellung wie bei den Sicherungen: [[op, text]], op ' ', '-', '+' oder '@'."""
+    """Gegenüberstellung wie bei den Sicherungen: [[op, text]], op ' ', '-', '+' oder '@'; geänderte Zeilenpaare
+    bekommen Wortbereiche als drittes Element (K4)."""
     a = old.decode("utf-8", errors="replace").splitlines()
     b = new.decode("utf-8", errors="replace").splitlines()
     out = []
@@ -202,7 +204,7 @@ def diff_lines(old: bytes, new: bytes) -> list:
         if ln.startswith(("---", "+++")):
             continue
         out.append(["@", ln] if ln.startswith("@@") else [ln[:1] or " ", ln[1:]])
-    return out
+    return add_word_ranges(out)
 
 
 # --- Vorschläge im Speicher ------------------------------------------------------------------

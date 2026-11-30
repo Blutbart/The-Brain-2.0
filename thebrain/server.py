@@ -379,6 +379,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.entry_cancel(home, self._body()))
             elif sub == "revise/handoff" and m == "POST":
                 return self._json(200, api.revise_handoff(home, vid, self._body(), self.server.runner))
+            elif sub == "undo" and m == "POST":
+                return self._json(200, api.undo(home, vid, self._body()))
             elif sub == "comments" and m == "POST":
                 return self._json(200, api.comment_add(home, vid, self._body()))
             elif sub.startswith("comments/k-") and m == "PUT":

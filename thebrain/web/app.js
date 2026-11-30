@@ -85,6 +85,30 @@
     toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
   }
 
+  // K5: „Übernommen · Zurücknehmen“, 5 Minuten lang (Uhr der Oberfläche). info: {backup, path, fp, comments?}
+  let undoTimer = 0;
+  function undoToast(msg, info, after) {
+    let box = $("tb-undo");
+    if (!box) { box = el("div", { id: "tb-undo", class: "undo-toast", role: "status" }); document.body.append(box); }
+    clearTimeout(undoTimer);
+    if (!info || !info.backup || !info.fp) { toast(msg); return; }
+    const vid = S.active;
+    const hide = () => { box.hidden = true; clearTimeout(undoTimer); };
+    box.replaceChildren(el("span", {}, msg),
+      el("button", { type: "button", class: "link-btn", onclick: async () => {
+        hide();
+        try {
+          const r = await api("POST", "/api/v/" + encodeURIComponent(vid) + "/undo",
+            { backup: info.backup, path: info.path, fp: info.fp, comments: info.done || info.comments || [] });
+          toast(r.reopened && r.reopened.length ? "Zurückgenommen. Kommentare sind wieder offen." : "Zurückgenommen.");
+          if (after) after(); else { S.current = null; route(); }
+        } catch (e) { toast(e.message); }
+      } }, "Zurücknehmen"),
+      el("button", { type: "button", class: "act-btn", "aria-label": "Hinweis schließen", onclick: hide }, "✕"));
+    box.hidden = false;
+    undoTimer = setTimeout(hide, 5 * 60 * 1000);
+  }
+
   // Text in die Zwischenablage. In der Hülle über NSPasteboard (zuverlässig), sonst über den Browser.
   async function copyText(text, what) {
     let ok = false;
@@ -756,7 +780,7 @@
   }
   // Stufe 6: Eintrag schreiben (⇧⌘E)
   function entryCtx() {
-    return { el, api, vpath, toast, segmented, setCrumbs, errorBox, settingsTabs, onPage };
+    return { el, api, vpath, toast, segmented, setCrumbs, errorBox, settingsTabs, onPage, undoToast };
   }
   function openEntry() {
     if (!S.current || !S.entry) { toast("Erst eine Notiz öffnen."); return; }
@@ -1044,7 +1068,7 @@
   // --- Seiten der Stufe 5 (pages.js) ----------------------------------------------
   function pagesCtx() {
     return {
-      el, api, vpath, toast, errorBox, segmented, setCrumbs, copyText, shell, noteHref, onPage,
+      el, api, vpath, toast, errorBox, segmented, setCrumbs, copyText, shell, noteHref, onPage, undoToast,
       vault: () => S.vaults.find((x) => x.id === S.active) || {},
       vaultId: S.active,
       refresh: () => refreshCounts(),
@@ -1072,7 +1096,11 @@
   }
   // --- Kommentare (comments.js, Stufe 7) --------------------------------------------------
   function commentsCtx() {
-    return Object.assign(pagesCtx(), { onLeave, refreshComments: commentCount, noteTools: null, commentTools: null });
+    return Object.assign(pagesCtx(), {
+      onLeave, refreshComments: commentCount,
+      reloadNote: () => { if (S.current) { const id = S.current.id; S.current = null; showNote(id); } },
+      runStarted: (id) => { if (S.runWatch) S.runWatch.started(id); },
+    });
   }
   async function commentCount() {
     if (!S.active) { S.counts.comments = 0; return; }

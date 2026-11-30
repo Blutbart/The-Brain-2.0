@@ -85,6 +85,7 @@
       end.replaceChildren(...[
         state.error ? el("div", { class: "confirm" }, el("p", {}, state.error)) : null,
         state.result ? el("div", {}, el("h2", {}, "Ergebnis"), el("div", { class: "run-result" }, state.result)) : null,
+        commentsBox(),
         el("h2", {}, "Geänderte Dateien"),
         state.changed.length ? el("ul", { class: "plain-list run-files" }, state.changed.map(changedItem))
           : el("p", { class: "help" }, "Keine."),
@@ -102,6 +103,22 @@
           el("h2", {}, "Antwort oder weiterer Auftrag"),
           el("p", { class: "help" }, "Läuft in derselben Claude-Sitzung weiter, mit denselben Rechten. Vorher wird neu gesichert."),
           reply, el("div", { class: "row" }, sendBtn)) : null].filter(Boolean));
+    }
+    // Stufe 7 (V17): Kommentare aus diesem Auftrag erst auf Klick als erledigt markieren
+    function commentsBox() {
+      const c = state.meta && state.meta.comments;
+      if (!c || !Array.isArray(c.ids)) return null;
+      if (c.done) return el("p", { class: "help" }, `Die ${c.ids.length} Kommentar(e) zu „${c.note}“ sind als erledigt markiert.`);
+      return el("div", { class: "confirm" },
+        el("p", {}, `Dieser Auftrag gehört zu ${c.ids.length} Kommentar(en) in „${c.note}“. Wenn Claude sie umgesetzt hat, markiere sie als erledigt.`),
+        el("div", { class: "row" }, el("button", { type: "button", class: "btn primary", onclick: async () => {
+          try {
+            const r = await api("POST", "/api/runs/" + enc(id) + "/comments-done", {});
+            state.meta = Object.assign({}, state.meta, { comments: Object.assign({}, c, { done: true }) });
+            toast(r.done.length ? r.done.length + " Kommentar(e) als erledigt markiert." : "Die Kommentare waren schon erledigt.");
+            drawEnd();
+          } catch (e) { toast(e.message); }
+        } }, "Kommentare als erledigt markieren")));
     }
     async function poll() {
       if (location.hash !== href) return;  // Seite verlassen: nicht mehr fragen

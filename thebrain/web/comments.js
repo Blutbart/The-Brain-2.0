@@ -76,8 +76,9 @@
     const listBox = el("div", { class: "com-list" });
     const doneToggle = el("label", { class: "check small" });
     const extra = el("div", { class: "row com-tools" });
+    const work = el("div", { class: "com-work" });   // Umsetzen: Warten, Vorher/Nachher, Auftrag
     const panel = el("details", { class: "com-panel", hidden: true, open: true },
-      el("summary", {}, el("span", { class: "com-title" }, "Kommentare")), extra, listBox, doneToggle);
+      el("summary", {}, el("span", { class: "com-title" }, "Kommentare")), extra, work, listBox, doneToggle);
     const node = panel;
 
     async function reload() {
@@ -106,7 +107,12 @@
       const box = el("input", { type: "checkbox", checked: st.showDone });
       box.addEventListener("change", () => { st.showDone = box.checked; draw(); });
       doneToggle.replaceChildren(...(done.length ? [box, el("span", {}, ` Erledigte und verworfene zeigen (${done.length})`)] : []));
-      extra.replaceChildren(...(ctx.noteTools ? ctx.noteTools(n, open, api) : []));
+      const ids = open.map((c) => c.id);
+      extra.replaceChildren(...(open.length ? [
+        el("button", { type: "button", class: "btn primary", title: "Claude schlägt die geänderte Notiz vor. Geschrieben wird erst nach „Übernehmen“.", onclick: () => revise(ids) },
+          open.length > 1 ? `Kommentare umsetzen (${open.length})` : "Kommentar umsetzen"),
+        el("button", { type: "button", class: "btn", title: "Für Änderungen über mehrere Notizen: Claude Code arbeitet im Hintergrund, mit Sicherung vorher.", onclick: () => handoff(ids) }, "Als Auftrag im Hintergrund …"),
+      ] : []));
       paint();
     }
 
@@ -126,7 +132,8 @@
           c.status === "offen" ? [
             el("button", { type: "button", class: "link-btn", onclick: () => setStatus(c, "erledigt") }, "Erledigt"),
             el("button", { type: "button", class: "link-btn", onclick: () => setStatus(c, "verworfen") }, "Verwerfen"),
-            ctx.commentTools ? ctx.commentTools(n, c) : null,
+            el("button", { type: "button", class: "link-btn", onclick: () => revise([c.id]) }, "Umsetzen"),
+            el("button", { type: "button", class: "link-btn", onclick: () => handoff([c.id]) }, "Als Auftrag …"),
           ] : el("button", { type: "button", class: "link-btn", onclick: () => setStatus(c, "offen") }, "Wieder öffnen")));
       return box;
     }
@@ -265,13 +272,134 @@
       ta.focus();
     }
 
+    // --- Umsetzen (V12–V16) ---------------------------------------------------------------------
+    const rv = { job: null, current: null, ids: [] };
+    function dropProposal() {
+      if (rv.current && rv.current.id) api("POST", vpath("revise/cancel"), { id: rv.current.id }).catch(() => {});
+      rv.current = null;
+    }
+    function cancelJob() {
+      const j = rv.job;
+      rv.job = null;
+      if (j) api("POST", vpath("revise/cancel"), { job: j }).catch(() => {});
+      work.replaceChildren(el("p", { class: "help" }, "Abgebrochen."));
+    }
+    async function revise(ids, extraHint, engine) {
+      if (rv.job) return;
+      dropProposal();
+      rv.ids = ids;
+      rv.job = window.TBEntry.jobId();
+      panel.hidden = false; panel.open = true;
+      work.replaceChildren(el("div", { class: "row com-wait" }, el("span", { class: "run-pulse", "aria-hidden": "true" }),
+        el("span", { class: "help" }, `Claude setzt ${ids.length > 1 ? ids.length + " Kommentare" : "den Kommentar"} um … (bis zu 3 Minuten)`),
+        el("button", { type: "button", class: "btn danger", onclick: cancelJob }, "Abbrechen")));
+      work.scrollIntoView({ block: "nearest" });
+      const body = { note: n.id, ids, job: rv.job };
+      if (extraHint) body.extra = extraHint;
+      if (engine) body.engine = engine;
+      let r;
+      try { r = await api("POST", vpath("revise/propose"), body); }
+      catch (e) {
+        const was = rv.job;
+        rv.job = null;
+        if (was) work.replaceChildren(el("p", { class: "status" }, e.message));
+        return;
+      }
+      if (!rv.job) return;  // abgebrochen
+      rv.job = null;
+      if (r.ask === "no_claude") {
+        work.replaceChildren(el("div", { class: "confirm" },
+          el("p", {}, "Claude Code wurde auf diesem Mac nicht gefunden."),
+          el("div", { class: "row" },
+            r.key ? el("button", { type: "button", class: "btn primary", onclick: () => revise(ids, extraHint, "api") }, "Mit Claude-API umsetzen") : null,
+            el("a", { class: "btn", href: "#/einstellungen/claude" }, "Einstellungen → Claude Code"))));
+        return;
+      }
+      showProposal(r);
+    }
+    function showProposal(r) {
+      rv.current = r.id ? { id: r.id, expected: r.expected } : null;
+      const skipped = (r.nicht_umgesetzt || []).map((x) => el("li", {}, el("b", {}, x.id), " – " + (x.grund || "ohne Grund")));
+      const again = el("textarea", { class: "com-input", rows: "2", placeholder: "Zusätzlicher Hinweis an Claude (für „Nochmal“)", "aria-label": "Zusätzlicher Hinweis" });
+      work.replaceChildren(el("div", { class: "com-proposal" },
+        el("h3", {}, "Vorschlag" + (r.engine === "api" ? " (Claude-API)" : " (Claude Code)")),
+        r.diff.length ? [el("p", { class: "help" }, "Rot = fällt weg, grün = neu. Geänderte Wörter sind kräftiger."), window.TBEntry.diffView(el, r.diff)]
+          : el("p", { class: "help" }, "Claude hat nichts geändert."),
+        r.hinweis ? el("p", { class: "entry-hint" }, r.hinweis) : null,
+        r.erledigt && r.erledigt.length ? el("p", { class: "help" }, "Wird als erledigt markiert: " + r.erledigt.join(", ")) : null,
+        skipped.length ? [el("p", { class: "help" }, "Nicht umgesetzt:"), el("ul", { class: "com-skipped" }, skipped)] : null,
+        again,
+        el("div", { class: "row" },
+          r.id ? el("button", { type: "button", class: "btn primary", onclick: accept }, "Übernehmen") : null,
+          el("button", { type: "button", class: "btn", onclick: () => revise(rv.ids, again.value) }, "Nochmal"),
+          el("button", { type: "button", class: "btn", onclick: () => { dropProposal(); work.replaceChildren(); } }, "Verwerfen"))));
+      work.scrollIntoView({ block: "nearest" });
+    }
+    async function accept() {
+      if (!rv.current) return;
+      try {
+        const r = await api("POST", vpath("revise/accept"), rv.current);
+        rv.current = null;
+        work.replaceChildren();
+        if (ctx.undoToast) ctx.undoToast(`Übernommen${r.done && r.done.length ? ", " + r.done.length + " Kommentar(e) erledigt" : ""}. Vorher gesichert.`, r, ctx.reloadNote);
+        else toast("Übernommen. Vorher gesichert.");
+        if (r.hint) toast(r.hint);
+        if (ctx.reloadNote) ctx.reloadNote();
+      } catch (e) {
+        work.replaceChildren(el("p", { class: "status" }, e.status === 409
+          ? "Die Notiz wurde inzwischen geändert. Nichts geschrieben. Bitte neu laden und noch einmal umsetzen lassen." : e.message));
+        if (e.status === 409 || e.status === 410) rv.current = null;
+      }
+    }
+
+    // --- Als Auftrag im Hintergrund (V17) ---------------------------------------------------------
+    async function handoff(ids) {
+      let d;
+      try { d = await api("POST", vpath("revise/handoff"), { note: n.id, ids, preview: true }); }
+      catch (e) { toast(e.message); return; }
+      dropProposal();
+      const ta = el("textarea", { class: "com-input", rows: "8", "aria-label": "Auftrag" });
+      ta.value = d.prompt;
+      let level = "bearbeiten";
+      const seg = ctx.segmented([["lesen", "Nur lesen"], ["bearbeiten", "Notizen bearbeiten"], ["befehle", "Auch Befehle"]], level,
+        (v) => { level = v; }, null, "Rechte");
+      const backupBox = el("input", { type: "checkbox", checked: true });
+      const status = el("p", { class: "status", role: "status" });
+      const start = async (skip) => {
+        status.textContent = "Wird gestartet …";
+        try {
+          const r = await api("POST", vpath("revise/handoff"), { note: n.id, ids: d.ids, prompt: ta.value, level, skip_backup: skip || !backupBox.checked });
+          if (r.ask === "too_large") {
+            status.replaceChildren("Die Sicherung wäre sehr groß. ",
+              el("button", { type: "button", class: "btn", onclick: () => start(true) }, "Ohne Sicherung starten"));
+            return;
+          }
+          if (ctx.runStarted) ctx.runStarted(r.run);
+          location.hash = "#/lauf/" + enc(r.run);
+        } catch (e) { status.textContent = e.message; }
+      };
+      panel.hidden = false; panel.open = true;
+      work.replaceChildren(el("div", { class: "com-handoff" },
+        el("h3", {}, "Als Auftrag im Hintergrund"),
+        el("p", { class: "help" }, "Claude Code arbeitet im Tresor und darf auch andere betroffene Notizen ändern. Danach kannst du auf der Lauf-Seite die Kommentare als erledigt markieren."),
+        ta, seg.node,
+        el("label", { class: "check" }, backupBox, el("span", {}, "Vorher sichern")),
+        el("div", { class: "row" },
+          el("button", { type: "button", class: "btn primary", onclick: () => start(false) }, "Im Hintergrund starten"),
+          el("button", { type: "button", class: "btn", onclick: () => work.replaceChildren() }, "Abbrechen")),
+        status));
+      work.scrollIntoView({ block: "nearest" });
+    }
+
     function dispose() {
+      if (rv.job) cancelJob();
+      dropProposal();
       st.alive = false;
       hidePop();
       document.removeEventListener("selectionchange", onSel);
     }
     reload();
-    return { node, count, addBtn, add, reload, dispose, state: st };
+    return { node, count, addBtn, add, reload, dispose, revise, state: st };
   }
 
   // --- Seite #/kommentare (K3) ------------------------------------------------------------------

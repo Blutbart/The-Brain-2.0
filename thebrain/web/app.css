@@ -1002,3 +1002,19 @@ mark.find-hit.current { background: var(--c-orange); color: #fff; }
 .com-group h2 { font-size: 16px; display: flex; gap: 8px; align-items: center; margin: 18px 0 4px; }
 .com-plain { list-style: none; padding: 0; margin: 0; }
 .check.small { font-size: 12px; color: var(--muted); }
+.diff b.d-word { font-weight: 700; border-radius: 2px; }
+.diff .d-add b.d-word { background: rgba(46, 160, 67, .35); }
+.diff .d-del b.d-word { background: rgba(248, 81, 73, .35); }
+.com-work:empty { display: none; }
+.com-work { margin: 4px 0 10px; }
+.com-wait { align-items: center; gap: 10px; }
+.com-proposal h3, .com-handoff h3 { font-size: 14px; margin: 6px 0; }
+.com-handoff { display: flex; flex-direction: column; gap: 8px; }
+.com-skipped { margin: 0 0 6px; padding-left: 18px; font-size: 13px; }
+.undo-toast { position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 50; display: flex; gap: 12px; align-items: center;
+  padding: 8px 12px 8px 16px; border-radius: 10px; background: var(--ink); color: var(--paper); font: 13px var(--ui); box-shadow: var(--shadow); }
+.undo-toast .link-btn { color: var(--mark); font-weight: 600; }
+.undo-toast .act-btn { color: var(--paper); }
+.com-panel .btn { font: 13px var(--ui); padding: 5px 11px; }
+.com-panel .com-tools { gap: 8px; margin-bottom: 8px; }
+.com-actions .link-btn { color: var(--accent); font-size: 12px; }
