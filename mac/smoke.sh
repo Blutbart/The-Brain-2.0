@@ -12,6 +12,13 @@ trap 'rm -rf "$WORK"' EXIT
 echo "Signatur"
 codesign --verify --deep --strict "$APP"
 
+echo "Lizenztexte im App-Paket"
+PYLIB=$(ls -d "$APP"/Contents/Resources/python/lib/python3.* | head -n 1)
+for f in "$APP/Contents/Resources/LICENSE" "$APP/Contents/Resources/DRITTANBIETER.md" "$PYLIB/LICENSE.txt"; do
+  [ -f "$f" ] || { echo "Fehlt: $f" >&2; exit 1; }
+done
+if ls "$PYLIB/lib-dynload/"_dbm.* >/dev/null 2>&1; then echo "_dbm sollte entfernt sein." >&2; exit 1; fi
+
 echo "Kern startet mit eingebautem Python"
 THEBRAIN_HOME="$WORK/home" THEBRAIN_TOKEN=rauchtest "$PY" -I -B -m thebrain serve --port 0 > "$WORK/out.txt" 2> "$WORK/err.txt" &
 PID=$!

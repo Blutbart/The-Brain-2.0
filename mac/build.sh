@@ -55,12 +55,15 @@ mkdir -p "$APP/Contents/MacOS" "$RES"
 tar -xzf "$ARCHIVE" -C "$RES"
 LIB="$RES/python/lib/python$PY_MINOR"
 for d in test idlelib tkinter ensurepip turtledemo; do rm -rf "${LIB:?}/$d"; done
+# dbm braucht die App nicht; das Modul ist mit GNU gdbm (GPL) gebaut, siehe DRITTANBIETER.md
+rm -f "$LIB"/lib-dynload/_dbm.*.so "$LIB"/lib-dynload/_gdbm.*.so
 find "$RES/python" -name "__pycache__" -type d -prune -exec rm -rf {} +
 
 echo "3/7 Kern kopieren"
 SITE="$LIB/site-packages"
 mkdir -p "$SITE"
 rsync -a --exclude "__pycache__" --exclude "*.pyc" "$REPO/thebrain/" "$SITE/thebrain/"
+cp "$REPO/LICENSE" "$REPO/DRITTANBIETER.md" "$RES/"
 
 echo "4/7 Hülle übersetzen"
 swiftc -O -target arm64-apple-macos14.0 \

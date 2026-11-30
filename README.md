@@ -4,6 +4,16 @@ Lokale Second-Brain-App für Markdown-Tresore auf dem Mac. Sie liest einen Ordne
 
 Voraussetzung: Mac mit Apple-Chip (M1 oder neuer), macOS 14 oder neuer.
 
+![Überblick als Wolke: jede Notiz ein Punkt, die Bereiche als farbige Nebel um den Tresor](docs/bilder/wolke.webp)
+
+| Suchen von überall | Lesen mit Tabellen und Bildern |
+|---|---|
+| ![Suche mit ⌘K und hervorgehobenen Treffern](docs/bilder/suche.webp) | ![Leseansicht einer Notiz mit Tabelle, Bild und Gliederung](docs/bilder/lesen.webp) |
+| **Sauber bleiben** | **Hilfe in der App** |
+| ![Seite Pflege mit KI-Prüfung und Listen zum Aufräumen](docs/bilder/pflege.webp) | ![Hilfe-Seite über Sinn, Ziel und Zweck der App](docs/bilder/hilfe.webp) |
+
+<sub>Die Bilder zeigen einen Beispiel-Tresor ohne echte Daten.</sub>
+
 ## Installation
 
 1. Auf GitHub unter **Releases** die Datei `The Brain 2.0-<version>.zip` laden.
@@ -199,3 +209,11 @@ Regeln mit `..` oder `\` werden abgelehnt.
 Nur Python-Standardbibliothek, Oberfläche ohne Fremdbibliotheken und ohne Build-Schritt (`thebrain/web/`), Hülle in einer Swift-Datei (`mac/Sources/main.swift`).
 
 Tests: `python3 -m unittest discover -s tests -v`
+
+## Lizenz
+
+The Brain 2.0 ist freie Software unter der [MIT-Lizenz](LICENSE). Das App-Paket enthält zusätzlich eine Python-Laufzeit mit eigenen, ebenfalls freien Lizenzen; Einzelheiten stehen in [DRITTANBIETER.md](DRITTANBIETER.md).
+
+## Unterstützen
+
+Die App kostet nichts. Wer die Entwicklung unterstützen möchte: Ein Spendenlink folgt hier, sobald er eingerichtet ist.

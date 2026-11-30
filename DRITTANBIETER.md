@@ -1,0 +1,21 @@
+# Bausteine von Dritten
+
+The Brain 2.0 selbst steht unter der MIT-Lizenz (siehe `LICENSE`). Der Quellcode nutzt nur die Python-Standardbibliothek, eigene Oberflächen-Dateien ohne Fremdbibliotheken und die Swift-Hülle mit den Systembibliotheken von macOS. Im Repository liegt kein fremder Code.
+
+In das fertige App-Paket kommt zusätzlich eine Python-Laufzeit. Sie behält ihre eigenen Lizenzen:
+
+| Baustein | Lizenz | Hinweis |
+|---|---|---|
+| CPython 3.13 (aus python-build-standalone) | Python Software Foundation License 2.0 | Lizenztext liegt in der App unter `Contents/Resources/python/lib/python3.13/LICENSE.txt` und nennt auch die Teile, die Python selbst enthält. |
+| python-build-standalone (Bauskripte) | BSD-3-Clause / MPL-2.0 | nur der Bauweg, kein Code in der App |
+| OpenSSL 3 (in Python eingebaut) | Apache License 2.0 | |
+| SQLite (in Python eingebaut) | gemeinfrei | |
+| libffi, expat, mpdecimal, zlib, bzip2, xz | MIT, BSD oder ähnlich freizügig | |
+| Tcl/Tk 9 (Bibliotheksdateien) | Tcl/Tk-Lizenz (BSD-ähnlich) | von der App nicht genutzt |
+| pip mit mitgelieferten Paketen | MIT und weitere freie Lizenzen (u. a. Apache 2.0, MPL-2.0) | von der App nicht genutzt; Lizenztexte unter `site-packages/pip-*.dist-info/licenses/` |
+
+Alle diese Lizenzen erlauben, die Bausteine zusammen mit einer MIT-lizenzierten App weiterzugeben, solange ihre Lizenztexte erhalten bleiben. Das Bauskript `mac/build.sh` löscht diese Texte nicht und legt `LICENSE` sowie diese Datei zusätzlich ins App-Paket.
+
+Ausnahme: Das Python-Modul `_dbm` meldet, dass es mit GNU gdbm gebaut ist (GPL). Die App braucht es nicht, darum entfernt das Bauskript es aus dem App-Paket.
+
+Die Zeile `readline` nutzt die `libedit` von macOS selbst (BSD-Lizenz), es wird keine GNU-readline mitgeliefert.

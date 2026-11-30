@@ -170,3 +170,36 @@ class MacFilesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LicenseTests(unittest.TestCase):
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def test_mit_license_without_personal_data(self):
+        text = (self.ROOT / "LICENSE").read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("MIT License"))
+        self.assertIn("Copyright (c) 2026 Blutbart", text)
+        self.assertNotIn("@", text)
+        self.assertIn("MIT-Lizenz", (self.ROOT / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("MIT-Lizenz", (self.ROOT / "thebrain" / "web" / "hilfe.html").read_text(encoding="utf-8"))
+
+    def test_app_bundle_keeps_license_texts(self):
+        build = (self.ROOT / "mac" / "build.sh").read_text(encoding="utf-8")
+        smoke = (self.ROOT / "mac" / "smoke.sh").read_text(encoding="utf-8")
+        self.assertIn('cp "$REPO/LICENSE" "$REPO/DRITTANBIETER.md" "$RES/"', build)
+        self.assertIn('rm -f "$LIB"/lib-dynload/_dbm.*.so', build)  # mit GNU gdbm gebaut, nicht gebraucht
+        self.assertNotIn("LICENSE.txt", build)  # Lizenztext von Python bleibt im Paket
+        self.assertIn('"$PYLIB/LICENSE.txt"', smoke)
+        self.assertTrue((self.ROOT / "DRITTANBIETER.md").is_file())
+
+    def test_funding_placeholder(self):
+        funding = (self.ROOT / ".github" / "FUNDING.yml").read_text(encoding="utf-8")
+        active = [l for l in funding.splitlines() if l.strip() and not l.lstrip().startswith("#")]
+        self.assertEqual(active, [])  # noch kein Konto: alles auskommentiert
+
+    def test_readme_images_exist(self):
+        readme = (self.ROOT / "README.md").read_text(encoding="utf-8")
+        imgs = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", readme)
+        self.assertGreaterEqual(len(imgs), 5)
+        for rel in imgs:
+            self.assertTrue((self.ROOT / rel).is_file(), rel)
