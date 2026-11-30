@@ -50,7 +50,7 @@ class WebAssetTests(unittest.TestCase):
             text = p.read_text(encoding="utf-8")
             self.assertNotIn("style=", text, p.name)
             self.assertNotRegex(text, r"\bon[a-z]+=\"", p.name)
-        for name in ("app.js", "overview.js", "figures.js", "planner.js", "setup.js", "pages.js", "entry.js", "runs.js"):
+        for name in ("app.js", "overview.js", "figures.js", "planner.js", "setup.js", "pages.js", "entry.js", "runs.js", "paperless.js"):
             js = (WEB / name).read_text(encoding="utf-8")
             self.assertNotIn("eval(", js, name)
             self.assertNotIn("confirm(", js, name)
@@ -59,7 +59,7 @@ class WebAssetTests(unittest.TestCase):
 
     def test_no_innerhtml_with_titles(self):
         # Titel und Namen nur über textContent/fillText. Ausnahmen in app.js: HTML, das der Kern erzeugt und bereinigt.
-        for name in ("overview.js", "figures.js", "planner.js", "setup.js", "pages.js", "entry.js", "runs.js"):
+        for name in ("overview.js", "figures.js", "planner.js", "setup.js", "pages.js", "entry.js", "runs.js", "paperless.js"):
             text = (WEB / name).read_text(encoding="utf-8")
             self.assertNotIn("innerHTML", text, name)
             self.assertNotIn("insertAdjacentHTML", text, name)
@@ -268,6 +268,19 @@ class AbnahmeStufe4Tests(unittest.TestCase):
         for part in ('"Im Terminal"', '"Im Hintergrund"', '"Nur lesen"', '"Notizen bearbeiten"', '"Mit Befehlen"',
                      "mode, level: levelSel.value"):
             self.assertIn(part, planner)
+
+
+    def test_web_has_paperless_settings(self):
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        refs = re.findall(r'src="([^"]+)"', html)
+        self.assertLess(refs.index("/static/paperless.js"), refs.index("/static/app.js"))
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        js = (WEB / "paperless.js").read_text(encoding="utf-8")
+        self.assertIn('"#/einstellungen/paperless"', app)
+        self.assertIn("TBPaperless.settings", app)
+        for part in ('"/api/paperless/settings"', '"/api/paperless/token"', '"/api/paperless/check"', "Verbindung prüfen",
+                     'type: "password"', "unverschlüsselt"):
+            self.assertIn(part, js)
 
 
 if __name__ == "__main__":

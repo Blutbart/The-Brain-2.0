@@ -526,16 +526,29 @@ def _connections(home, runner) -> list:
     from . import keychain, prompt
     key = keychain.has_key(runner or keychain.run)
     model = prompt.load_settings(home).get("model") or prompt.DEFAULT_MODEL
+    cc = claude_path(home, runner)
+    ver = _claude_version(cc, runner) if cc else ""
     return [
-        {"name": "Claude Code", "ok": None, "href": "#/vorplanung",
-         "status": "Übergabe aus der Vorplanung per Terminal. Claude Code muss auf dem Mac installiert sein."},
+        {"name": "Claude Code", "ok": bool(cc), "href": "#/einstellungen/claude",
+         "status": (f"Gefunden: {cc}" + (f" (Version {ver})" if ver else "") + ". Für Einträge und Läufe im Hintergrund.")
+         if cc else "Nicht gefunden. Pfad unter Einstellungen → Claude Code eintragen."},
         {"name": "Claude API", "ok": key, "href": "#/einstellungen/prompt",
          "status": f"Bereit für „Mit Claude schärfen“, Modell {model}." if key
          else "Wahlweise: ohne Schlüssel bleibt „Mit Claude schärfen“ aus."},
         {"name": "Schlüsselbund", "ok": key, "href": "#/einstellungen/prompt",
          "status": "Schlüssel hinterlegt (The Brain 2.0 – Claude API)." if key else "Kein Schlüssel hinterlegt."},
-        {"name": "Paperless", "ok": None, "href": None, "status": "Noch nicht angebunden, für später vorgemerkt."},
+        _paperless_connection(home, runner),
     ]
+
+
+_versions: dict = {}  # Pfad → Version von Claude Code (einmal je Kernlauf ermitteln)
+
+
+def _claude_version(path: str, runner=None) -> str:
+    from . import claude_code
+    if path not in _versions:
+        _versions[path] = claude_code.version(path, runner or claude_code.default_runner)
+    return _versions[path]
 
 
 def _care_lists(g: dict) -> dict:
@@ -1434,6 +1447,133 @@ def claude_code_save(home, body, runner=None) -> dict:
     except ValueError as e:
         raise ApiError(400, str(e)) from None
     return claude_code_view(home, runner)
+
+
+# --- Paperless (nur lesen) -------------------------------------------------------------------
+_pl_state = {"state": "", "time": 0.0, "detail": ""}   # letzter bekannter Stand für die Anbindungen
+_pl_lock = threading.Lock()
+
+
+def _pl_mark(state: str, detail: str = "") -> None:
+    import time as _t
+    with _pl_lock:
+        _pl_state.update(state=state, time=_t.monotonic(), detail=detail[:200])
+
+
+def _paperless_call(fn, *args, **kw):
+    from . import keychain, paperless
+    try:
+        out = fn(*args, **kw)
+    except paperless.Denied as e:
+        _pl_mark("denied", str(e))
+        raise ApiError(409, str(e)) from None
+    except paperless.NotFound as e:
+        raise ApiError(404, str(e)) from None
+    except paperless.TooLarge as e:
+        raise ApiError(413, str(e)) from None
+    except paperless.Unreachable as e:
+        _pl_mark("unreachable", str(e))
+        raise ApiError(502, str(e)) from None
+    except paperless.PaperlessError as e:
+        raise ApiError(502, str(e)) from None
+    except keychain.KeychainError as e:
+        raise ApiError(409, str(e)) from None
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    _pl_mark("ok")
+    return out
+
+
+def paperless_client(home, runner=None, fetch=None):
+    """Client mit Token aus dem Schlüsselbund. Aus oder unvollständig → 409."""
+    from . import keychain, paperless
+    s = paperless.load_settings(home)
+    if not s["enabled"] or not s["url"]:
+        raise ApiError(409, "Paperless ist nicht eingeschaltet (Einstellungen → Paperless).")
+    try:
+        token = keychain.get_key(runner or keychain.run, service="paperless")
+    except keychain.KeychainError as e:
+        raise ApiError(409, str(e)) from None
+    return paperless.Client(s["url"], token, fetch)
+
+
+def paperless_settings(home, runner=None) -> dict:
+    from . import keychain, paperless
+    s = paperless.load_settings(home)
+    s["token"] = keychain.has_key(runner or keychain.run, service="paperless")
+    s["http"] = s["url"].startswith("http://")
+    return s
+
+
+def paperless_settings_save(home, body, runner=None, resolve=None) -> dict:
+    from . import paperless
+    try:
+        if resolve is None:
+            paperless.save_settings(home, body)
+        else:
+            paperless.save_settings(home, body, resolve)
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    except OSError as e:
+        raise ApiError(500, f"Dateifehler: {e.strerror or e}") from None
+    paperless.clear_cache()
+    _pl_mark("")
+    return paperless_settings(home, runner)
+
+
+def paperless_token_set(home, body, runner=None) -> dict:
+    from . import keychain
+    token = body.get("token") if isinstance(body, dict) else None
+    try:
+        keychain.set_key(token, runner or keychain.run, service="paperless")
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    except keychain.KeychainError as e:
+        raise ApiError(409, str(e)) from None
+    _pl_mark("")
+    return paperless_settings(home, runner)
+
+
+def paperless_token_delete(home, runner=None) -> dict:
+    from . import keychain
+    keychain.delete_key(runner or keychain.run, service="paperless")
+    _pl_mark("")
+    return paperless_settings(home, runner)
+
+
+def paperless_check(home, runner=None, fetch=None) -> dict:
+    """„Verbindung prüfen“: Version und Zahl der Dokumente."""
+    c = paperless_client(home, runner, fetch)
+    info = _paperless_call(c.info)
+    return {"ok": True, "version": info["version"], "api_version": info["api_version"], "count": info["count"]}
+
+
+def _paperless_connection(home, runner=None, fetch=None) -> dict:
+    """Eintrag für die Anbindungen (V29). Blockiert nie: unbekannter Stand wird im Hintergrund geprüft."""
+    import time as _t
+    from . import keychain, paperless
+    s = paperless.load_settings(home)
+    base = {"name": "Paperless", "href": "#/einstellungen/paperless"}
+    if not s["enabled"]:
+        return dict(base, ok=None, status="Aus. Einschalten unter Einstellungen → Paperless (nur lesen).")
+    if not keychain.has_key(runner or keychain.run, service="paperless"):
+        return dict(base, ok=False, status="Eingeschaltet, aber kein Token im Schlüsselbund.")
+    with _pl_lock:
+        st = dict(_pl_state)
+    if not st["state"] or _t.monotonic() - st["time"] > 300:
+        def check():
+            try:
+                paperless_check(home, runner, fetch)
+            except ApiError:
+                pass
+        threading.Thread(target=check, daemon=True).start()
+        if not st["state"]:
+            return dict(base, ok=None, status="Eingeschaltet, Verbindung wird geprüft …")
+    if st["state"] == "ok":
+        return dict(base, ok=True, status="Erreichbar (nur lesen).")
+    if st["state"] == "denied":
+        return dict(base, ok=False, status="Paperless lehnt den Token ab.")
+    return dict(base, ok=False, status="Nicht erreichbar. Die Notizsuche läuft trotzdem normal.")
 
 
 # --- Eintrag einarbeiten ---------------------------------------------------------------------

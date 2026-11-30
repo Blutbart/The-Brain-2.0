@@ -8,9 +8,13 @@ import re
 import subprocess
 
 SECURITY = "/usr/bin/security"
-SERVICE = "The Brain 2.0 – Claude API"
+SERVICES = {"claude": "The Brain 2.0 – Claude API", "paperless": "The Brain 2.0 – Paperless"}
+SERVICE = SERVICES["claude"]   # bisheriger Eintrag bleibt gültig
 ACCOUNT = "thebrain"
 KEY_FORMAT = re.compile(r"^[A-Za-z0-9_-]{20,300}$")
+FORMATS = {"claude": KEY_FORMAT, "paperless": re.compile(r"^[A-Za-z0-9]{20,200}$")}
+MISSING = {"claude": "Kein API-Schlüssel im Schlüsselbund. Bitte in den Einstellungen eintragen.",
+           "paperless": "Kein Paperless-Token im Schlüsselbund. Bitte in den Einstellungen eintragen."}
 
 
 class KeychainError(Exception):
@@ -26,35 +30,45 @@ def run(args, input_text=None):
     return r.returncode, r.stdout
 
 
-def check_key(key) -> str:
+def _service(service: str) -> str:
+    if service not in SERVICES:
+        raise ValueError("Unbekannter Dienst.")
+    return SERVICES[service]
+
+
+def check_key(key, service: str = "claude") -> str:
+    _service(service)
     if not isinstance(key, str):
         raise ValueError("Ungültiger Schlüssel.")
     key = key.strip()
-    if not KEY_FORMAT.match(key):
+    if not FORMATS[service].match(key):
+        if service == "paperless":
+            raise ValueError("Der Token hat nicht das erwartete Format (20 bis 200 Buchstaben und Ziffern).")
         raise ValueError("Der Schlüssel hat nicht das erwartete Format (Buchstaben, Ziffern, - und _).")
     return key
 
 
-def set_key(key, runner=run) -> None:
-    key = check_key(key)
-    cmd = f'add-generic-password -U -a {ACCOUNT} -s "{SERVICE}" -l "{SERVICE}" -w {key}\n'
+def set_key(key, runner=run, service: str = "claude") -> None:
+    name = _service(service)
+    key = check_key(key, service)
+    cmd = f'add-generic-password -U -a {ACCOUNT} -s "{name}" -l "{name}" -w {key}\n'
     code, _ = runner([SECURITY, "-i"], cmd)
     if code != 0:
         raise KeychainError("Der Schlüssel konnte nicht im Schlüsselbund gespeichert werden.")
 
 
-def has_key(runner=run) -> bool:
-    code, _ = runner([SECURITY, "find-generic-password", "-a", ACCOUNT, "-s", SERVICE], None)
+def has_key(runner=run, service: str = "claude") -> bool:
+    code, _ = runner([SECURITY, "find-generic-password", "-a", ACCOUNT, "-s", _service(service)], None)
     return code == 0
 
 
-def get_key(runner=run) -> str:
-    code, out = runner([SECURITY, "find-generic-password", "-a", ACCOUNT, "-s", SERVICE, "-w"], None)
+def get_key(runner=run, service: str = "claude") -> str:
+    code, out = runner([SECURITY, "find-generic-password", "-a", ACCOUNT, "-s", _service(service), "-w"], None)
     key = (out or "").strip()
-    if code != 0 or not KEY_FORMAT.match(key):
-        raise KeychainError("Kein API-Schlüssel im Schlüsselbund. Bitte in den Einstellungen eintragen.")
+    if code != 0 or not FORMATS[service].match(key):
+        raise KeychainError(MISSING[service])
     return key
 
 
-def delete_key(runner=run) -> None:
-    runner([SECURITY, "delete-generic-password", "-a", ACCOUNT, "-s", SERVICE], None)
+def delete_key(runner=run, service: str = "claude") -> None:
+    runner([SECURITY, "delete-generic-password", "-a", ACCOUNT, "-s", _service(service)], None)

@@ -400,6 +400,7 @@
     if (h.startsWith("#/einstellungen/darstellung")) return { view: "appearance" };
     if (h.startsWith("#/einstellungen/prompt")) return { view: "promptSettings" };
     if (h.startsWith("#/einstellungen/claude")) return { view: "claudeSettings" };
+    if (h.startsWith("#/einstellungen/paperless")) return { view: "paperlessSettings" };
     if (h.startsWith("#/einstellungen")) return { view: "settings" };
     if (h.startsWith("#/einrichtung/assistent")) return { view: "wizard" };
     if (h.startsWith("#/einrichtung")) return { view: "setup" };
@@ -477,6 +478,7 @@
     if (r.view === "appearance") return showAppearance();
     if (r.view === "promptSettings") return showPlanner(r);
     if (r.view === "claudeSettings") { setView(el("p", { class: "help" }, "Wird geladen …")); return window.TBEntry.settings($("tb-view"), entryCtx()); }
+    if (r.view === "paperlessSettings") { setView(el("p", { class: "help" }, "Wird geladen …")); return window.TBPaperless.settings($("tb-view"), paperlessCtx()); }
     if (r.view === "setup") return showSetup();
     if (r.view === "wizard") return showWizard();
     return showHome();
@@ -997,6 +999,11 @@
     if (shell) shell.postMessage({ cmd: "runDone", title: String(run.title || ""), status: word, notify: !!notify });
   }
 
+  // --- Paperless (paperless.js) -----------------------------------------------------------
+  function paperlessCtx() {
+    return Object.assign(pagesCtx(), { settingsTabs, onLeave });
+  }
+
   // --- Waisen: Notizen ohne Verweis darauf -----------------------------------------
   async function showOrphans() {
     document.title = "Waisen – The Brain 2.0";
@@ -1116,7 +1123,8 @@
       el("a", { href: "#/einstellungen", class: active === "vault" ? "active" : null, "aria-current": active === "vault" ? "page" : null }, "Tresor"),
       el("a", { href: "#/einstellungen/darstellung", class: active === "appearance" ? "active" : null, "aria-current": active === "appearance" ? "page" : null }, "Profil & Darstellung"),
       el("a", { href: "#/einstellungen/prompt", class: active === "prompt" ? "active" : null, "aria-current": active === "prompt" ? "page" : null }, "Prompt-Profile"),
-      el("a", { href: "#/einstellungen/claude", class: active === "claude" ? "active" : null, "aria-current": active === "claude" ? "page" : null }, "Claude Code"));
+      el("a", { href: "#/einstellungen/claude", class: active === "claude" ? "active" : null, "aria-current": active === "claude" ? "page" : null }, "Claude Code"),
+      el("a", { href: "#/einstellungen/paperless", class: active === "paperless" ? "active" : null, "aria-current": active === "paperless" ? "page" : null }, "Paperless"));
   }
 
   async function showSettings() {

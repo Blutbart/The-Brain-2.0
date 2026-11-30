@@ -35,8 +35,10 @@ class _Server(ThreadingHTTPServer):
     allow_reuse_address = False
 
     def __init__(self, addr, handler, home: Path, token: str, opener, revealer, runner=None, urlopen=None,
-                 update_fetch=None):
+                 update_fetch=None, paperless_fetch=None, resolve=None):
         super().__init__(addr, handler)
+        self.paperless_fetch = paperless_fetch  # für Tests: ersetzt Paperless
+        self.resolve = resolve                  # für Tests: ersetzt die Namensauflösung (Heimnetz-Prüfung)
         self.update_fetch = update_fetch  # für Tests: ersetzt die Abfrage bei GitHub
         self.runner = runner      # für Tests: ersetzt /usr/bin/security und open
         self.urlopen = urlopen    # für Tests: ersetzt den Netzaufruf
@@ -244,6 +246,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, api.claude_code_view(home, self.server.runner, check=True))
         if path == "/api/entry/cancel" and m == "POST":
             return self._json(200, api.entry_cancel(home, self._body()))
+        if path == "/api/paperless/settings":
+            if m == "GET":
+                return self._json(200, api.paperless_settings(home, self.server.runner))
+            if m == "PUT":
+                return self._json(200, api.paperless_settings_save(home, self._body(), self.server.runner,
+                                                                   self.server.resolve))
+        if path == "/api/paperless/token":
+            if m == "PUT":
+                return self._json(200, api.paperless_token_set(home, self._body(), self.server.runner))
+            if m == "DELETE":
+                return self._json(200, api.paperless_token_delete(home, self.server.runner))
+        if path == "/api/paperless/check" and m == "POST":
+            return self._json(200, api.paperless_check(home, self.server.runner, self.server.paperless_fetch))
         if path == "/api/runs" and m == "GET":
             return self._json(200, api.runs_list(home))
         if path == "/api/runs/active" and m == "GET":
@@ -489,9 +504,9 @@ def reveal_in_finder(path: str) -> None:
 
 
 def make_server(home: Path, token: str, port: int = 0, opener=None, revealer=None, runner=None,
-                urlopen=None, update_fetch=None) -> ThreadingHTTPServer:
+                urlopen=None, update_fetch=None, paperless_fetch=None, resolve=None) -> ThreadingHTTPServer:
     return _Server(("127.0.0.1", port), Handler, home, token, opener or open_with_default_app,
-                   revealer or reveal_in_finder, runner, urlopen, update_fetch)
+                   revealer or reveal_in_finder, runner, urlopen, update_fetch, paperless_fetch, resolve)
 
 
 def _setup_log(home: Path) -> None:
