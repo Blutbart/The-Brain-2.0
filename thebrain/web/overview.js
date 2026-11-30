@@ -654,10 +654,10 @@
       if (a.figure === "custom" && !st.customBroken) {
         const im = new Image();
         im.onload = () => { const s = Math.min(200 / im.width, 200 / im.height); bg.drawImage(im, 140 - im.width * s / 2, 110 - im.height * s / 2, im.width * s, im.height * s); };
-        im.onerror = () => window.TBFigures.drawBox("ship", bg, 140, 112, 190, 2, D, a.glow, false);
+        im.onerror = () => window.TBFigures.drawBox("brain", bg, 140, 112, 190, 2, D, a.glow, false);
         im.src = host.figureUrl();
       } else {
-        window.TBFigures.drawBox(a.figure === "custom" ? "ship" : a.figure, bg, 140, 112, 190, 2, D, a.glow, false);
+        window.TBFigures.drawBox(a.figure === "custom" ? "brain" : a.figure, bg, 140, 112, 190, 2, D, a.glow, false);
       }
     }
 

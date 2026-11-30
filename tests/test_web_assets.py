@@ -105,10 +105,6 @@ class WebAssetTests(unittest.TestCase):
         self.assertIn(':root:not([data-theme="light"])', css)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PromptUiTests(unittest.TestCase):
     def test_key_field_never_prefilled_or_shown(self):
         js = (WEB / "planner.js").read_text(encoding="utf-8")
@@ -116,3 +112,19 @@ class PromptUiTests(unittest.TestCase):
         self.assertIn('autocomplete: "off"', js)
         self.assertIn('keyIn.value = ""', js)  # Feld wird nach dem Eintragen geleert
         self.assertIn("window.TBPlanner = { list, edit, prompt: promptView, project: projectView, settings: settingsView", js)
+
+
+class AbnahmeStufe4Tests(unittest.TestCase):
+    def js(self, name="app.js"):
+        return (WEB / name).read_text(encoding="utf-8")
+
+    def test_a5_brain_is_default_figure(self):
+        app = self.js()
+        self.assertIn('figure: "brain"', app)
+        self.assertIn('const FIGURES = [["brain", "Gehirn"]', app)
+        self.assertNotIn('"ship" : a.figure', app)  # Ersatz bei fehlendem eigenem Bild ist das Gehirn
+        self.assertNotIn('drawBox("ship"', self.js("overview.js"))
+
+
+if __name__ == "__main__":
+    unittest.main()

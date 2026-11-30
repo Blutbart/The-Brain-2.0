@@ -526,7 +526,7 @@ def delete_figure(home) -> dict:
     for name in FIGURE_TYPES.values():
         (Path(home) / name).unlink(missing_ok=True)
     s = state.load_state(home)
-    s["appearance"]["figure"] = "ship"
+    s["appearance"]["figure"] = state.APPEARANCE["figure"][0]
     state.save_state(home, s)
     return {"ok": True}
 

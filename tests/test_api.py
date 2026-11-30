@@ -392,7 +392,7 @@ class StateTests(unittest.TestCase):
     def test_state_appearance_defaults_and_validation(self):
         with tempfile.TemporaryDirectory() as t:
             home = Path(t)
-            default = {"theme": "system", "figure": "ship", "glow": "orange", "style": "nebula", "motion": True,
+            default = {"theme": "system", "figure": "brain", "glow": "orange", "style": "nebula", "motion": True,
                        "counts": False}
             self.assertEqual(state.load_state(home)["appearance"], default)
             good = {"theme": "dark", "figure": "core", "glow": "blue", "style": "stars", "motion": False,

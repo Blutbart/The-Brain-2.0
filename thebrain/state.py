@@ -18,7 +18,7 @@ MAX_FAVORITES = 500
 # Darstellung (gilt für alle Tresore): erlaubte Werte, der erste ist der Standard
 APPEARANCE = {
     "theme": ("system", "light", "dark"),
-    "figure": ("ship", "brain", "reaper", "core", "custom"),
+    "figure": ("brain", "ship", "reaper", "core", "custom"),
     "glow": ("orange", "blue"),
     "style": ("nebula", "stars"),
 }

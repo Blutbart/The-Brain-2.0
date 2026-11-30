@@ -217,7 +217,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertFalse((self.home / "figure.png").exists())
         app = self.c.json("GET", "/api/state")[1]["appearance"]
-        self.assertEqual((app["figure"], app["theme"]), ("ship", "dark"))
+        self.assertEqual((app["figure"], app["theme"]), ("brain", "dark"))
         r, _ = self.c.req("GET", "/api/figure")
         self.assertEqual(r.status, 404)
 

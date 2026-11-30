@@ -22,7 +22,7 @@
     gen: {},             // Tresor -> zuletzt gesehener Einlese-Lauf (für automatisches Neu-Einlesen)
     busy: false,         // true, solange eine Planung bearbeitet wird: dann nichts von außen neu zeichnen
   };
-  const APPEARANCE_DEFAULT = { theme: "system", figure: "ship", glow: "orange", style: "nebula", motion: true, counts: false };
+  const APPEARANCE_DEFAULT = { theme: "system", figure: "brain", glow: "orange", style: "nebula", motion: true, counts: false };
   const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
   const mqReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -149,7 +149,7 @@
       cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
       const g = cv.getContext("2d");
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const name = a.figure === "custom" ? "ship" : a.figure;
+      const name = a.figure === "custom" ? "brain" : a.figure;
       window.TBFigures.drawBox(name, g, w / 2, h / 2, Math.min(w * 0.62, h * 1.25), 2, D, a.glow, false);
       box.replaceChildren(cv);
     };
@@ -900,7 +900,7 @@
   }
 
   // --- Darstellung (gilt für alle Tresore) ----------------------------------------
-  const FIGURES = [["ship", "Raumschiff"], ["brain", "Gehirn"], ["reaper", "Reaper"], ["core", "Atomkern"]];
+  const FIGURES = [["brain", "Gehirn"], ["ship", "Raumschiff"], ["reaper", "Reaper"], ["core", "Atomkern"]];
 
   function showAppearance() {
     document.title = "Darstellung – The Brain 2.0";
