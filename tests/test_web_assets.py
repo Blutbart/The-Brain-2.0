@@ -135,6 +135,11 @@ class AbnahmeStufe4Tests(unittest.TestCase):
             self.assertIn(call, body)
         self.assertIn("S.previews = drawPreviews;", app)
 
+    def test_a11_base_text_honest_about_writing(self):
+        ov = self.js("overview.js")
+        self.assertNotIn("liest nur und ändert nichts", ov)
+        self.assertIn("schreibt nur, wenn du es auslöst, und löscht nie", ov)
+
 
 if __name__ == "__main__":
     unittest.main()

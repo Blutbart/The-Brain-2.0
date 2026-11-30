@@ -647,7 +647,7 @@
             c.name, "–", { off: true, title: c.status })))),
         layer(glow, "", "", el("div", { class: "ov-base" }, baseFig, el("div", {},
           el("h6", { class: "ov-lay-title" }, "Fundament: Markdown-Tresor"),
-          el("p", { class: "ov-meta" }, `${fmt(L.base.notes)} Notizen in ${fmt(L.base.clusters)} Bereichen · Markdown ist die einzige Wahrheit · die App liest nur und ändert nichts`)))));
+          el("p", { class: "ov-meta" }, `${fmt(L.base.notes)} Notizen in ${fmt(L.base.clusters)} Bereichen · Markdown ist die einzige Wahrheit · die App schreibt nur, wenn du es auslöst, und löscht nie`)))));
       drawColumns(bub, L.clusters, pal, D);
       const bg = baseFig.getContext("2d");
       const a = appearance();
