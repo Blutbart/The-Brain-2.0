@@ -107,4 +107,4 @@ The Brain 2.0 is free software under the [MIT License](LICENSE). The app bundle 
 
 ## Support
 
-The app is free. A donation link will be added here once it is set up.
+The app is free. If you would like to support its development, you can do so via [GitHub Sponsors](https://github.com/sponsors/Blutbart). Thank you!

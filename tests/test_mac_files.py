@@ -192,10 +192,17 @@ class LicenseTests(unittest.TestCase):
         self.assertIn('"$PYLIB/LICENSE.txt"', smoke)
         self.assertTrue((self.ROOT / "DRITTANBIETER.md").is_file())
 
-    def test_funding_placeholder(self):
+    def test_funding_github_sponsors(self):
         funding = (self.ROOT / ".github" / "FUNDING.yml").read_text(encoding="utf-8")
-        active = [l for l in funding.splitlines() if l.strip() and not l.lstrip().startswith("#")]
-        self.assertEqual(active, [])  # noch kein Konto: alles auskommentiert
+        active = [l.split("#")[0].strip() for l in funding.splitlines()
+                  if l.strip() and not l.lstrip().startswith("#")]
+        self.assertEqual(active, ["github: Blutbart"])
+        url = "https://github.com/sponsors/Blutbart"
+        for rel in ("README.md", "README.en.md"):  # Hilfe bleibt ohne externe Adressen
+            text = (self.ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn(url, text, rel)
+            self.assertNotIn("Spendenlink folgt", text, rel)
+            self.assertNotIn("will be added here once", text, rel)
 
     def test_readme_images_exist(self):
         readme = (self.ROOT / "README.md").read_text(encoding="utf-8")

@@ -222,4 +222,4 @@ The Brain 2.0 ist freie Software unter der [MIT-Lizenz](LICENSE). Das App-Paket 
 
 ## Unterstützen
 
-Die App kostet nichts. Wer die Entwicklung unterstützen möchte: Ein Spendenlink folgt hier, sobald er eingerichtet ist.
+Die App kostet nichts. Wer die Entwicklung unterstützen möchte, kann das über [GitHub Sponsors](https://github.com/sponsors/Blutbart) tun. Danke!
