@@ -257,6 +257,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.paperless_token_set(home, self._body(), self.server.runner))
             if m == "DELETE":
                 return self._json(200, api.paperless_token_delete(home, self.server.runner))
+        if path == "/api/paperless/search" and m == "GET":
+            return self._json(200, api.paperless_search(home, q("q"), q("page", "1"), q("limit"), self.server.runner,
+                                                        self.server.paperless_fetch))
+        if path == "/api/paperless/inbox" and m == "GET":
+            return self._json(200, api.paperless_inbox(home, q("page", "1"), self.server.runner,
+                                                       self.server.paperless_fetch))
+        if path == "/api/paperless/inbox/count" and m == "GET":
+            return self._json(200, api.paperless_inbox_count(home, self.server.runner, self.server.paperless_fetch))
         if path == "/api/paperless/check" and m == "POST":
             return self._json(200, api.paperless_check(home, self.server.runner, self.server.paperless_fetch))
         if path == "/api/runs" and m == "GET":

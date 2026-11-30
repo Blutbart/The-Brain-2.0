@@ -39,12 +39,22 @@
     }
     async function setToken() {
       status.textContent = "Wird eingetragen …";
-      try { s = await api("PUT", "/api/paperless/token", { token: tokenIn.value }); draw(); status.textContent = "Token im Schlüsselbund."; }
+      try {
+        s = await api("PUT", "/api/paperless/token", { token: tokenIn.value });
+        draw();
+        status.textContent = "Token im Schlüsselbund.";
+        if (ctx.paperlessChanged) ctx.paperlessChanged();
+      }
       catch (e) { status.textContent = e.message; }
       tokenIn.value = "";
     }
     async function delToken() {
-      try { s = await api("DELETE", "/api/paperless/token"); draw(); status.textContent = "Token entfernt."; }
+      try {
+        s = await api("DELETE", "/api/paperless/token");
+        draw();
+        status.textContent = "Token entfernt.";
+        if (ctx.paperlessChanged) ctx.paperlessChanged();
+      }
       catch (e) { status.textContent = e.message; }
     }
     async function check() {
@@ -83,5 +93,72 @@
       status));
   }
 
-  window.TBPaperless = { settings };
+  // Eine Zeile in Trefferlisten
+  function docRow(el, d) {
+    const fmtDate = window.TBPages ? window.TBPages.fmtDate : (x) => x;
+    return el("li", { class: "pl-row" },
+      el("a", { class: "pl-title", href: "#/paperless/" + enc(d.id) }, d.title || "Ohne Titel"),
+      el("span", { class: "muted" }, [d.created ? fmtDate(d.created) : "", d.correspondent, d.document_type].filter(Boolean).join(" · ")),
+      d.tags && d.tags.length ? el("span", { class: "pl-tags" }, d.tags.map((t) => el("span", { class: "chip" }, t))) : null,
+      d.snippet ? el("p", { class: "pl-snip" }, d.snippet) : null);
+  }
+
+  // --- Seite #/paperless (V24): Suche, ohne Suche der Posteingang -------------------------
+  async function page(view, ctx, q) {
+    const { el, api } = ctx;
+    ctx.setCrumbs(["Paperless"]);
+    document.title = "Paperless – The Brain 2.0";
+    const input = el("input", { type: "search", value: q || "", placeholder: "In Paperless suchen (ab 3 Zeichen)", "aria-label": "In Paperless suchen", autocomplete: "off" });
+    const head = el("p", { class: "help" });
+    const list = el("ul", { class: "plain-list pl-list" });
+    const more = el("button", { type: "button", class: "btn", hidden: true }, "Weitere laden");
+    const status = el("div", { class: "status", role: "status" });
+    let pageNo = 1;
+    let current = (q || "").trim();
+    let seq = 0;
+    async function load(reset) {
+      const my = ++seq;
+      if (reset) { pageNo = 1; list.replaceChildren(); }
+      status.textContent = "Wird geladen …";
+      more.hidden = true;
+      try {
+        const r = current.length >= 3
+          ? await api("GET", "/api/paperless/search?page=" + pageNo + "&q=" + enc(current))
+          : await api("GET", "/api/paperless/inbox?page=" + pageNo);
+        if (my !== seq) return;
+        status.textContent = "";
+        head.textContent = current.length >= 3
+          ? r.count.toLocaleString("de-DE") + (r.count === 1 ? " Treffer" : " Treffer") + " für „" + current + "“"
+          : "Posteingang in Paperless: " + r.count.toLocaleString("de-DE") + (r.count === 1 ? " Dokument" : " Dokumente");
+        list.append(...r.results.map((d) => docRow(el, d)));
+        if (!r.results.length && pageNo === 1) list.append(el("li", { class: "help" }, current.length >= 3 ? "Keine Treffer." : "Der Posteingang ist leer."));
+        more.hidden = !r.more;
+      } catch (e) {
+        if (my !== seq) return;
+        status.textContent = e.status === 409 ? e.message : e.status === 502 ? "Paperless ist nicht erreichbar. Die Notizen funktionieren normal weiter." : e.message;
+      }
+    }
+    let timer = 0;
+    input.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const v = input.value.trim();
+        if (v === current || (v.length > 0 && v.length < 3)) return;
+        current = v;
+        history.replaceState(null, "", "#/paperless" + (v ? "?q=" + enc(v) : ""));
+        load(true);
+      }, 300);
+    });
+    if (ctx.onLeave) ctx.onLeave(() => clearTimeout(timer));
+    more.addEventListener("click", () => { pageNo += 1; load(false); });
+    view.replaceChildren(el("div", { class: "panel wide" },
+      el("h1", {}, "Paperless"),
+      el("p", { class: "lead" }, "Dokumente aus Paperless-ngx. Nur lesen: The Brain ändert dort nichts."),
+      el("div", { class: "row" }, input),
+      head, status, list, el("div", { class: "row" }, more)));
+    input.focus();
+    load(true);
+  }
+
+  window.TBPaperless = { settings, page, docRow };
 })();

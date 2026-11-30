@@ -293,5 +293,54 @@ class PaperlessApiTests(unittest.TestCase):
         self.assertIn("Nicht erreichbar", con["status"])
 
 
+class PaperlessSearchTests(unittest.TestCase):
+    def setUp(self):
+        from tests.helpers import make_vault
+        paperless.clear_cache()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        self.home = base / "home"
+        self.root = make_vault(base / "T", {"Rechnung.md": "# Rechnung\nStrom bezahlt\n"})
+        self.vid = api.add_vault(self.home, str(self.root))["id"]
+        self.sec = FakeSecurity()
+        self.fake = FakePaperless()
+        api.paperless_settings_save(self.home, {"url": URL, "enabled": True}, self.sec)
+        api.paperless_token_set(self.home, {"token": PL_TOKEN}, self.sec)
+
+    def test_paperless_search_mapped(self):
+        r = api.paperless_search(self.home, "Rechnung", 1, "5", self.sec, self.fake)
+        self.assertEqual(r["count"], 2)
+        self.assertEqual(r["results"][0]["correspondent"], "Stadtwerke")
+        req = [x for x, _ in self.fake.requests if "query=" in x.full_url][0]
+        self.assertIn("page_size=5", req.full_url)
+        r = api.paperless_search(self.home, "Rechnung", "2", None, self.sec, self.fake)
+        req = [x for x, _ in self.fake.requests if "query=" in x.full_url][-1]
+        self.assertIn("page_size=25", req.full_url)
+        self.assertIn("page=2", req.full_url)
+
+    def test_paperless_search_short_query(self):
+        r = api.paperless_search(self.home, " ab ", 1, None, self.sec, self.fake)
+        self.assertEqual(r, {"count": 0, "results": [], "more": False, "short": True})
+        self.assertEqual(self.fake.requests, [])
+
+    def test_search_notes_unaffected_when_unreachable(self):
+        self.fake.fail = "timeout"
+        with self.assertRaises(api.ApiError) as e:
+            api.paperless_search(self.home, "Rechnung", 1, "5", self.sec, self.fake)
+        self.assertEqual(e.exception.status, 502)
+        hits = api.search_view(self.home, self.vid, "Rechnung")
+        self.assertEqual([h["id"] for h in hits], ["Rechnung"])
+
+    def test_inbox_count(self):
+        self.assertEqual(api.paperless_inbox_count(self.home, self.sec, self.fake), {"enabled": True, "count": 3})
+        inbox = api.paperless_inbox(self.home, 1, self.sec, self.fake)
+        self.assertEqual([d["id"] for d in inbox["results"]], [1])
+        api.paperless_settings_save(self.home, {"enabled": False}, self.sec)
+        n = len(self.fake.requests)
+        self.assertEqual(api.paperless_inbox_count(self.home, self.sec, self.fake), {"enabled": False, "count": 0})
+        self.assertEqual(len(self.fake.requests), n)  # aus: keine Anfrage
+
+
 if __name__ == "__main__":
     unittest.main()

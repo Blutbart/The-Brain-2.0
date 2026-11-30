@@ -22,7 +22,8 @@
     sideOpen: { fav: true, recent: false },
     gen: {},             // Tresor -> zuletzt gesehener Einlese-Lauf (für automatisches Neu-Einlesen)
     busy: false,         // true, solange eine Planung bearbeitet wird: dann nichts von außen neu zeichnen
-    counts: { review: 0, inbox: 0 }, // Zahlen im Menü der Seitenleiste
+    counts: { review: 0, inbox: 0, paperless: 0 }, // Zahlen im Menü der Seitenleiste
+    paperless: { enabled: false }, // Stufe 6: Paperless an? (nur der Schalter, nie Token oder Adresse)
     update: null,        // Hinweis auf neue Version (GitHub), vom Kern höchstens einmal am Tag geprüft
     entry: null,         // Eintrag-Feld der offenen Notiz (entry.js)
   };
@@ -281,6 +282,7 @@
       show("recent", btn("history", "Geändert", "Zuletzt geänderte Notizen", () => { location.hash = "#/zuletzt"; }, r.view === "recent")),
       show("orphans", btn("orphan", "Waisen", "Notizen ohne Verweis darauf", () => { location.hash = "#/waisen"; }, r.view === "orphans")),
       show("backups", btn("shield", "Sicherungen", "Stände vor Änderungen durch Claude Code, Vorher/Nachher", () => { location.hash = "#/sicherungen"; }, r.view === "backups")),
+      S.paperless.enabled ? show("paperless", btn("paper", "Paperless", "Dokumente aus Paperless suchen und ansehen (nur lesen). Zahl: Posteingang in Paperless", () => { location.hash = "#/paperless"; }, r.view === "paperless" || r.view === "paperlessDoc", S.counts.paperless)) : null,
       appearance().random ? btn("dice", "Zufällig", "Zufällige Notiz öffnen (⇧⌘R)", randomNote) : null,
     ].filter(Boolean));
   }
@@ -416,6 +418,13 @@
     }
     if (h.startsWith("#/erfassen")) return { view: "capture", mini: h.includes("klein") };
     if (h.startsWith("#/laeufe")) return { view: "runs" };
+    if (h.startsWith("#/paperless")) {
+      const rest = h.slice("#/paperless".length);
+      const m = /^\/(\d{1,12})/.exec(rest);
+      if (m) return { view: "paperlessDoc", id: m[1] };
+      const qi = rest.indexOf("?");
+      return { view: "paperless", q: qi >= 0 ? (new URLSearchParams(rest.slice(qi + 1)).get("q") || "") : "" };
+    }
     if (h.startsWith("#/lauf/")) {
       const raw = h.slice("#/lauf/".length);
       let id;
@@ -473,6 +482,12 @@
     if (r.view === "recent") return showPage("recent");
     if (r.view === "capture") return showCapture(r.mini);
     if (r.view === "run" || r.view === "runs") return showRun(r);
+    if (r.view === "paperless" || r.view === "paperlessDoc") {
+      setView(el("p", { class: "help" }, "Wird geladen …"));
+      return r.view === "paperless" ? window.TBPaperless.page($("tb-view"), paperlessCtx(), r.q)
+        : window.TBPaperless.doc ? window.TBPaperless.doc($("tb-view"), paperlessCtx(), r.id)
+          : setView(errorBox("Diese Seite gibt es noch nicht.", false));
+    }
     if (r.view === "plans" || r.view === "plan" || r.view === "prompt" || r.view === "project") return showPlanner(r);
     if (r.view === "settings") return showSettings();
     if (r.view === "appearance") return showAppearance();
@@ -1001,7 +1016,25 @@
 
   // --- Paperless (paperless.js) -----------------------------------------------------------
   function paperlessCtx() {
-    return Object.assign(pagesCtx(), { settingsTabs, onLeave });
+    return Object.assign(pagesCtx(), { settingsTabs, onLeave, paperlessChanged: loadPaperless });
+  }
+  // Schalter laden; Zahl im Posteingang alle 5 Minuten (K3), nur wenn Paperless an ist
+  let paperlessTimer = 0;
+  async function loadPaperless() {
+    clearTimeout(paperlessTimer);
+    try { S.paperless = { enabled: !!(await api("GET", "/api/paperless/settings")).enabled }; }
+    catch (e) { S.paperless = { enabled: false }; }
+    renderQuick();
+    if (S.paperless.enabled) paperlessCount();
+  }
+  async function paperlessCount() {
+    clearTimeout(paperlessTimer);
+    try {
+      const r = await api("GET", "/api/paperless/inbox/count");
+      S.counts.paperless = r.enabled ? r.count : 0;
+    } catch (e) { S.counts.paperless = 0; }
+    renderQuick();
+    if (S.paperless.enabled) paperlessTimer = setTimeout(paperlessCount, 5 * 60 * 1000);
   }
 
   // --- Waisen: Notizen ohne Verweis darauf -----------------------------------------
@@ -1426,7 +1459,7 @@
     const randomS = segmented([["on", "An"], ["off", "Aus"]], a.random ? "on" : "off",
       (v) => { setAppearance({ random: v === "on" }); renderQuick(); }, null, "Knopf „Zufällig“ in der Seitenleiste");
     const SIDEBAR = [["capture", "Erfassen"], ["daily", "Tagesnotiz"], ["review", "Wiedervorlage"], ["plans", "Vorplanung"],
-      ["tasks", "Aufgaben"], ["recent", "Geändert"], ["orphans", "Waisen"], ["backups", "Sicherungen"]];
+      ["tasks", "Aufgaben"], ["recent", "Geändert"], ["orphans", "Waisen"], ["backups", "Sicherungen"], ["paperless", "Paperless"]];
     const sidebarChecks = el("div", { class: "check-grid" }, SIDEBAR.map(([key, text]) => {
       const box = el("input", { type: "checkbox", checked: !(a.hidden || []).includes(key) });
       box.addEventListener("change", () => {
@@ -1596,7 +1629,7 @@
   }
 
   // --- Suche ------------------------------------------------------------------
-  const search = { hits: [], sel: 0, timer: 0, seq: 0 };
+  const search = { hits: [], sel: 0, timer: 0, seq: 0, plTimer: 0 };
 
   function openSearch() {
     if (!S.active) return;
@@ -1620,6 +1653,7 @@
   function drawHits(hits) {
     search.hits = hits;
     search.sel = 0;
+    clearTimeout(search.plTimer);
     const ul = $("tb-hits");
     ul.replaceChildren(...hits.map((h, i) => {
       const snip = el("div", { class: "hit-snip" });
@@ -1637,17 +1671,56 @@
   }
 
   function selectHit(i) {
-    const items = $("tb-hits").children;
+    const items = [...$("tb-hits").children].filter((li) => li.getAttribute("role") === "option");
     if (!items.length) return;
     search.sel = (i + items.length) % items.length;
-    [...items].forEach((li, k) => li.setAttribute("aria-selected", k === search.sel ? "true" : "false"));
+    items.forEach((li, k) => li.setAttribute("aria-selected", k === search.sel ? "true" : "false"));
     items[search.sel].scrollIntoView({ block: "nearest" });
+  }
+
+  // Stufe 6 (V23): Paperless-Treffer als eigene Gruppe nach den Notizen. Ab 3 Zeichen, nach 300 ms Pause,
+  // höchstens 5. Ein Fehler zeigt nur einen Hinweis; die Notiztreffer bleiben unberührt.
+  function paperlessHits(q) {
+    clearTimeout(search.plTimer);
+    if (!S.paperless.enabled || q.trim().length < 3) return;
+    const seq = search.seq;
+    search.plTimer = setTimeout(async () => {
+      const ul = $("tb-hits");
+      const head = el("li", { role: "presentation", class: "hit-group" }, sideIcon("paper"), el("span", {}, "Paperless"));
+      let r;
+      try { r = await api("GET", "/api/paperless/search?limit=5&q=" + encodeURIComponent(q)); }
+      catch (e) {
+        if (seq !== search.seq) return;
+        ul.append(head, el("li", { role: "presentation", class: "hit-note" }, e.status === 502 ? "Paperless nicht erreichbar." : e.message));
+        return;
+      }
+      if (seq !== search.seq) return;
+      const base = search.hits.length;
+      const items = r.results.map((d) => ({ kind: "paperless", id: d.id, title: d.title, doc: d }));
+      if (r.count) items.push({ kind: "paperless-all", q, title: "Alle " + r.count.toLocaleString("de-DE") + " Treffer in Paperless" });
+      search.hits = search.hits.concat(items);
+      ul.append(head, ...(items.length ? items.map((h, k) => {
+        const i = base + k;
+        if (h.kind === "paperless-all") {
+          return el("li", { role: "option", "aria-selected": "false", class: "hit-all", onmousemove: () => selectHit(i), onclick: () => chooseHit(i) }, h.title);
+        }
+        const d = h.doc;
+        return el("li", { role: "option", "aria-selected": "false", class: "hit-paperless", onmousemove: () => selectHit(i), onclick: () => chooseHit(i) },
+          el("span", { class: "hit-icon", title: "Paperless" }, sideIcon("paper")),
+          el("span", { class: "hit-title" }, d.title),
+          el("span", { class: "hit-folder" }, [d.created ? window.TBPages.fmtDate(d.created) : "", d.correspondent].filter(Boolean).join(" · ")),
+          d.snippet ? el("div", { class: "hit-snip" }, d.snippet) : null);
+      }) : [el("li", { role: "presentation", class: "hit-note" }, "Keine Treffer in Paperless.")]));
+      if (base === 0 && items.length) { search.sel = -1; selectHit(0); }
+    }, 300);
   }
 
   function chooseHit(i) {
     const h = search.hits[i];
     if (!h) return;
     closeSearch();
+    if (h.kind === "paperless") { location.hash = "#/paperless/" + encodeURIComponent(h.id); return; }
+    if (h.kind === "paperless-all") { location.hash = "#/paperless?q=" + encodeURIComponent(h.q); return; }
     if (h.kind === "pdf") {  // im Standardprogramm (Vorschau); der Kern prüft den Pfad
       api("POST", vpath("open?path=" + encodeURIComponent(h.path))).then(
         () => toast(h.title + ": Seite " + h.page), (e) => toast(e.message));
@@ -1665,8 +1738,9 @@
       try {
         const hits = await api("GET", vpath("search?q=" + encodeURIComponent(q)));
         if (seq !== search.seq) return;
-        $("tb-search-hint").textContent = hits.length ? "" : "Keine Treffer.";
+        $("tb-search-hint").textContent = hits.length ? "" : (S.paperless.enabled ? "Keine Treffer in den Notizen." : "Keine Treffer.");
         drawHits(hits);
+        paperlessHits(q);
       } catch (e) {
         if (seq !== search.seq) return;
         drawHits([]);
@@ -1834,6 +1908,7 @@
     S.lastReindex = Date.now(); // der Kern liest beim Start ohnehin alles ein
     route();
     if ($("tb-run") && window.TBRuns) S.runWatch = window.TBRuns.watcher(runsCtx(), $("tb-run"), runEnded);
+    loadPaperless();
     checkUpdate();
     pollChanges();
   }

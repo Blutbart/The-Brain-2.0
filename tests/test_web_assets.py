@@ -283,5 +283,22 @@ class AbnahmeStufe4Tests(unittest.TestCase):
             self.assertIn(part, js)
 
 
+    def test_web_has_paperless_search_and_page(self):
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        js = (WEB / "paperless.js").read_text(encoding="utf-8")
+        # ⌘K: Paperless erst nach den Notizen, ab 3 Zeichen, nach 300 ms, höchstens 5, eigene Gruppe
+        search = app.split("function paperlessHits(q)")[1].split("function chooseHit")[0]
+        for part in ("q.trim().length < 3", "}, 300);", "limit=5", '"hit-group"', "Alle ", "Treffer in Paperless",
+                     "seq !== search.seq"):
+            self.assertIn(part, search)
+        on_query = app.split("function onQuery()")[1].split("async function openFile")[0]
+        self.assertLess(on_query.index("drawHits(hits);"), on_query.index("paperlessHits(q);"))
+        for part in ('"#/paperless"', "TBPaperless.page", '"/api/paperless/inbox/count"', "5 * 60 * 1000",
+                     '["paperless", "Paperless"]'):
+            self.assertIn(part, app)
+        for part in ('"/api/paperless/search?page="', '"/api/paperless/inbox?page="', "Weitere laden", "Nur lesen"):
+            self.assertIn(part, js)
+
+
 if __name__ == "__main__":
     unittest.main()

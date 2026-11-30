@@ -919,3 +919,17 @@ mark.find-hit.current { background: var(--c-orange); color: #fff; }
 .side-run { padding: 6px 12px; border-top: 1px solid var(--line); }
 .run-hint { display: flex; align-items: center; gap: 8px; font: 13px var(--ui); color: var(--accent); text-decoration: none; }
 .run-hint:hover { text-decoration: underline; }
+
+/* Stufe 6: Paperless */
+.hits li.hit-group { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding: 8px 12px 4px; border-top: 1px solid var(--line); border-radius: 0;
+  font: 600 11px var(--ui); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.hits li.hit-group svg, .hits li.hit-paperless .hit-icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hits li.hit-paperless .hit-icon svg { vertical-align: -2px; margin-right: 6px; stroke: var(--c-cyan); }
+.hits li.hit-note { color: var(--muted); font-size: 13px; padding-top: 2px; }
+.hits li.hit-all { color: var(--accent); font-size: 13px; }
+.pl-list { margin-top: 10px; }
+.pl-row { padding: 10px 0; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.pl-title { font-weight: 600; }
+.pl-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.pl-snip { flex-basis: 100%; margin: 2px 0 0; color: var(--muted); font: 13px/1.45 var(--read); }
+.panel input[type="search"] { min-width: min(480px, 100%); }

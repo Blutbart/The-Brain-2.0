@@ -1548,6 +1548,40 @@ def paperless_check(home, runner=None, fetch=None) -> dict:
     return {"ok": True, "version": info["version"], "api_version": info["api_version"], "count": info["count"]}
 
 
+SEARCH_MIN = 3
+
+
+def _page(value, default=1) -> int:
+    try:
+        return max(1, min(1000, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def paperless_search(home, q, page=1, limit=None, runner=None, fetch=None) -> dict:
+    """Suche in Paperless (V23, V24). Unter 3 Zeichen ohne Anfrage."""
+    q = " ".join(str(q or "").split())[:200]
+    if len(q) < SEARCH_MIN:
+        return {"count": 0, "results": [], "more": False, "short": True}
+    c = paperless_client(home, runner, fetch)
+    size = 5 if str(limit) == "5" else 25
+    return _paperless_call(c.search, q, _page(page), size)
+
+
+def paperless_inbox(home, page=1, runner=None, fetch=None) -> dict:
+    c = paperless_client(home, runner, fetch)
+    return _paperless_call(c.inbox, _page(page))
+
+
+def paperless_inbox_count(home, runner=None, fetch=None) -> dict:
+    """Zahl im Paperless-Posteingang (K3). Aus → ohne Anfrage."""
+    from . import paperless
+    if not paperless.load_settings(home)["enabled"]:
+        return {"enabled": False, "count": 0}
+    c = paperless_client(home, runner, fetch)
+    return {"enabled": True, "count": _paperless_call(c.inbox_count)}
+
+
 def _paperless_connection(home, runner=None, fetch=None) -> dict:
     """Eintrag für die Anbindungen (V29). Blockiert nie: unbekannter Stand wird im Hintergrund geprüft."""
     import time as _t
