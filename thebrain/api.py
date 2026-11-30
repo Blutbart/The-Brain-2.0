@@ -2121,3 +2121,128 @@ def undo(home, vault_id: str, body, clock=None) -> dict:
     reindex(home, vault_id, force=True)
     res["reopened"] = reopened
     return res
+
+
+# --- KI-Prüfung auf Widersprüche (Stufe 7, V18–V25) ----------------------------------------------
+def _check_call(fn, *args, **kw):
+    from . import check, comments, vaultwrite
+    try:
+        return fn(*args, **kw)
+    except check.CheckError as e:
+        raise ApiError(409, str(e)) from None
+    except comments.CommentError as e:
+        raise ApiError(422, str(e)) from None
+    except vaultwrite.WriteConflict as e:
+        raise ApiError(409, str(e)) from None
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    except OSError as e:
+        raise ApiError(500, f"Dateifehler: {e.strerror or e}") from None
+
+
+def _check_targets(home, v, db, body) -> list:
+    """Einzelne Notiz (body.note) oder die geänderten Notizen (höchstens check_max)."""
+    from . import check
+    note = body.get("note") if isinstance(body, dict) else None
+    if note:
+        meta = note_meta(db, _nfc(str(note)))
+        if meta is None:
+            raise ApiError(404, STALE)
+        return [meta["path"]]
+    return check.changed_notes(home, v.id, Path(v.path), db, v.check_max)["notes"]
+
+
+def _check_engine(home, body) -> tuple:
+    from . import prompt, settings
+    engine = body.get("engine") if isinstance(body, dict) and body.get("engine") in settings.ENGINES \
+        else settings.load(home)["entry_engine"]
+    return engine, prompt.load_settings(home)["model"] if engine == "api" else ""
+
+
+def check_overview(home, vault_id: str) -> dict:
+    """Kopf der KI-Prüfung auf der Seite Pflege: Zahl der geänderten Notizen, letzte Berichte, Ausgeblendete."""
+    from . import check
+    v = _vault(home, vault_id)
+    db = _require_index(home, vault_id)
+    changed = _check_call(check.changed_notes, home, v.id, Path(v.path), db, v.check_max)
+    c = check.active()
+    engine, model = _check_engine(home, {})
+    return {"changed": len(changed["notes"]), "changed_total": changed["total"], "max": v.check_max,
+            "reports": check.list_reports(home, v.id), "ignored": len(check.load_ignored(home, v.id)),
+            "active": c.summary() if c is not None else None, "engine": engine, "model": model}
+
+
+def check_estimate(home, vault_id: str, body) -> dict:
+    from . import check
+    v = _vault(home, vault_id)
+    db = _require_index(home, vault_id)
+    rels = _check_targets(home, v, db, body if isinstance(body, dict) else {})
+    engine, model = _check_engine(home, body)
+    return _check_call(check.estimate, Path(v.path), db, rels, engine, model)
+
+
+def check_start(home, vault_id: str, body, runner=None, urlopen=None, clock=None) -> dict:
+    """Body: {"note"?, "engine"?}. Fehlt Claude Code → {"ask": "no_claude"}."""
+    from . import check, keychain
+    v = _vault(home, vault_id)
+    db = _require_index(home, vault_id)
+    body = body if isinstance(body, dict) else {}
+    rels = _check_targets(home, v, db, body)
+    engine, model = _check_engine(home, body)
+    ask = _entry_ask(home, engine, None, runner, urlopen)
+    if ask is None:
+        return {"ask": "no_claude", "key": keychain.has_key(runner or keychain.run)}
+    return _check_call(check.start, home, v.id, Path(v.path), db, rels, ask, clock or _clock(), engine, model)
+
+
+def checks_active(home) -> dict:
+    from . import check
+    c = check.active()
+    return {"active": c.summary() if c is not None else None}
+
+
+def check_view(home, check_id: str) -> dict:
+    from . import check
+    data = check.status(home, check_id)
+    if data is None:
+        raise ApiError(404, "Diesen Prüfbericht gibt es nicht (mehr).")
+    return data
+
+
+def check_cancel(home, check_id: str) -> dict:
+    from . import check
+    return {"ok": check.cancel(check_id)}
+
+
+def _check_finding_vault(home, check_id: str):
+    data = check_view(home, check_id)
+    return _vault(home, data.get("vault", ""))
+
+
+def check_finding_comment(home, check_id: str, n: str, clock=None) -> dict:
+    from . import check
+    v = _check_finding_vault(home, check_id)
+    num = int(n) if str(n).isdigit() else -1
+    return _check_call(check.to_comment, home, v.id, Path(v.path), v.comment_dir, check_id, num,
+                       (clock or _clock())())
+
+
+def check_finding_ignore(home, check_id: str, n: str, clock=None) -> dict:
+    from . import check
+    v = _check_finding_vault(home, check_id)
+    num = int(n) if str(n).isdigit() else -1
+    return _check_call(check.ignore, home, v.id, check_id, num, (clock or _clock())())
+
+
+def check_ignored(home, vault_id: str) -> dict:
+    from . import check
+    v = _vault(home, vault_id)
+    return {"items": check.ignored_list(home, v.id)}
+
+
+def check_unignore(home, vault_id: str, key: str) -> dict:
+    from . import check
+    v = _vault(home, vault_id)
+    if not isinstance(key, str) or not re.match(r"^[0-9a-f]{32}$", key):
+        raise ApiError(400, "Ungültige Anfrage.")
+    return _check_call(check.unignore, home, v.id, key)

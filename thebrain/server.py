@@ -3,6 +3,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -301,6 +302,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.run_terminal(home, rid, self._handoff_runner()))
             if action == "comments-done" and m == "POST":
                 return self._json(200, api.run_comments_done(home, rid))
+        if path == "/api/checks/active" and m == "GET":
+            return self._json(200, api.checks_active(home))
+        if path.startswith("/api/checks/"):
+            cid, _, action = path[len("/api/checks/"):].partition("/")
+            cid = unquote(cid)
+            if not action and m == "GET":
+                return self._json(200, api.check_view(home, cid))
+            if action == "cancel" and m == "POST":
+                return self._json(200, api.check_cancel(home, cid))
+            fm = re.match(r"^finding/(\d{1,4})/(comment|ignore)$", action)
+            if fm and m == "POST":
+                if fm.group(2) == "comment":
+                    res = api.check_finding_comment(home, cid, fm.group(1))
+                    return self._json(200, res)
+                return self._json(200, api.check_finding_ignore(home, cid, fm.group(1)))
         if path == "/api/claude/sharpen" and m == "POST":
             return self._json(200, api.claude_sharpen(home, self._body(), self.server.runner, self.server.urlopen))
         if path == "/api/setup/templates" and m == "GET":
@@ -379,6 +395,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.entry_cancel(home, self._body()))
             elif sub == "revise/handoff" and m == "POST":
                 return self._json(200, api.revise_handoff(home, vid, self._body(), self.server.runner))
+            elif sub == "check" and m == "GET":
+                return self._json(200, api.check_overview(home, vid))
+            elif sub == "check/estimate" and m == "POST":
+                return self._json(200, api.check_estimate(home, vid, self._body()))
+            elif sub == "check/start" and m == "POST":
+                return self._json(200, api.check_start(home, vid, self._body(), self.server.runner,
+                                                       self.server.urlopen))
+            elif sub == "check/ignored" and m == "GET":
+                return self._json(200, api.check_ignored(home, vid))
+            elif sub == "check/ignored" and m == "DELETE":
+                return self._json(200, api.check_unignore(home, vid, q("key")))
             elif sub == "undo" and m == "POST":
                 return self._json(200, api.undo(home, vid, self._body()))
             elif sub == "comments" and m == "POST":
