@@ -74,6 +74,7 @@ def _vault_dict(home, v: config.VaultConfig) -> dict:
         "cluster_mode": v.cluster_mode, "catalog": bool(v.catalog_path), "indexed": schema_version(_db(home, v.id)) > 0,
         "report": _report(home, v.id), "watch": v.watch,
         **{k: getattr(v, k) for k in config.FOLDER_KEYS},
+        **{k: getattr(v, k) for k in STAGE5_KEYS},
     }
 
 
@@ -95,8 +96,9 @@ def add_vault(home, path, name=None, catalog: bool = True) -> dict:
     return _vault_dict(home, v)
 
 
+STAGE5_KEYS = ("review_field", "daily_dir", "pdf_search", "backup", "backup_keep")
 _UPDATE_KEYS = ("name", "exclude", "cluster_depth", "cluster_min_size", "catalog", "cluster_mode", "watch",
-                *config.FOLDER_KEYS)
+                *config.FOLDER_KEYS, *STAGE5_KEYS)
 
 
 def update_vault(home, vault_id: str, changes: dict) -> dict:
@@ -258,7 +260,7 @@ def _read_note(home, vault_id: str, note_id: str):
         raw = p.read_bytes()
     except OSError:
         raise ApiError(404, STALE) from None
-    return db, meta, parse_note(meta["path"], raw, v.title_keys, v.tag_keys)
+    return db, meta, parse_note(meta["path"], raw, v.title_keys, v.tag_keys, review_key=v.review_field)
 
 
 def _render(db: Path, vault_id: str, note):

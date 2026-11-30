@@ -173,6 +173,27 @@ class VaultAdminTests(unittest.TestCase):
         self.assertEqual((v.inbox_dir, v.plan_dir, v.project_dir, v.template_dir, v.watch),
                          ("Posteingang", "Vorplanung", "Projekte", "Vorlagen", True))
 
+    def test_vault_config_new_defaults(self):
+        import json
+        v = config.get_vault(self.home, self.v.id)
+        self.assertEqual((v.review_field, v.daily_dir, v.pdf_search, v.backup, v.backup_keep),
+                         ("wiedervorlage", "", True, True, 10))
+        data = json.loads((self.home / "vaults.json").read_text(encoding="utf-8"))
+        for k in ("review_field", "daily_dir", "pdf_search", "backup", "backup_keep"):
+            data["vaults"][0].pop(k)
+        (self.home / "vaults.json").write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(config.get_vault(self.home, self.v.id).backup_keep, 10)
+        v = config.update_vault(self.home, self.v.id, review_field="Followup", daily_dir="Tage/",
+                                pdf_search=False, backup=False, backup_keep=3)
+        self.assertEqual((v.review_field, v.daily_dir, v.pdf_search, v.backup, v.backup_keep),
+                         ("followup", "Tage", False, False, 3))
+        v = config.update_vault(self.home, self.v.id, daily_dir="")
+        self.assertEqual(v.daily_dir, "")
+        for bad in ({"backup_keep": 2}, {"backup_keep": 51}, {"review_field": "a b"}, {"review_field": ""},
+                    {"pdf_search": "ja"}, {"daily_dir": "../x"}, {"backup": 1}):
+            with self.assertRaises(ValueError, msg=bad):
+                config.update_vault(self.home, self.v.id, **bad)
+
     def test_update_catalog_off(self):
         v = config.update_vault(self.home, self.v.id, catalog=False)
         self.assertIsNone(v.catalog_path)

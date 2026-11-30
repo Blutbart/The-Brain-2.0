@@ -46,6 +46,12 @@ class VaultConfig:
     project_dir: str = "Projekte"
     template_dir: str = "Vorlagen"
     watch: bool = True  # bei Dateiänderungen automatisch neu einlesen
+    # Stufe 5
+    review_field: str = "wiedervorlage"  # Feld im Kopf für die Wiedervorlage
+    daily_dir: str = ""                  # Ordner der Tagesnotizen; leer = Posteingang
+    pdf_search: bool = True              # PDFs mit Textebene durchsuchen
+    backup: bool = True                  # vor Übergabe an Claude Code sichern
+    backup_keep: int = 10                # so viele Sicherungen je Tresor
 
 
 _UMLAUTE = {"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"}
@@ -78,6 +84,10 @@ def load_registry(home: Path) -> list:
                 raise TypeError("exclude, title_keys und tag_keys müssen Listen sein")
             if not all(isinstance(getattr(v, k), str) for k in FOLDER_KEYS) or not isinstance(v.watch, bool):
                 raise TypeError("Ordner-Einstellungen müssen Text sein, watch ja/nein")
+            if not (isinstance(v.review_field, str) and isinstance(v.daily_dir, str)
+                    and isinstance(v.pdf_search, bool) and isinstance(v.backup, bool)
+                    and isinstance(v.backup_keep, int) and not isinstance(v.backup_keep, bool)):
+                raise TypeError("Einstellungen der Stufe 5 haben einen falschen Typ")
         return vaults
     except (TypeError, KeyError, AttributeError) as e:
         raise ValueError(f"Die Datei vaults.json ist fehlerhaft ({e}). Bitte prüfen: {f}") from e
@@ -152,10 +162,22 @@ def _check_range(name: str, value, lo: int, hi: int) -> int:
     return value
 
 
+BACKUP_KEEP_RANGE = (3, 50)
+_FIELD_NAME = re.compile(r"^[A-Za-zÄÖÜäöüß0-9_-]{1,40}$")
+
+
+def check_field_name(name) -> str:
+    if not isinstance(name, str) or not _FIELD_NAME.match(name.strip()):
+        raise ValueError("Feldname der Wiedervorlage: nur Buchstaben, Ziffern, „-“ und „_“, höchstens 40 Zeichen.")
+    return unicodedata.normalize("NFC", name.strip()).casefold()
+
+
 def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclude: "list | None" = None,
                  cluster_depth: "int | None" = None, cluster_min_size: "int | None" = None,
                  catalog: "bool | None" = None, cluster_mode: "str | None" = None,
-                 watch: "bool | None" = None, **folders) -> VaultConfig:
+                 watch: "bool | None" = None, review_field: "str | None" = None,
+                 daily_dir: "str | None" = None, pdf_search: "bool | None" = None,
+                 backup: "bool | None" = None, backup_keep: "int | None" = None, **folders) -> VaultConfig:
     vaults = load_registry(home)
     for v in vaults:
         if v.id == vault_id:
@@ -178,6 +200,24 @@ def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclud
                              "(ohne „..“, nicht versteckt).") from None
     if watch is not None and not isinstance(watch, bool):
         raise ValueError("Automatisch neu einlesen: nur an oder aus.")
+    for flag, label in ((pdf_search, "PDFs durchsuchen"), (backup, "Sicherung")):
+        if flag is not None and not isinstance(flag, bool):
+            raise ValueError(f"{label}: nur an oder aus.")
+    if review_field is not None:
+        review_field = check_field_name(review_field)
+    if backup_keep is not None:
+        backup_keep = _check_range("Die Zahl der Sicherungen", backup_keep, *BACKUP_KEEP_RANGE)
+    if daily_dir is not None:
+        if not isinstance(daily_dir, str):
+            raise ValueError("Ordner für Tagesnotizen: bitte Text angeben.")
+        if daily_dir.strip().strip("/"):
+            try:
+                daily_dir = check_folder(daily_dir)
+            except ValueError:
+                raise ValueError("Ordner für Tagesnotizen: bitte einen Ordner im Tresor angeben "
+                                 "(ohne „..“, nicht versteckt).") from None
+        else:
+            daily_dir = ""
     if name is not None:
         name = unicodedata.normalize("NFC", name.strip())
         if not name:
@@ -197,6 +237,10 @@ def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclud
         setattr(v, k, val)
     if watch is not None:
         v.watch = watch
+    for k, val in (("review_field", review_field), ("daily_dir", daily_dir), ("pdf_search", pdf_search),
+                   ("backup", backup), ("backup_keep", backup_keep)):
+        if val is not None:
+            setattr(v, k, val)
     _save_registry(home, vaults)
     return v
 

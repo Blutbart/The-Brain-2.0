@@ -66,12 +66,15 @@ def run_index(home: Path, vault_id: str,
     for done, rel in enumerate(scan.notes):  # done = bereits fertige Notizen
         if progress and done and done % PROGRESS_STEP == 0:
             progress(done, total)
+        disk = root / scan.disk_paths.get(rel, rel)
         try:
-            raw = (root / scan.disk_paths.get(rel, rel)).read_bytes()
+            raw = disk.read_bytes()
+            mtime = disk.stat().st_mtime
         except OSError:
             skipped.append((rel, "unlesbar"))
             continue
-        note = parse_note(rel, raw, vault.title_keys, vault.tag_keys)
+        note = parse_note(rel, raw, vault.title_keys, vault.tag_keys, review_key=vault.review_field)
+        note.mtime = mtime
         if note.id in seen:
             warnings.append(f"{note.path}: doppelte Notiz-Kennung „{note.id}“, übersprungen")
             skipped.append((rel, "doppelt"))

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .graph import LinkIndex
 
-SCHEMA = 2
+SCHEMA = 3
 MARK_START, MARK_END = "\x02", "\x03"
 
 
@@ -20,8 +20,9 @@ def build_store(db_path: Path, notes: list, clusters: dict, edges=(), assets=())
     try:
         con.execute(
             "CREATE TABLE notes(id TEXT PRIMARY KEY, path TEXT, title TEXT, cluster TEXT, tags TEXT, "
-            "size INTEGER, words INTEGER)"
+            "size INTEGER, words INTEGER, mtime REAL, review TEXT)"
         )
+        con.execute("CREATE TABLE tasks(note_id TEXT, line INTEGER, text TEXT)")
         con.execute(
             "CREATE VIRTUAL TABLE notes_fts USING fts5(id UNINDEXED, title, tags, body, "
             "tokenize=\"unicode61 remove_diacritics 2\")"
@@ -33,9 +34,10 @@ def build_store(db_path: Path, notes: list, clusters: dict, edges=(), assets=())
         for n in sorted(notes, key=lambda x: x.id):
             tags = " ".join(n.tags)
             con.execute(
-                "INSERT INTO notes VALUES (?,?,?,?,?,?,?)",
-                (n.id, n.path, n.title, clusters.get(n.id, ""), tags, n.size, n.words),
+                "INSERT INTO notes VALUES (?,?,?,?,?,?,?,?,?)",
+                (n.id, n.path, n.title, clusters.get(n.id, ""), tags, n.size, n.words, n.mtime, n.review),
             )
+            con.executemany("INSERT INTO tasks VALUES (?,?,?)", [(n.id, line, text) for line, text in n.tasks])
             con.execute(
                 "INSERT INTO notes_fts(id, title, tags, body) VALUES (?,?,?,?)",
                 (n.id, n.title, tags, n.body),

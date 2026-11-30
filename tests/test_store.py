@@ -116,3 +116,34 @@ class StoreV2Tests(unittest.TestCase):
         self.assertEqual(schema_version(missing), 0)
         self.assertEqual(list_notes(missing), [])
         self.assertFalse(missing.exists())
+
+
+@unittest.skipUnless(fts5_available(), "SQLite ohne FTS5")
+class StoreV3Tests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.db = Path(self.tmp.name) / "index.sqlite"
+
+    def test_store_schema_3_columns(self):
+        from thebrain.store import SCHEMA, schema_version
+        n = N("a.md", "---\nwiedervorlage: 2026-12-01\n---\n- [ ] tun\n")
+        n.mtime = 1234.5
+        build_store(self.db, [n], {"a": ""})
+        self.assertEqual(SCHEMA, 3)
+        self.assertEqual(schema_version(self.db), 3)
+        con = sqlite3.connect(self.db)
+        row = con.execute("SELECT mtime, review FROM notes WHERE id='a'").fetchone()
+        tasks = con.execute("SELECT note_id, line, text FROM tasks").fetchall()
+        con.close()
+        self.assertEqual(row, (1234.5, "2026-12-01"))
+        self.assertEqual(tasks, [("a", 4, "tun")])
+
+    def test_old_schema_triggers_rebuild(self):
+        from thebrain.store import schema_version
+        con = sqlite3.connect(self.db)
+        con.execute("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)")
+        con.execute("INSERT INTO meta VALUES ('schema', '2')")
+        con.commit()
+        con.close()
+        self.assertEqual(schema_version(self.db), 0)  # 0 = neu einlesen nötig
