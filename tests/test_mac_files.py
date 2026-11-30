@@ -25,8 +25,8 @@ class MacFilesTests(unittest.TestCase):
         self.assertEqual(folder[0]["CFBundleTypeRole"], "Viewer")
         self.assertEqual(folder[0]["LSHandlerRank"], "Alternate")
 
-    def test_version_is_0_4_0(self):
-        self.assertEqual(thebrain.__version__, "0.4.0")
+    def test_version_is_0_5_0(self):
+        self.assertEqual(thebrain.__version__, "0.5.0")
 
     def test_shell_stage_4(self):
         swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")

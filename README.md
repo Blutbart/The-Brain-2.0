@@ -1,6 +1,6 @@
 # The Brain 2.0
 
-Lokale Second-Brain-App für Markdown-Tresore auf dem Mac. Sie liest einen Ordner mit Notizen ein, zeigt sie mit Tabellen, Bildern, Verweisen und Rückverweisen an und findet sie über eine Stichwortsuche (⌥⌘K von überall, ⌘K im Fenster) – ohne Cloud und ohne Netz. Dazu kommen Schnellerfassung, Vorplanung und ein Prompt-Generator für Claude. Die Notizen bleiben gewöhnliche Markdown-Dateien. Die App schreibt nur nach einem Klick, legt dabei nur neue Dateien an (Ausnahme: ihre eigenen Planungen) und löscht nie etwas.
+Lokale Second-Brain-App für Markdown-Tresore auf dem Mac. Sie liest einen Ordner mit Notizen ein, zeigt sie mit Tabellen, Bildern, Verweisen und Rückverweisen an und findet sie über eine Stichwortsuche (⌥⌘K von überall, ⌘K im Fenster) – ohne Cloud und ohne Netz. Dazu kommen Schnellerfassung, Vorplanung und ein Prompt-Generator für Claude. Die Notizen bleiben gewöhnliche Markdown-Dateien. Die App schreibt nur nach einem Klick, legt dabei nur neue Dateien an (Ausnahmen: ihre eigenen Planungen, das Zurückholen aus einer Sicherung und die Zeile der Wiedervorlage) und löscht nie etwas.
 
 Voraussetzung: Mac mit Apple-Chip (M1 oder neuer), macOS 14 oder neuer.
 
@@ -24,10 +24,13 @@ Danach öffnet die App normal per Doppelklick. Über das App-Menü lässt sie si
 | ⌘N | neue Planung |
 | ⇧⌘P | Vorplanung |
 | ⇧⌘R | zufällige Notiz |
-| ⌘K | Suche im Fenster |
+| ⌘K | Suche im Fenster (Notizen und PDFs) |
+| ⌘F | in der geöffneten Notiz suchen (↩ / ⇧↩ springen) |
+| ⌘D | Tagesnotiz anlegen oder öffnen |
+| ⌥⌘E | Notiz im Standardprogramm für Markdown öffnen |
 | ⌘R | Tresor neu einlesen |
 | ⌘[ / ⌘] | zurück / vor (auch die Seitentasten der Maus) |
-| ⌘+ / ⌘− / ⌘0 | Schrift größer / kleiner / Originalgröße |
+| ⌘+ / ⌘− / ⌘0 | ganze Ansicht größer / kleiner / Originalgröße (wird gemerkt) |
 
 Beendet man die App von außen (Aktivitätsanzeige, `kill`, Abmelden), räumt sie wie bei ⌘Q auf; der Kern beendet sich auch dann, wenn die App abstürzt.
 
@@ -61,6 +64,20 @@ Unter **Einstellungen → Tresor → Ordner für die App** legst du fest, wohin 
 **Automatisch neu einlesen**: Die App schaut alle vier Sekunden auf die Änderungszeiten im Tresor und liest neu ein, wenn sich etwas geändert hat (je Tresor abschaltbar).
 
 **Kleinigkeiten**: Stern für Favoriten, „Zuletzt geöffnet“ in der Seitenleiste, Wortzahl und Lesezeit im Notizkopf, „Pfad kopieren“, „Verweis kopieren“ (`[[Name]]`), „Im Finder zeigen“ und die Seite **Waisen** mit Notizen ohne Verweis darauf.
+
+## Sicherung, Wiedervorlage, PDFs (ab 0.5)
+
+**Sicherung vor Claude Code**: Vor jedem „An Claude Code übergeben“ kopiert die App alle Markdown-Dateien des Ordners, in dem Claude Code startet (Projektordner oder ganzer Tresor), in die App-Daten: `~/Library/Application Support/The Brain 2.0/sicherungen/<Tresor>/`. Nie in den Tresor, keine Bilder und PDFs, keine Verknüpfungen, dieselben Ausschlüsse wie beim Einlesen. Es bleiben die letzten 10 Stände (einstellbar 3–50 unter **Einstellungen → Tresor → Sicherung**, dort auch an/aus und „Jetzt sichern“). Über 300 MB oder 20.000 Dateien fragt die App, ob ohne Sicherung übergeben werden soll.
+
+**Seite Sicherungen**: Liste der Stände; ein Klick zeigt geänderte, fehlende und neue Dateien, je Datei eine Gegenüberstellung (rot entfernt, grün neu). **Zurückholen** je Datei oder „Alle geänderten zurückholen“, immer mit Bestätigung. Vorher sichert die App den jetzigen Stand dieser Dateien. Wurde eine Datei seit dem Anzeigen geändert, holt die App sie nicht zurück und meldet „inzwischen geändert“. Von Claude neu angelegte Dateien bleiben, wie sie sind.
+
+**Wiedervorlage**: Knopf „Wiedervorlage“ im Notizkopf: morgen, in 1 Woche, in 1 Monat, Datum wählen, entfernen. Die App schreibt genau eine Zeile `wiedervorlage: JJJJ-MM-TT` in den Kopf der Notiz (legt ihn an, wenn es keinen gibt); der Rest der Datei bleibt Byte für Byte gleich. Vorher sichert sie die Notiz. Das Feld kannst du auch von Hand oder von Claude eintragen lassen; der Feldname ist einstellbar. In der Seitenleiste steht die Zahl der fälligen Notizen, die Seite **Wiedervorlage** zeigt überfällig, heute und die nächsten 14 Tage mit „Erledigt“ und „+1 Woche“.
+
+**PDF-Suche**: PDFs mit Textebene findet ⌘K mit „Seite N“; ein Klick öffnet das PDF in Vorschau. Den Text liest die App über macOS (PDFKit) aus und merkt ihn sich in den App-Daten; neu gelesen werden nur neue oder geänderte PDFs (bis 50 MB, 500 Seiten). Gescannte PDFs ohne Text und nicht geladene iCloud-Dateien werden übergangen. Je Tresor abschaltbar.
+
+**Hinweis auf neue Versionen**: Höchstens einmal am Tag fragt die App bei GitHub nach der neuesten Version (ohne Anmeldung). Gibt es eine neuere, erscheint ein Punkt am Profil unten links und unter **Profil & Darstellung** ein Hinweis mit Link zur Release-Seite und „Diese Version überspringen“. Die App lädt und installiert nichts selbst. Abschaltbar.
+
+**Kleine Helfer**: Tagesnotiz (⌘D, Datei `JJJJ-MM-TT.md` im Posteingang oder einem eigenen Ordner; gibt es `<Vorlagen>/Tagesnotiz.md`, wird sie mit `{{datum}}` genommen), Zahl der Notizen im Posteingang neben „Erfassen“, Seite **Aufgaben** mit allen offenen `- [ ]` (nur ansehen, ein Klick springt zur Stelle), ⌘F in der Notiz, Vorschau beim Darüberfahren über einen Verweis, Seite **Zuletzt geändert** (1, 7 oder 30 Tage), „Im Editor öffnen“ (⌥⌘E) und „Schriftgröße Lesetext“ (Klein, Mittel, Groß) unter Profil & Darstellung.
 
 ## Überblick
 
