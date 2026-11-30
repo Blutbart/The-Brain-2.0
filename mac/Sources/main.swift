@@ -826,6 +826,19 @@ private func pdfTextMode(_ path: String, ocr: Bool, ocrMax: Int) -> Never {
     emitJSON(ocr ? ["pages": pages, "ocr": marked] : ["pages": pages], 0)
 }
 
+// Durchsichtige Bereiche (PNG mit Alphakanal) auf Weiß legen, sonst sieht Vision schwarzen Text auf Schwarz
+private func flattened(_ image: CGImage) -> CGImage? {
+    guard image.alphaInfo != .none, image.alphaInfo != .noneSkipLast, image.alphaInfo != .noneSkipFirst,
+          let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+    else { return nil }
+    let rect = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+    ctx.fill(rect)
+    ctx.draw(image, in: rect)
+    return ctx.makeImage()
+}
+
 private func imageTextMode(_ path: String) -> Never {
     let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                  kCGImageSourceCreateThumbnailWithTransform: true,
@@ -835,7 +848,7 @@ private func imageTextMode(_ path: String) -> Never {
         emitJSON(["error": "Bild nicht lesbar"], 1)
     }
     do {
-        emitJSON(["text": try recognizeText(image)], 0)
+        emitJSON(["text": try recognizeText(flattened(image) ?? image)], 0)
     } catch {
         emitJSON(["error": "Texterkennung fehlgeschlagen"], 1)
     }

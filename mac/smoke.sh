@@ -112,7 +112,7 @@ def pdf(pages, size=24):
     out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n".encode()
     return out
 open(sys.argv[1], "wb").write(pdf(["Rauchtest Seite Eins", "Zweite Seite Leuchtturm"]))
-open(sys.argv[1].replace("probe.pdf", "vorlage.pdf"), "wb").write(pdf(["Leuchtturm Rauchtest"], 60))
+open(sys.argv[1].replace("probe.pdf", "vorlage.pdf"), "wb").write(pdf(["Leuchtturm Rauchtest"], 48))
 PYEOF
 "$APP/Contents/MacOS/TheBrain" --pdf-text "$WORK/probe.pdf" > "$WORK/pdf.json"
 cat "$WORK/pdf.json"
