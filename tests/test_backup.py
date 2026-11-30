@@ -1,0 +1,182 @@
+import json
+import os
+import stat
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from tests.helpers import make_vault
+from thebrain import backup, vaultwrite
+
+
+class Clock:
+    """Feste Uhr: jeder Aufruf eine Sekunde später, unabhängig von der echten Zeit."""
+    def __init__(self, start=datetime(2030, 1, 2, 3, 4, 5)):
+        self.t = start
+
+    def __call__(self):
+        self.t += timedelta(seconds=1)
+        return self.t
+
+
+def tree(root):
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(Path(root).rglob("*")) if p.is_file()}
+
+
+class BackupTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        self.home = base / "home"
+        self.root = make_vault(base / "Tresor", {
+            "a.md": "# A\n", "Projekt/b.md": "eins\nzwei\ndrei\n", "Projekt/bild.png": b"\x89PNG",
+            "Projekt/doc.pdf": b"%PDF", ".obsidian/x.md": "nein", "Archiv/alt.md": "alt",
+        })
+        self.clock = Clock()
+        self.exclude = [".obsidian/", "/Archiv/"]
+
+    def make(self, folder="", reason="Test", **kw):
+        return backup.create(self.home, "t", self.root, folder, reason, self.clock, exclude=self.exclude, **kw)
+
+    def test_backup_copies_md_only(self):
+        b = self.make()
+        self.assertEqual(sorted(f["path"] for f in b["files"]), ["Projekt/b.md", "a.md"])
+        d = backup.backup_dir(self.home, "t", b["id"])
+        self.assertEqual((d / "dateien" / "Projekt" / "b.md").read_text(), "eins\nzwei\ndrei\n")
+        info = json.loads((d / "inhalt.json").read_text(encoding="utf-8"))
+        self.assertEqual(info["reason"], "Test")
+        f = next(x for x in info["files"] if x["path"] == "a.md")
+        self.assertEqual(set(f), {"path", "size", "mtime", "sha256"})
+        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(os.stat(d / "dateien" / "a.md").st_mode), 0o600)
+        # nur ein Unterordner
+        b2 = self.make("Projekt")
+        self.assertEqual([f["path"] for f in b2["files"]], ["Projekt/b.md"])
+        self.assertEqual(backup.list_backups(self.home, "t")[0]["folder"], "Projekt")
+
+    def test_backup_respects_exclude_and_symlinks(self):
+        outside = Path(self.tmp.name) / "draussen"
+        make_vault(outside, {"geheim.md": "x"})
+        os.symlink(outside, self.root / "Verknuepft")
+        os.symlink(outside / "geheim.md", self.root / "link.md")
+        b = self.make()
+        paths = [f["path"] for f in b["files"]]
+        self.assertNotIn(".obsidian/x.md", paths)
+        self.assertNotIn("Archiv/alt.md", paths)
+        self.assertFalse(any("geheim" in p or p == "link.md" for p in paths))
+
+    def test_backup_keeps_n(self):
+        ids = [self.make(keep=3)["id"] for _ in range(5)]
+        listed = [b["id"] for b in backup.list_backups(self.home, "t")]
+        self.assertEqual(listed, list(reversed(ids[-3:])))  # neueste zuerst
+        self.assertEqual(len(list((self.home / "sicherungen" / "t").iterdir())), 3)
+
+    def test_same_second_gets_own_id(self):
+        fixed = datetime(2030, 5, 6, 7, 8, 9)
+        a = backup.create(self.home, "t", self.root, "", "x", lambda: fixed, exclude=self.exclude)
+        b = backup.create(self.home, "t", self.root, "", "x", lambda: fixed, exclude=self.exclude)
+        self.assertNotEqual(a["id"], b["id"])
+
+    def test_backup_too_large(self):
+        with self.assertRaises(backup.BackupTooLarge) as cm:
+            self.make(limits=(5, 100))
+        self.assertEqual(cm.exception.count, 2)
+        self.assertGreater(cm.exception.size, 5)
+        with self.assertRaises(backup.BackupTooLarge):
+            self.make(limits=(10**9, 1))
+        self.assertEqual(backup.list_backups(self.home, "t"), [])
+
+    def test_compare_changed_new_missing(self):
+        b = self.make()
+        (self.root / "Projekt/b.md").write_text("eins\nZWEI\ndrei\n")
+        (self.root / "a.md").unlink()
+        (self.root / "neu.md").write_text("neu")
+        c = backup.compare(self.home, "t", b["id"], self.root, exclude=self.exclude)
+        self.assertEqual([x["path"] for x in c["changed"]], ["Projekt/b.md"])
+        self.assertEqual(c["changed"][0]["fp"], vaultwrite.fingerprint(self.root / "Projekt/b.md"))
+        self.assertEqual(c["missing"], ["a.md"])
+        self.assertEqual(c["new"], ["neu.md"])
+        self.assertEqual(c["same"], 0)
+
+    def test_diff_lines(self):
+        b = self.make()
+        (self.root / "Projekt/b.md").write_text("eins\nZWEI\ndrei\nvier\n")
+        d = backup.diff(self.home, "t", b["id"], self.root, "Projekt/b.md")
+        ops = [(op, t) for op, t in d["lines"] if op != "@"]
+        self.assertEqual(ops, [(" ", "eins"), ("-", "zwei"), ("+", "ZWEI"), (" ", "drei"), ("+", "vier")])
+        with self.assertRaises(KeyError):
+            backup.diff(self.home, "t", b["id"], self.root, "gibts/nicht.md")
+        with self.assertRaises(ValueError):
+            backup.diff(self.home, "t", "../x", self.root, "a.md")
+
+    def test_restore_backs_up_first(self):
+        b = self.make()
+        (self.root / "Projekt/b.md").write_text("geändert")
+        fp = vaultwrite.fingerprint(self.root / "Projekt/b.md")
+        res = backup.restore(self.home, "t", b["id"], self.root, {"Projekt/b.md": fp}, self.clock)
+        self.assertEqual(res["results"], [{"path": "Projekt/b.md", "status": "ok"}])
+        self.assertEqual((self.root / "Projekt/b.md").read_text(), "eins\nzwei\ndrei\n")
+        newest = backup.list_backups(self.home, "t")[0]
+        self.assertEqual(newest["id"], res["backup"])
+        self.assertIn("vor Zurückholen", newest["reason"])
+        saved = backup.backup_dir(self.home, "t", newest["id"]) / "dateien" / "Projekt" / "b.md"
+        self.assertEqual(saved.read_text(), "geändert")
+
+    def test_restore_conflict_when_changed(self):
+        b = self.make()
+        (self.root / "Projekt/b.md").write_text("geändert")
+        fp = vaultwrite.fingerprint(self.root / "Projekt/b.md")
+        (self.root / "Projekt/b.md").write_text("noch mal geändert, länger")
+        res = backup.restore(self.home, "t", b["id"], self.root, {"Projekt/b.md": fp}, self.clock)
+        self.assertEqual(res["results"][0]["status"], "konflikt")
+        self.assertEqual((self.root / "Projekt/b.md").read_text(), "noch mal geändert, länger")
+
+    def test_restore_recreates_missing(self):
+        b = self.make()
+        (self.root / "a.md").unlink()
+        res = backup.restore(self.home, "t", b["id"], self.root, {"a.md": None}, self.clock)
+        self.assertEqual(res["results"], [{"path": "a.md", "status": "ok"}])
+        self.assertEqual((self.root / "a.md").read_text(), "# A\n")
+        # inzwischen wieder da: Konflikt, nichts überschrieben
+        (self.root / "a.md").write_text("anders")
+        res = backup.restore(self.home, "t", b["id"], self.root, {"a.md": None}, self.clock)
+        self.assertEqual(res["results"][0]["status"], "konflikt")
+        self.assertEqual((self.root / "a.md").read_text(), "anders")
+
+    def test_restore_never_deletes_new(self):
+        b = self.make()
+        (self.root / "neu.md").write_text("neu")
+        with self.assertRaises(KeyError):
+            backup.restore(self.home, "t", b["id"], self.root, {"neu.md": None}, self.clock)
+        self.assertTrue((self.root / "neu.md").exists())
+
+    def test_restore_checks_backup_content(self):
+        b = self.make()
+        (self.root / "a.md").write_text("x")
+        fp = vaultwrite.fingerprint(self.root / "a.md")
+        (backup.backup_dir(self.home, "t", b["id"]) / "dateien" / "a.md").write_text("manipuliert")
+        res = backup.restore(self.home, "t", b["id"], self.root, {"a.md": fp}, self.clock)
+        self.assertEqual(res["results"][0]["status"], "fehler")
+        self.assertEqual((self.root / "a.md").read_text(), "x")
+
+    def test_create_single(self):
+        b = backup.create_single(self.home, "t", self.root, "Projekt/b.md", "vor Wiedervorlage", self.clock)
+        self.assertEqual([f["path"] for f in b["files"]], ["Projekt/b.md"])
+        self.assertTrue(b["single"])
+        (self.root / "neu.md").write_text("neu")
+        c = backup.compare(self.home, "t", b["id"], self.root, exclude=self.exclude)
+        self.assertEqual(c["new"], [])  # Einzelsicherung: keine „neuen“ Dateien
+
+    def test_backup_outside_vault(self):
+        before = tree(self.root)
+        self.make()
+        self.assertEqual(tree(self.root), before)
+        with self.assertRaises(ValueError):
+            backup.create(self.root / "appdaten", "t", self.root, "", "x", self.clock)
+        self.assertFalse((self.root / "appdaten").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

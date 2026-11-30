@@ -1,0 +1,355 @@
+"""Sicherungen: Kopien der Markdown-Dateien eines Tresors, bevor sich etwas ändern kann.
+
+Regeln:
+- Sicherungen liegen in den App-Daten (app_home/sicherungen/<Tresor>/<Stand>/), nie im Tresor.
+- Gesichert werden nur .md-Dateien, mit denselben Ausschlussregeln wie beim Einlesen; Verknüpfungen nie.
+- Zurückholen schreibt nur über vaultwrite (Fingerabdruck), vorher wird der aktuelle Stand gesichert.
+- Gelöscht wird im Tresor nichts. Gelöscht werden nur alte Sicherungen über der eingestellten Anzahl.
+"""
+import difflib
+import hashlib
+import json
+import os
+import re
+import shutil
+import unicodedata
+from datetime import datetime
+from pathlib import Path
+
+from . import vaultwrite as vw
+from .scan import scan_vault
+
+LIMITS = (300 * 1024 * 1024, 20_000)  # Bytes, Dateien: darüber fragt die App nach
+SINGLE_KEEP = 50   # Einzelsicherungen (z. B. vor dem Setzen einer Wiedervorlage)
+DIFF_MAX_BYTES = 2 * 1024 * 1024
+_ID = re.compile(r"^\d{4}-\d{2}-\d{2} \d{6}(?:-\d{1,3})?$")
+_VAULT_ID = re.compile(r"^[a-z0-9-]{1,200}$")
+
+
+class BackupTooLarge(Exception):
+    def __init__(self, size: int, count: int):
+        super().__init__(f"Die Sicherung wäre sehr groß ({size // (1024 * 1024)} MB, {count} Dateien).")
+        self.size = size
+        self.count = count
+
+
+def _nfc(s: str) -> str:
+    return unicodedata.normalize("NFC", s)
+
+
+def base_dir(home, vault_id: str) -> Path:
+    if not isinstance(vault_id, str) or not _VAULT_ID.match(vault_id):
+        raise ValueError("Ungültiger Tresor.")
+    return Path(home) / "sicherungen" / vault_id
+
+
+def backup_dir(home, vault_id: str, backup_id: str) -> Path:
+    if not isinstance(backup_id, str) or not _ID.match(backup_id):
+        raise ValueError("Ungültige Sicherung.")
+    d = base_dir(home, vault_id) / backup_id
+    if d.is_symlink() or not d.is_dir():
+        raise FileNotFoundError("Diese Sicherung gibt es nicht (mehr).")
+    return d
+
+
+def _check_outside(home, root) -> None:
+    real_home = os.path.realpath(home)
+    real_root = os.path.realpath(root)
+    if real_home == real_root or real_home.startswith(real_root + os.sep):
+        raise ValueError("Die App-Daten liegen im Tresor. Sicherungen werden dort nicht angelegt.")
+
+
+def _mkdir_private(p: Path) -> None:
+    p.mkdir(parents=True, exist_ok=True)
+    os.chmod(p, 0o700)
+
+
+def _new_dir(home, vault_id: str, now: datetime) -> Path:
+    base = base_dir(home, vault_id)
+    _mkdir_private(base.parent)
+    _mkdir_private(base)
+    stamp = now.strftime("%Y-%m-%d %H%M%S")
+    for n in range(1, 1000):
+        name = stamp if n == 1 else f"{stamp}-{n}"
+        d = base / name
+        try:
+            d.mkdir()
+        except FileExistsError:
+            continue
+        os.chmod(d, 0o700)
+        return d
+    raise OSError("Kein freier Name für die Sicherung.")
+
+
+def _md_files(root: Path, folder: str, exclude) -> list:
+    """[(Pfad NFC, Pfad auf der Platte)] aller .md unter folder, ohne Ausgeschlossenes und Verknüpfungen."""
+    scan = scan_vault(root, exclude or ())
+    prefix = folder.rstrip("/") + "/" if folder else ""
+    out = []
+    for rel in scan.notes:
+        if prefix and not rel.startswith(prefix):
+            continue
+        out.append((rel, scan.disk_paths.get(rel, rel)))
+    return out
+
+
+def _has_symlink(root: Path, rel: str) -> bool:
+    cur = root
+    for part in rel.split("/"):
+        cur = cur / part
+        if cur.is_symlink():
+            return True
+    return False
+
+
+def _copy(src: Path, dest: Path) -> dict:
+    """Kopiert eine Datei (ohne Verknüpfungen zu folgen) und liefert Größe, Zeit und Prüfsumme."""
+    fd = os.open(src, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(f.fileno())
+        data = f.read()
+    _mkdir_private(dest.parent)
+    out = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(out, "wb") as f:
+        f.write(data)
+    return {"size": len(data), "mtime": st.st_mtime, "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def _write_info(d: Path, info: dict) -> None:
+    f = d / "inhalt.json"
+    tmp = d / ".inhalt.tmp"
+    tmp.write_text(json.dumps(info, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, f)
+
+
+def _store(home, vault_id: str, root: Path, files: list, folder: str, reason: str, clock, single: bool) -> dict:
+    now = clock()
+    d = _new_dir(home, vault_id, now)
+    try:
+        entries = []
+        for rel, disk in files:
+            src = root / disk
+            if _has_symlink(root, disk):
+                continue
+            try:
+                meta = _copy(src, d / "dateien" / rel)
+            except FileNotFoundError:
+                continue  # inzwischen verschwunden
+            entries.append({"path": rel, **meta})
+        info = {"id": d.name, "created": now.isoformat(timespec="seconds"), "reason": str(reason)[:200],
+                "folder": folder, "single": single, "files": entries}
+        _write_info(d, info)
+    except BaseException:
+        shutil.rmtree(d, ignore_errors=True)
+        raise
+    return info
+
+
+def _prune(home, vault_id: str, keep: int, single: bool) -> None:
+    infos = [i for i in list_backups(home, vault_id) if bool(i.get("single")) == single]
+    for info in infos[keep:]:
+        d = base_dir(home, vault_id) / info["id"]
+        if d.is_dir() and not d.is_symlink():
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def create(home, vault_id: str, root, folder_rel: str, reason: str, clock, *, exclude=(), limits=LIMITS,
+           keep: int = 10) -> dict:
+    """Sichert alle .md unter folder_rel ('' = ganzer Tresor). Über limits kommt BackupTooLarge."""
+    root = Path(root)
+    _check_outside(home, root)
+    folder = vw.check_folder(folder_rel) if folder_rel else ""
+    files = _md_files(root, folder, exclude)
+    size = 0
+    for _, disk in files:
+        try:
+            size += os.lstat(root / disk).st_size
+        except OSError:
+            pass
+    max_bytes, max_files = limits
+    if size > max_bytes or len(files) > max_files:
+        raise BackupTooLarge(size, len(files))
+    info = _store(home, vault_id, root, files, folder, reason, clock, single=False)
+    _prune(home, vault_id, keep, single=False)
+    return info
+
+
+def create_files(home, vault_id: str, root, rels, reason: str, clock, keep: int = SINGLE_KEEP) -> dict:
+    """Sichert genau diese Dateien (vorhandene .md-Dateien; fehlende werden übergangen)."""
+    root = Path(root)
+    _check_outside(home, root)
+    files = []
+    for rel in rels:
+        rel = vw.check_rel(rel)
+        p = root / rel
+        if p.is_file() and not p.is_symlink():
+            files.append((rel, rel))
+    info = _store(home, vault_id, root, files, "", reason, clock, single=True)
+    _prune(home, vault_id, keep, single=True)
+    return info
+
+
+def create_single(home, vault_id: str, root, rel: str, reason: str, clock, keep: int = SINGLE_KEEP) -> dict:
+    return create_files(home, vault_id, root, [rel], reason, clock, keep)
+
+
+def _load_info(d: Path):
+    try:
+        info = json.loads((d / "inhalt.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(info, dict) or not isinstance(info.get("files"), list):
+        return None
+    info["id"] = d.name
+    return info
+
+
+def list_backups(home, vault_id: str) -> list:
+    """Alle Stände, neueste zuerst: id, created, reason, folder, single, count, size."""
+    base = base_dir(home, vault_id)
+    if not base.is_dir():
+        return []
+    out = []
+    for d in base.iterdir():
+        if not _ID.match(d.name) or d.is_symlink() or not d.is_dir():
+            continue
+        info = _load_info(d)
+        if info is None:
+            continue
+        files = info["files"]
+        out.append({"id": d.name, "created": info.get("created", ""), "reason": info.get("reason", ""),
+                    "folder": info.get("folder", ""), "single": bool(info.get("single")),
+                    "count": len(files), "size": sum(int(f.get("size", 0)) for f in files)})
+    # Name enthält Datum und Uhrzeit; „-2“ usw. für mehrere in derselben Sekunde
+    def key(i):
+        n = i["id"][18:]
+        return (i["id"][:17], int(n) if n.isdigit() else 1)
+    out.sort(key=key, reverse=True)
+    return out
+
+
+def info(home, vault_id: str, backup_id: str) -> dict:
+    d = backup_dir(home, vault_id, backup_id)
+    data = _load_info(d)
+    if data is None:
+        raise FileNotFoundError("Die Sicherung ist beschädigt.")
+    return data
+
+
+def _current(root: Path, rel: str):
+    """Aktuelle Datei im Tresor (Pfad) oder None, wenn sie fehlt oder eine Verknüpfung ist."""
+    try:
+        p = vw.target(root, rel)
+    except (ValueError, FileNotFoundError):
+        return None
+    if not p.is_file() or p.is_symlink():
+        return None
+    return p
+
+
+def _sha(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def compare(home, vault_id: str, backup_id: str, root, exclude=()) -> dict:
+    """Vergleicht einen Stand mit dem Tresor: geändert (mit Fingerabdruck), neu, fehlend, gleich."""
+    root = Path(root)
+    data = info(home, vault_id, backup_id)
+    changed, missing, same = [], [], 0
+    saved = set()
+    for f in data["files"]:
+        rel = f["path"]
+        saved.add(rel)
+        p = _current(root, rel)
+        if p is None:
+            missing.append(rel)
+            continue
+        if _sha(p) == f.get("sha256"):
+            same += 1
+        else:
+            changed.append({"path": rel, "fp": vw.fingerprint(p)})
+    new = []
+    if not data.get("single"):
+        new = [rel for rel, _ in _md_files(root, data.get("folder", ""), exclude) if rel not in saved]
+    return {"id": data["id"], "created": data.get("created", ""), "reason": data.get("reason", ""),
+            "folder": data.get("folder", ""), "single": bool(data.get("single")),
+            "changed": changed, "new": sorted(new), "missing": sorted(missing), "same": same}
+
+
+def _entry(data: dict, rel: str) -> dict:
+    rel = _nfc(rel or "")
+    for f in data["files"]:
+        if f["path"] == rel:
+            return f
+    raise KeyError("Diese Datei ist nicht in der Sicherung.")
+
+
+def _saved_bytes(home, vault_id: str, backup_id: str, entry: dict) -> bytes:
+    d = backup_dir(home, vault_id, backup_id)
+    rel = vw.check_rel(entry["path"])
+    p = d / "dateien" / rel
+    if p.is_symlink() or not p.is_file():
+        raise FileNotFoundError("Die gesicherte Datei fehlt.")
+    data = p.read_bytes()
+    if hashlib.sha256(data).hexdigest() != entry.get("sha256"):
+        raise ValueError("Die gesicherte Datei ist verändert oder beschädigt.")
+    return data
+
+
+def _text(data: bytes) -> list:
+    return data.decode("utf-8", errors="replace").splitlines()
+
+
+def diff(home, vault_id: str, backup_id: str, root, rel: str) -> dict:
+    """Zeilen-Gegenüberstellung Sicherung → jetzt: [[op, text]], op ist ' ', '-', '+' oder '@' (Abschnitt)."""
+    data = info(home, vault_id, backup_id)
+    entry = _entry(data, rel)
+    old = _saved_bytes(home, vault_id, backup_id, entry)
+    p = _current(Path(root), entry["path"])
+    new = p.read_bytes() if p is not None else b""
+    if len(old) > DIFF_MAX_BYTES or len(new) > DIFF_MAX_BYTES:
+        return {"path": entry["path"], "lines": [], "too_large": True, "exists": p is not None}
+    lines = []
+    for ln in difflib.unified_diff(_text(old), _text(new), lineterm="", n=3):
+        if ln.startswith(("---", "+++")):
+            continue
+        if ln.startswith("@@"):
+            lines.append(["@", ln])
+        else:
+            lines.append([ln[:1] or " ", ln[1:]])
+    return {"path": entry["path"], "lines": lines, "too_large": False, "exists": p is not None}
+
+
+def restore(home, vault_id: str, backup_id: str, root, expected: dict, clock, keep: int = SINGLE_KEEP) -> dict:
+    """Holt Dateien aus einem Stand zurück. expected: {Pfad: Fingerabdruck beim Anzeigen, None = fehlte}.
+
+    Vorher wird der aktuelle Stand dieser Dateien gesichert. Ergebnis je Datei: ok, konflikt oder fehler.
+    """
+    root = Path(root)
+    if not isinstance(expected, dict) or not expected:
+        raise ValueError("Keine Dateien gewählt.")
+    data = info(home, vault_id, backup_id)
+    entries = []
+    for rel, fp in expected.items():
+        if fp is not None and not isinstance(fp, str):
+            raise ValueError("Ungültiger Fingerabdruck.")
+        entries.append((_entry(data, rel), fp))  # KeyError: nicht in der Sicherung (z. B. neue Datei)
+    before = create_files(home, vault_id, root, [e["path"] for e, _ in entries],
+                          f"vor Zurückholen aus {backup_id}", clock, keep)
+    results = []
+    for entry, fp in entries:
+        rel = entry["path"]
+        try:
+            content = _saved_bytes(home, vault_id, backup_id, entry)
+            if fp is None:
+                vw.create_file(root, rel, content)
+            else:
+                vw.replace_file(root, rel, content, fp)
+            results.append({"path": rel, "status": "ok"})
+        except (vw.WriteConflict, FileExistsError):
+            results.append({"path": rel, "status": "konflikt",
+                            "message": "Die Datei wurde inzwischen geändert. Nichts überschrieben."})
+        except (ValueError, OSError) as e:
+            results.append({"path": rel, "status": "fehler", "message": str(e)})
+    return {"backup": before["id"], "results": results}
