@@ -180,3 +180,68 @@ def unique_name(root: Path, folder: str, stem: str, ext: str) -> str:
         if name.casefold() not in taken:
             return f"{folder}/{name}" if folder else name
         n += 1
+
+
+_HEADER_KEY = re.compile(r"^[A-Za-zÄÖÜäöüß0-9_-]{1,40}$")
+_HEADER_VALUE = re.compile(r"^[^\r\n:#]{0,200}$")
+
+
+def _split_lines(text: str) -> list:
+    return text.splitlines(keepends=True)
+
+
+def set_header_field(root: Path, rel: str, key: str, value, expected: str) -> str:
+    """Setzt, ändert oder entfernt (value=None) genau eine Zeile „key: value“ im Kopfbereich einer Notiz.
+
+    Der Rest der Datei bleibt Byte für Byte gleich (Zeilenenden, BOM, Kommentare im Kopf).
+    Ohne Kopf wird einer angelegt. Nur mit Fingerabdruck; liefert den neuen (oder alten, wenn nichts zu tun war).
+    """
+    if not isinstance(key, str) or not _HEADER_KEY.match(key):
+        raise ValueError("Ungültiger Feldname.")
+    if value is not None and (not isinstance(value, str) or not _HEADER_VALUE.match(value) or not value.strip()):
+        raise ValueError("Ungültiger Wert.")
+    rel = check_rel(rel)
+    p = _walk(root, rel, create=False)
+    if not p.is_file() or p.is_symlink():
+        raise WriteConflict(f"„{rel}“ gibt es nicht mehr.")
+    if fingerprint(p) != expected:
+        raise WriteConflict("Die Datei wurde inzwischen geändert.")
+    raw = p.read_bytes()
+    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+    try:
+        text = raw[len(bom):].decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("Die Notiz ist nicht in UTF-8 gespeichert.") from None
+    lines = _split_lines(text)
+    nl = "\r\n" if (lines and lines[0].endswith("\r\n")) else "\n"
+    new_line = f"{key}: {value}" if value is not None else None
+    if lines and lines[0].rstrip("\r\n").rstrip() == "---":
+        end = next((i for i in range(1, len(lines)) if lines[i].rstrip("\r\n").rstrip() in ("---", "...")), None)
+        if end is None:
+            raise ValueError("Der Kopfbereich der Notiz ist nicht geschlossen.")
+        found = None
+        for i in range(1, end):
+            m = re.match(r"^([^\s:#][^:]*?)\s*:", lines[i])
+            if m and m.group(1).strip().casefold() == key.casefold():
+                found = i
+                break
+        if found is not None:
+            stop = found + 1  # eingerückte Fortsetzungszeilen (Liste) gehören dazu
+            while stop < end and (lines[stop][:1] in (" ", "\t") or lines[stop].startswith("- ")):
+                stop += 1
+            if new_line is None:
+                del lines[found:stop]
+            else:
+                old_key = re.match(r"^([^:]*?)\s*:", lines[found]).group(1)
+                ending = lines[found][len(lines[found].rstrip("\r\n")):] or nl
+                lines[found:stop] = [f"{old_key}: {value}{ending}"]
+        elif new_line is None:
+            return expected
+        else:
+            lines.insert(end, new_line + nl)
+        text = "".join(lines)
+    else:
+        if new_line is None:
+            return expected
+        text = f"---{nl}{new_line}{nl}---{nl}" + text
+    return replace_file(root, rel, bom + text.encode("utf-8"), expected)

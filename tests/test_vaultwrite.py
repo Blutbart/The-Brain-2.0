@@ -92,3 +92,77 @@ class VaultWriteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HeaderFieldTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def put(self, data: bytes, name="n.md"):
+        (self.root / name).write_bytes(data)
+        return vw.fingerprint(self.root / name)
+
+    def get(self, name="n.md"):
+        return (self.root / name).read_bytes()
+
+    def test_set_field_changes_one_line(self):
+        src = (b"---\n# Kommentar im Kopf\ntitel: A\nWiedervorlage: 2020-01-01\ntags:\n  - x\n---\n"
+               b"Text\n- [ ] bleibt\n\nEnde ohne Zeilenumbruch")
+        fp = self.put(src)
+        new_fp = vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)
+        out = self.get()
+        self.assertEqual(out, src.replace(b"Wiedervorlage: 2020-01-01", b"Wiedervorlage: 2030-02-03"))
+        self.assertEqual(new_fp, vw.fingerprint(self.root / "n.md"))
+        # fehlt das Feld, kommt es als letzte Zeile in den Kopf
+        src = b"---\ntitel: A\n---\nText\n"
+        fp = self.put(src)
+        vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)
+        self.assertEqual(self.get(), b"---\ntitel: A\nwiedervorlage: 2030-02-03\n---\nText\n")
+
+    def test_set_field_adds_header(self):
+        fp = self.put(b"# Titel\nText")
+        vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)
+        self.assertEqual(self.get(), b"---\nwiedervorlage: 2030-02-03\n---\n# Titel\nText")
+        fp = self.put(b"")
+        vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)
+        self.assertEqual(self.get(), b"---\nwiedervorlage: 2030-02-03\n---\n")
+
+    def test_set_field_removes(self):
+        src = b"---\ntitel: A\nwiedervorlage: 2030-02-03\nb: c\n---\nText"
+        fp = self.put(src)
+        vw.set_header_field(self.root, "n.md", "wiedervorlage", None, fp)
+        self.assertEqual(self.get(), b"---\ntitel: A\nb: c\n---\nText")
+        # nichts zu entfernen: Datei bleibt unberührt (auch die Änderungszeit)
+        fp = vw.fingerprint(self.root / "n.md")
+        self.assertEqual(vw.set_header_field(self.root, "n.md", "wiedervorlage", None, fp), fp)
+        fp = self.put(b"ohne Kopf")
+        self.assertEqual(vw.set_header_field(self.root, "n.md", "wiedervorlage", None, fp), fp)
+        self.assertEqual(self.get(), b"ohne Kopf")
+
+    def test_set_field_keeps_crlf_bom(self):
+        src = b"\xef\xbb\xbf---\r\ntitel: A\r\nwiedervorlage: 2020-01-01\r\n---\r\nText\r\nmehr\r\n"
+        fp = self.put(src)
+        vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)
+        self.assertEqual(self.get(), src.replace(b"2020-01-01", b"2030-02-03"))
+        src = b"\xef\xbb\xbfText\r\nmehr\r\n"
+        fp = self.put(src)
+        vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)
+        self.assertEqual(self.get(), b"\xef\xbb\xbf---\r\nwiedervorlage: 2030-02-03\r\n---\r\nText\r\nmehr\r\n")
+
+    def test_set_field_conflict(self):
+        fp = self.put(b"---\na: b\n---\n")
+        (self.root / "n.md").write_bytes(b"---\na: anders\n---\n")
+        with self.assertRaises(vw.WriteConflict):
+            vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)
+        self.assertEqual(self.get(), b"---\na: anders\n---\n")
+        fp = self.put(b"---\na: b\nkein Ende")
+        with self.assertRaises(ValueError):
+            vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)
+        for bad in ("2030-02-03\nx: y", "a: b"):
+            fp = self.put(b"x")
+            with self.assertRaises(ValueError):
+                vw.set_header_field(self.root, "n.md", "wiedervorlage", bad, fp)
+        with self.assertRaises(ValueError):
+            vw.set_header_field(self.root, "n.md", "a b", "x", vw.fingerprint(self.root / "n.md"))

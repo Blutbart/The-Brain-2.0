@@ -330,6 +330,17 @@ class ServerTests(unittest.TestCase):
         st, _ = self.c.json("GET", f"{base}/..%2F..%2Fx")
         self.assertIn(st, (400, 404))
 
+    def test_review_routes(self):
+        st, n = self.c.json("GET", f"/api/v/{self.vid}/note?id=Haus")
+        st, res = self.c.json("POST", f"/api/v/{self.vid}/review?id=Haus", {"when": "2031-01-02", "fp": n["fp"]})
+        self.assertEqual(st, 200, res)
+        self.assertTrue((self.root / "Haus.md").read_text().startswith("---\nwiedervorlage: 2031-01-02\n---\n"))
+        st, res = self.c.json("POST", f"/api/v/{self.vid}/review?id=Haus", {"when": "morgen", "fp": n["fp"]})
+        self.assertEqual(st, 409)
+        st, res = self.c.json("GET", f"/api/v/{self.vid}/review")
+        self.assertEqual(st, 200)
+        self.assertEqual(set(res), {"overdue", "today", "soon", "count"})
+
     def test_capture_route(self):
         import base64
         status, d = self.c.json("POST", f"/api/v/{self.vid}/capture",

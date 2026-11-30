@@ -297,7 +297,17 @@ def note_view(home, vault_id: str, note_id: str) -> dict:
         "tags": note.tags, "properties": [[k, _prop_text(val)] for k, val in note.frontmatter.items()],
         "html": r.html, "headings": [list(h) for h in r.headings], "backlinks": backlinks(db, note.id),
         "warnings": note.warnings + r.warnings,
+        "review": note.review, "review_field": v.review_field, "fp": _note_fp(v, note.path),
     }
+
+
+def _note_fp(v, rel: str) -> str:
+    from . import vaultwrite
+    p = _disk_path(Path(v.path), rel)
+    try:
+        return vaultwrite.fingerprint(p) if p is not None else ""
+    except OSError:
+        return ""
 
 
 def search_view(home, vault_id: str, q: str, limit: int = 20) -> list:
@@ -1022,3 +1032,26 @@ def backups_folder(home, vault_id: str) -> Path:
     d.mkdir(parents=True, exist_ok=True)
     os.chmod(d, 0o700)
     return d
+
+
+# --- Wiedervorlage ------------------------------------------------------------------------
+def review_view(home, vault_id: str, today=None) -> dict:
+    from datetime import date
+    from . import review
+    _vault(home, vault_id)
+    db = _require_index(home, vault_id)
+    return review.due(db, today or date.today())
+
+
+def review_set(home, vault_id: str, note_id: str, body, clock=None) -> dict:
+    """Body: {"when": morgen|woche|monat|entfernen|JJJJ-MM-TT, "fp": Fingerabdruck beim Anzeigen}."""
+    from . import review
+    v = _vault(home, vault_id)
+    if not isinstance(body, dict) or not isinstance(body.get("fp"), str) or "when" not in body:
+        raise ApiError(400, "Ungültige Anfrage.")
+    _, meta, _ = _read_note(home, vault_id, note_id)
+    res = _backup_call(review.set_review, home, v.id, Path(v.path), meta["path"], v.review_field, body["when"],
+                       body["fp"], clock or _clock())
+    if res is None:
+        raise ApiError(500, "Unbekannter Fehler.")
+    return res
