@@ -64,6 +64,12 @@
     history: [["path", { d: "M4 12a8 8 0 1 0 2.3-5.6L4 8.7" }], ["path", { d: "M4 4v4.7h4.7M12 8v4l3 2" }]],
     day: [["rect", { x: 3.5, y: 5, width: 17, height: 15, rx: 2 }], ["path", { d: "M3.5 10h17M8 3v4M16 3v4" }]],
     pdf: [["path", { d: "M6 2h9l5 5v15H6z" }], ["path", { d: "M14 2v6h6" }], ["path", { d: "M9 17v-4h1.5a1.3 1.3 0 0 1 0 2.6H9" }]],
+    // Stufe 7
+    care: [["path", { d: "M14 3l-6 9M5 13h8l-1 8H6z" }], ["path", { d: "M8 17h4" }]],
+    comment: [["path", { d: "M4 5h16v11H9l-5 4z" }], ["path", { d: "M8 9h8M8 12h5" }]],
+    warn: [["path", { d: "M12 3l10 18H2z" }], ["path", { d: "M12 10v5M12 18v.5" }]],
+    empty: [["rect", { x: 5, y: 3, width: 14, height: 18, rx: 2, "stroke-dasharray": "3 2" }]],
+    cal: [["rect", { x: 3.5, y: 5, width: 17, height: 15, rx: 2 }], ["path", { d: "M3.5 10h17M8 3v4M16 3v4M8 14h2M12 14h2M8 17h2" }]],
   };
   function icon(name) {
     const s = document.createElementNS(svgNS, "svg");
@@ -663,7 +669,20 @@
           (lists.ambiguous || []).map((r) => noteLink(r, ` → ${r.target}: gewählt ${r.chosen} (von ${r.candidates.length})`)), total);
         if (kind === "assets") careX.toggle(kind, `Anhänge (${fmt(total)})`, (lists.assets || []).map(fileLink), total,
           el("p", { class: "ov-meta" }, "Klick öffnet die Datei mit dem passenden Programm."));
+        const more = el("p", {}, el("a", { href: "#/pflege?l=" + kind, class: "ov-go" }, "Zur Seite Pflege ›"));
+        if (kind === "duplicates") careX.toggle(kind, `Doppelte Titel (${fmt(total)})`,
+          (lists.duplicates || []).map((g) => [el("b", {}, g.title), el("span", { class: "ov-meta" }, " " + g.notes.map((n) => n.id).join(" · "))]), total, more);
+        if (kind === "missing") careX.toggle(kind, `Kopf-Felder fehlen (${fmt(total)})`,
+          (lists.missing || []).map((r) => noteLink(r, "  fehlt: " + r.missing.join(", "))), total, more);
+        if (kind === "stale") careX.toggle(kind, `Veraltet (${fmt(total)})`,
+          (lists.stale || []).map((r) => noteLink(r, `  vor ${r.months} Monaten`)), total, more);
+        if (kind === "empty") careX.toggle(kind, `Leere Notizen (${fmt(total)})`, (lists.empty || []).map((r) => noteLink(r)), total, more);
+        if (kind === "conflicts") careX.toggle(kind, `Offene Widersprüche (${fmt(total)})`,
+          (lists.conflicts || []).map((r) => noteLink(r, "  " + r.heading)), total,
+          el("p", {}, el("a", { href: "#/pflege/widersprueche", class: "ov-go" }, "Zur Sammelseite ›")));
       }
+      // Stufe 7: weitere Kacheln nur, wenn eingeschaltet bzw. größer als 0 (V3)
+      const extra = (ic, kind, label, title) => (L.care[kind] ? item(ic, label, fmt(L.care[kind]), { onclick: () => showCare(kind), title }) : null);
       const INS = { claude_md: "CLAUDE.md", agents_md: "AGENTS.md", skills: "Skills (SKILL.md)", templates: "Vorlagen" };
       const insLists = lists.instructions || {};
       const showIns = (k) => insX.toggle(k, `${INS[k]} (${fmt(L.instructions[k])})`,
@@ -684,12 +703,17 @@
         layer(cs[1], "Tags", "häufigste · Klick zeigt die Notizen", el("div", { class: "ov-items" },
           L.tags.length ? L.tags.map(([t, n]) => item("tag", "#" + t, fmt(n), { onclick: () => showTag(t, n), title: "Notizen mit diesem Tag zeigen" }))
             : el("p", { class: "ov-meta" }, "Keine Tags gefunden.")), tagX.box),
-        layer(cs[2], "Pflege", "Zustand der Verweise", el("div", { class: "ov-items" },
+        layer(cs[2], "Pflege", "Zustand des Tresors · Klick zeigt die Notizen", el("div", { class: "ov-items" },
           item("link", "Verweise", fmt(care.edges)),
           item("broken", "ins Leere", fmt(care.broken), { onclick: () => showCare("broken"), title: "Betroffene Notizen zeigen" }),
           item("twin", "mehrdeutig", fmt(care.ambiguous), { onclick: () => showCare("ambiguous"), title: "Betroffene Verweise zeigen" }),
           item("orphan", "ohne Rückverweis", fmt(care.orphans), { onclick: () => showCare("orphans"), title: "Betroffene Notizen zeigen" }),
-          item("img", "Anhänge", fmt(care.assets), { onclick: () => showCare("assets"), title: "Anhänge zeigen" })), careX.box),
+          item("img", "Anhänge", fmt(care.assets), { onclick: () => showCare("assets"), title: "Anhänge zeigen" }),
+          extra("twin", "duplicates", "doppelte Titel", "Gleiche Titel zeigen"),
+          extra("doc", "missing", "Kopf-Felder fehlen", "Betroffene Notizen zeigen"),
+          extra("clock", "stale", "veraltet", "Betroffene Notizen zeigen"),
+          extra("empty", "empty", "leer", "Leere Notizen zeigen"),
+          extra("warn", "conflicts", "Widersprüche", "Offene Widerspruchs-Abschnitte zeigen")), careX.box),
         layer(cs[3], "Anweisungen", "für Claude, im Tresor gefunden", el("div", { class: "ov-items" },
           item("doc", "CLAUDE.md", fmt(ins.claude_md), { onclick: () => showIns("claude_md"), title: "Dateien zeigen" }),
           item("doc", "AGENTS.md", fmt(ins.agents_md), { onclick: () => showIns("agents_md"), title: "Dateien zeigen" }),

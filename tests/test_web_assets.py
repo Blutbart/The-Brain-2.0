@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parent.parent / "thebrain" / "web"
+JS_FILES = sorted(p.name for p in WEB.glob("*.js"))
 
 
 def strip_comments(text: str, suffix: str) -> str:
@@ -50,7 +51,7 @@ class WebAssetTests(unittest.TestCase):
             text = p.read_text(encoding="utf-8")
             self.assertNotIn("style=", text, p.name)
             self.assertNotRegex(text, r"\bon[a-z]+=\"", p.name)
-        for name in ("app.js", "overview.js", "figures.js", "planner.js", "setup.js", "pages.js", "entry.js", "runs.js", "paperless.js"):
+        for name in JS_FILES:
             js = (WEB / name).read_text(encoding="utf-8")
             self.assertNotIn("eval(", js, name)
             self.assertNotIn("confirm(", js, name)
@@ -59,7 +60,7 @@ class WebAssetTests(unittest.TestCase):
 
     def test_no_innerhtml_with_titles(self):
         # Titel und Namen nur über textContent/fillText. Ausnahmen in app.js: HTML, das der Kern erzeugt und bereinigt.
-        for name in ("overview.js", "figures.js", "planner.js", "setup.js", "pages.js", "entry.js", "runs.js", "paperless.js"):
+        for name in (n for n in JS_FILES if n != "app.js"):
             text = (WEB / name).read_text(encoding="utf-8")
             self.assertNotIn("innerHTML", text, name)
             self.assertNotIn("insertAdjacentHTML", text, name)
@@ -69,6 +70,25 @@ class WebAssetTests(unittest.TestCase):
             if "innerHTML" in line:
                 self.assertTrue(any(a in line for a in allowed) or "esc(" in line, line.strip())
         self.assertNotIn("insertAdjacentHTML", (WEB / "app.js").read_text(encoding="utf-8"))
+
+    def test_web_has_care_page(self):
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        refs = re.findall(r'src="([^"]+)"', html)
+        self.assertIn("/static/care.js", refs)
+        self.assertLess(refs.index("/static/care.js"), refs.index("/static/app.js"))
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        care = (WEB / "care.js").read_text(encoding="utf-8")
+        self.assertIn('"#/pflege/widersprueche"', app)
+        self.assertIn('h.startsWith("#/pflege")', app)
+        self.assertIn("window.TBCare.page", app)
+        self.assertIn("window.TBCare.staleText(n, new Date())", app)  # K6: „heute“ aus der Oberfläche
+        self.assertIn("careFields.values()", app)
+        self.assertIn('vpath("care")', care)
+        self.assertIn('vpath("care/conflicts")', care)
+        for k in ("duplicates", "missing", "stale", "empty", "conflicts"):
+            self.assertIn('"' + k + '"', care)
+            self.assertIn('"' + k + '"', (WEB / "overview.js").read_text(encoding="utf-8"))
+        self.assertNotIn('method: "POST"', care)
 
     def test_web_has_review_page(self):
         app = (WEB / "app.js").read_text(encoding="utf-8")

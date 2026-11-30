@@ -413,6 +413,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, api.backups_view(home, vid))
                 if sub == "review":
                     return self._json(200, api.review_view(home, vid))
+                if sub == "care":
+                    return self._json(200, api.care_view(home, vid))
+                if sub == "care/conflicts":
+                    return self._json(200, api.care_conflicts(home, vid))
                 if sub == "tasks":
                     return self._json(200, api.tasks_view(home, vid))
                 if sub == "peek":

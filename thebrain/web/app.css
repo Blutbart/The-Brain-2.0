@@ -953,3 +953,24 @@ mark.find-hit.current { background: var(--c-orange); color: #fff; }
 .pl-main .seg { align-self: flex-start; }
 .hits li.hit-image .hit-icon svg { stroke: var(--c-purple); }
 .hits li.hit-image .hit-page { color: var(--c-purple); }
+
+/* --- Stufe 7: Pflege ----------------------------------------------------------- */
+.care .row { margin: 6px 0 14px; }
+.care-sec { border: 1px solid var(--line); border-radius: 10px; background: var(--raised); margin: 8px 0; padding: 0 14px; }
+.care-sec > summary { cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 10px 0; font-weight: 600; list-style: none; }
+.care-sec > summary::-webkit-details-marker { display: none; }
+.care-sec > summary::before { content: "›"; display: inline-block; transition: transform 0.15s; color: var(--muted); }
+.care-sec[open] > summary::before { transform: rotate(90deg); }
+.care-sec > summary .chip { margin-left: auto; }
+.care-sec > p.help { margin-top: 0; }
+.care-list { margin: 0 0 12px; padding-left: 18px; }
+.care-list > li { margin: 4px 0; }
+.care-list ul { margin: 2px 0 6px; padding-left: 18px; color: var(--muted); }
+.care-list.wide > li { margin: 10px 0; }
+.care-com { margin-left: 10px; font-size: 12px; }
+.chip.warn { background: color-mix(in srgb, var(--c-orange) 18%, transparent); color: var(--ink); }
+.chip.stale { background: color-mix(in srgb, var(--c-orange) 14%, transparent); color: var(--muted); }
+.content .flash { animation: tb-flash 1.6s ease-out; border-radius: 4px; }
+@keyframes tb-flash { from { background: var(--mark); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .content .flash { animation: none; outline: 2px solid var(--mark); } }
+.care-settings .row { gap: 16px; }

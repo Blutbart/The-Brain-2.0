@@ -310,6 +310,7 @@
       show("tasks", btn("task", "Aufgaben", "Alle offenen „- [ ]“ im Tresor", () => { location.hash = "#/aufgaben"; }, r.view === "tasks")),
       show("recent", btn("history", "Geändert", "Zuletzt geänderte Notizen", () => { location.hash = "#/zuletzt"; }, r.view === "recent")),
       show("orphans", btn("orphan", "Waisen", "Notizen ohne Verweis darauf", () => { location.hash = "#/waisen"; }, r.view === "orphans")),
+      show("care", btn("care", "Pflege", "Strukturprüfung: doppelte Titel, Kopf-Felder, veraltet, Widersprüche (nur lesen)", () => { location.hash = "#/pflege"; }, r.view === "care" || r.view === "conflicts")),
       show("backups", btn("shield", "Sicherungen", "Stände vor Änderungen durch Claude Code, Vorher/Nachher", () => { location.hash = "#/sicherungen"; }, r.view === "backups")),
       S.paperless.enabled ? show("paperless", btn("paper", "Paperless", "Dokumente aus Paperless suchen und ansehen (nur lesen). Zahl: Posteingang in Paperless", () => { location.hash = "#/paperless"; }, r.view === "paperless" || r.view === "paperlessDoc", S.counts.paperless)) : null,
       appearance().random ? btn("dice", "Zufällig", "Zufällige Notiz öffnen (⇧⌘R)", randomNote) : null,
@@ -426,7 +427,7 @@
       const params = new URLSearchParams(q >= 0 ? rest.slice(q + 1) : "");
       let id;
       try { id = raw.split("/").map(decodeURIComponent).join("/"); } catch (e) { id = raw; }
-      return { view: "note", id, anchor: params.get("a") || "", find: params.get("f") || "" };
+      return { view: "note", id, anchor: params.get("a") || "", find: params.get("f") || "", line: parseInt(params.get("z") || "0", 10) || 0 };
     }
     if (h.startsWith("#/einstellungen/darstellung")) return { view: "appearance" };
     if (h.startsWith("#/einstellungen/prompt")) return { view: "promptSettings" };
@@ -436,6 +437,11 @@
     if (h.startsWith("#/einrichtung/assistent")) return { view: "wizard" };
     if (h.startsWith("#/einrichtung")) return { view: "setup" };
     if (h.startsWith("#/waisen")) return { view: "orphans" };
+    if (h.startsWith("#/pflege/widersprueche")) return { view: "conflicts" };
+    if (h.startsWith("#/pflege")) {
+      const qi = h.indexOf("?");
+      return { view: "care", open: qi >= 0 ? (new URLSearchParams(h.slice(qi + 1)).get("l") || "") : "" };
+    }
     if (h.startsWith("#/wiedervorlage")) return { view: "review" };
     if (h.startsWith("#/aufgaben")) return { view: "tasks" };
     if (h.startsWith("#/zuletzt")) return { view: "recent" };
@@ -499,12 +505,13 @@
     S.previews = null;
     if (!S.vaults.length && r.view !== "setup" && r.view !== "wizard") { location.replace("#/einrichtung"); return; }
     if (r.view === "note") {
-      if (S.current && S.current.id === r.id) { scrollToAnchor(r.anchor); if (r.find) openFind(r.find); return; }
-      return showNote(r.id, r.anchor, r.find);
+      if (S.current && S.current.id === r.id) { scrollToAnchor(r.anchor); scrollToLine(r.line); if (r.find) openFind(r.find); return; }
+      return showNote(r.id, r.anchor, r.find, r.line);
     }
     S.current = null;
     renderTree();
     if (r.view === "orphans") return showOrphans();
+    if (r.view === "care" || r.view === "conflicts") return showCare(r);
     if (r.view === "backups") return showPage("backups", r.id);
     if (r.view === "review") return showPage("review");
     if (r.view === "tasks") return showPage("tasks");
@@ -551,7 +558,7 @@
   }
 
   // --- Notiz ------------------------------------------------------------------
-  async function showNote(id, anchor, find) {
+  async function showNote(id, anchor, find, line) {
     let n;
     try {
       n = await api("GET", vpath("note?id=" + encodeURIComponent(id)));
@@ -590,7 +597,10 @@
       el("button", { type: "button", class: "note-act entry-btn", title: "Eintrag schreiben und mit KI einarbeiten oder unten anhängen (⇧⌘E)", onclick: () => openEntry() }, "＋ Eintrag"));
     // Eintrag-Feld (Stufe 6): KI schlägt nur Einfügungen vor, geschrieben wird erst nach „Übernehmen“
     S.entry = window.TBEntry.panel(entryCtx(), n, () => { S.current = null; showNote(n.id); });
-    const meta = el("div", { class: "note-meta" }, n.tags.map((t) => el("span", { class: "chip" }, "#" + t)));
+    const staleHint = window.TBCare.staleText(n, new Date());
+    const meta = el("div", { class: "note-meta" },
+      staleHint ? el("span", { class: "chip stale", title: `Feld „${n.updated_field}“: ${window.TBPages.fmtDate(n.updated)}. Frist ${n.stale_months} Monate.` }, staleHint) : null,
+      n.tags.map((t) => el("span", { class: "chip" }, "#" + t)));
     const props = n.properties.length ? el("details", { class: "props" },
       el("summary", {}, "Eigenschaften (" + n.properties.length + ")"),
       el("dl", {}, n.properties.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]))) : null;
@@ -605,6 +615,7 @@
     setView(el("article", { class: "note" }, el("h1", { class: "note-title" }, n.title), actions, S.entry.node, meta, props, content, back));
     setOutline(n.headings);
     scrollToAnchor(anchor);
+    scrollToLine(line);
     remember(n.id);
     if (find) openFind(find);
   }
@@ -769,6 +780,20 @@
       n.review ? item("entfernen", "Entfernen") : null));
     onPage(document, "click", (e) => { if (pop.open && !pop.contains(e.target)) pop.open = false; });
     return pop;
+  }
+
+  // Sprung zu einer Zeile der Datei: Block mit der größten Startzeile data-l ≤ line
+  function scrollToLine(line) {
+    if (!line) return;
+    let best = null;
+    document.querySelectorAll(".note .content [data-l]").forEach((b) => {
+      const l = parseInt(b.dataset.l, 10);
+      if (l <= line && (!best || l >= parseInt(best.dataset.l, 10))) best = b;
+    });
+    if (!best) return;
+    best.scrollIntoView({ block: "center" });
+    best.classList.add("flash");
+    setTimeout(() => best.classList.remove("flash"), 1600);
   }
 
   function scrollToAnchor(anchor) {
@@ -1023,6 +1048,16 @@
     } catch (e) { /* noch nicht eingelesen: keine Zahl */ }
   }
 
+  // --- Pflege (care.js, Stufe 7) -----------------------------------------------------------
+  function careCtx() {
+    return Object.assign(pagesCtx(), { onLeave, checkPanel: null, commentHref: null });
+  }
+  function showCare(r) {
+    setView(el("p", { class: "help" }, "Wird geladen …"));
+    if (r.view === "conflicts") return window.TBCare.conflicts($("tb-view"), careCtx());
+    return window.TBCare.page($("tb-view"), careCtx(), r.open);
+  }
+
   // --- Hintergrund-Läufe (runs.js) -------------------------------------------------------
   function runsCtx() {
     return Object.assign(pagesCtx(), {
@@ -1208,6 +1243,7 @@
     const ocrBox = el("input", { type: "checkbox", checked: v.ocr !== false });
     const reviewField = el("input", { type: "text", value: v.review_field || "wiedervorlage" });
     const dailyDir = el("input", { type: "text", value: v.daily_dir || "", placeholder: v.inbox_dir || "Posteingang" });
+    const careFields = window.TBCare.settingsFields(el, v);
     const FOLDERS = [["inbox_dir", "Posteingang", "Hier landet die Schnellerfassung."],
       ["plan_dir", "Vorplanung", "Hier liegen deine Planungen, je eine Markdown-Datei mit Bilderordner."],
       ["project_dir", "Projekte", "Hier entstehen neue Projektordner aus einer Planung."],
@@ -1246,6 +1282,7 @@
           watch: watchBox.checked, backup: backupBox.checked, backup_keep: parseInt(backupKeep.value, 10),
           pdf_search: pdfBox.checked, ocr: ocrBox.checked, review_field: reviewField.value, daily_dir: dailyDir.value,
           ...Object.fromEntries(FOLDERS.map(([k]) => [k, folderInputs[k].value])),
+          ...careFields.values(),
         });
         status.textContent = "Gespeichert. Wird neu eingelesen …";
         await reindex(true, true);
@@ -1334,6 +1371,7 @@
         el("br"), el("small", { class: "help" }, "Der Text bleibt in den App-Daten, nie im Tresor."))),
       el("label", { class: "check" }, ocrBox, el("span", {}, "Text in Scans und Bildern erkennen",
         el("br"), el("small", { class: "help" }, "Mit Apple Vision auf diesem Mac, nach dem normalen Auslesen und eine Datei nach der anderen. Höchstens 50 Seiten je PDF; Bilder unter 30 KB werden übersprungen."))),
+      careFields.node,
       el("div", { class: "row" },
         el("button", { type: "button", class: "btn primary", onclick: save }, "Speichern und neu einlesen"),
         el("button", { type: "button", class: "btn", onclick: async () => {
@@ -1491,7 +1529,7 @@
     const randomS = segmented([["on", "An"], ["off", "Aus"]], a.random ? "on" : "off",
       (v) => { setAppearance({ random: v === "on" }); renderQuick(); }, null, "Knopf „Zufällig“ in der Seitenleiste");
     const SIDEBAR = [["capture", "Erfassen"], ["daily", "Tagesnotiz"], ["review", "Wiedervorlage"], ["plans", "Vorplanung"],
-      ["tasks", "Aufgaben"], ["recent", "Geändert"], ["orphans", "Waisen"], ["backups", "Sicherungen"], ["paperless", "Paperless"]];
+      ["tasks", "Aufgaben"], ["recent", "Geändert"], ["orphans", "Waisen"], ["care", "Pflege"], ["backups", "Sicherungen"], ["paperless", "Paperless"]];
     const sidebarChecks = el("div", { class: "check-grid" }, SIDEBAR.map(([key, text]) => {
       const box = el("input", { type: "checkbox", checked: !(a.hidden || []).includes(key) });
       box.addEventListener("change", () => {

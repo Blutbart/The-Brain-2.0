@@ -360,7 +360,16 @@ def note_view(home, vault_id: str, note_id: str) -> dict:
         "warnings": note.warnings + r.warnings,
         "review": note.review, "review_field": v.review_field, "fp": _note_fp(v, note.path),
         "daily": _is_daily(v, note.path), "tasks": [list(x) for x in note.tasks],
+        **_note_updated(v, note),
     }
+
+
+def _note_updated(v, note) -> dict:
+    """Für den Hinweis „veraltet“ (K6): Datum aus dem Feld und Frist. „Heute“ rechnet die Oberfläche."""
+    from . import care
+    d = care.parse_date(note.props.get((v.care_updated_field or "").casefold())) if v.care_updated_field else None
+    return {"updated": d.isoformat() if d else "", "updated_field": v.care_updated_field,
+            "stale_months": v.care_stale_months}
 
 
 _DAILY_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}\.md$", re.IGNORECASE)
@@ -623,7 +632,7 @@ def _tag_lists(g: dict, top: list) -> dict:
                 for n in sorted(ns, key=lambda n: (sort_key(n["title"]), n["id"]))[:LIST_MAX]] for t, ns in out.items()}
 
 
-def layers_view(home, vault_id: str, runner=None) -> dict:
+def layers_view(home, vault_id: str, runner=None, today=None) -> dict:
     """Zusammenfassung für die Ansicht „Schichten“."""
     v = _vault(home, vault_id)
     g = _graph(home, vault_id)
@@ -645,19 +654,57 @@ def layers_view(home, vault_id: str, runner=None) -> dict:
     ins_lists = _instruction_lists(note_paths(db), titles)
     lists = _care_lists(g)
     lists.update(instructions=ins_lists, tags=_tag_lists(g, top), assets=asset_paths(db, LIST_MAX))
+    struct = _struct_lists(db, v, today)
+    lists.update({k: x["items"] for k, x in struct.items()})
     return {
         "indexed": True,
         "clusters": clusters,
         "tags": top,
         "care": {"edges": stats.get("edges", 0), "broken": stats.get("broken", 0),
                  "ambiguous": stats.get("ambiguous", 0),
-                 "orphans": sum(1 for n in g["nodes"] if n["in"] == 0), "assets": asset_count(db)},
+                 "orphans": sum(1 for n in g["nodes"] if n["in"] == 0), "assets": asset_count(db),
+                 **{k: (None if x.get("off") else x["count"]) for k, x in struct.items()}},
         "instructions": {k: len(v) for k, v in ins_lists.items()},
         "connections": _connections(home, runner),
         "lists": lists,
         "base": {"name": v.name, "notes": stats.get("notes", len(g["nodes"])),
                  "clusters": stats.get("clusters", len(clusters))},
     }
+
+
+def _struct_lists(db: Path, v, today=None) -> dict:
+    """Strukturprüfung ohne KI (Stufe 7): doppelte Titel, Kopf-Felder, veraltet, leer, Widersprüche."""
+    from datetime import date
+    from . import care
+    return care.all_lists(db, v, today or date.today())
+
+
+def care_view(home, vault_id: str, today=None) -> dict:
+    """Seite Pflege: alle Prüfungen mit Zahlen und Listen (nur gelesen, ändert nichts)."""
+    v = _vault(home, vault_id)
+    db = _require_index(home, vault_id)
+    out = _struct_lists(db, v, today)
+    g = _graph(home, vault_id)
+    if g is not None:
+        old = _care_lists(g)
+        stats = g.get("stats", {})
+        out["broken"] = {"count": stats.get("broken", len(old["broken"])), "items": old["broken"]}
+        out["ambiguous"] = {"count": stats.get("ambiguous", len(old["ambiguous"])), "items": old["ambiguous"]}
+        out["orphans"] = {"count": sum(1 for n in g["nodes"] if n["in"] == 0), "items": old["orphans"]}
+    out["settings"] = {"required": list(v.care_required), "updated_field": v.care_updated_field,
+                       "stale_months": v.care_stale_months, "conflict_word": v.care_conflict_word,
+                       "comment_dir": v.comment_dir}
+    return out
+
+
+def care_conflicts(home, vault_id: str) -> dict:
+    """Sammelseite „Offene Widersprüche“ (V5)."""
+    from . import care
+    v = _vault(home, vault_id)
+    db = _require_index(home, vault_id)
+    res = care.conflicts(db, v.care_conflict_word)
+    res["word"] = v.care_conflict_word
+    return res
 
 
 # --- Eigenes Bild für die Mitte ---------------------------------------------------

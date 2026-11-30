@@ -331,7 +331,9 @@ class OverviewApiTests(unittest.TestCase):
         self.assertEqual(lay["instructions"], {"claude_md": 1, "agents_md": 1, "skills": 1, "templates": 3})
         g = self._json("graph.json")
         self.assertEqual(lay["care"], {"edges": g["stats"]["edges"], "broken": 1, "ambiguous": 0,
-                                       "orphans": sum(1 for n in g["nodes"] if n["in"] == 0), "assets": 2})
+                                       "orphans": sum(1 for n in g["nodes"] if n["in"] == 0), "assets": 2,
+                                       "duplicates": 0, "missing": None, "stale": 0, "empty": 2, "conflicts": 0})
+        self.assertEqual([n["id"] for n in lay["lists"]["empty"]], ["sub/AGENTS", "Vorlagen/b"])
         self.assertIn("Waise", [n["id"] for n in g["nodes"] if n["in"] == 0])
         self.assertEqual(lay["base"], {"name": "Schichten", "notes": 9, "clusters": g["stats"]["clusters"]})
         total = sum(c["count"] for c in lay["clusters"])
