@@ -125,6 +125,16 @@ class AbnahmeStufe4Tests(unittest.TestCase):
         self.assertNotIn('"ship" : a.figure', app)  # Ersatz bei fehlendem eigenem Bild ist das Gehirn
         self.assertNotIn('drawBox("ship"', self.js("overview.js"))
 
+    def test_a9_scheme_change_redraws_everything(self):
+        # Die Hülle stellt Hell/Dunkel erst nach der Nachricht um; erst dann stimmt prefers-color-scheme.
+        # Deshalb zeichnet der Wechsel des Schemas Figur, Überblick und Vorschaubilder neu.
+        app = self.js()
+        self.assertIn('mqDark.addEventListener("change", schemeChanged);', app)
+        body = app.split("function schemeChanged()", 1)[1].split("\n  }", 1)[0]
+        for call in ("drawEmblem()", "S.overview.appearanceChanged()", "S.previews()"):
+            self.assertIn(call, body)
+        self.assertIn("S.previews = drawPreviews;", app)
+
 
 if __name__ == "__main__":
     unittest.main()

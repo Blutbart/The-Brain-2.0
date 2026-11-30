@@ -162,6 +162,13 @@
       ship();
     }
   }
+  // macOS oder die Hülle hat Hell/Dunkel umgestellt. Bei „System“ kommt das erst nach der Nachricht an die
+  // Hülle an, deshalb hier alles neu zeichnen, was vom Schema abhängt (sonst bleibt die Figur im alten Licht).
+  function schemeChanged() {
+    drawEmblem();
+    if (S.overview) S.overview.appearanceChanged();
+    if (S.previews) S.previews();
+  }
   function setAppearance(changes) {
     S.ui.appearance = Object.assign(appearance(), changes);
     applyAppearance();
@@ -352,6 +359,7 @@
     });
     if (r.view !== "home") stopOverview();
     S.onFolderPicked = null;
+    S.previews = null;
     if (!S.vaults.length && r.view !== "setup" && r.view !== "wizard") { location.replace("#/einrichtung"); return; }
     if (r.view === "note") {
       if (S.current && S.current.id === r.id) { scrollToAnchor(r.anchor); return; }
@@ -922,6 +930,7 @@
         window.TBFigures.drawBox(name, g, canvas.width / 2, canvas.height / 2, canvas.width * 0.72, 2, D, cur.glow, false);
       });
     }
+    S.previews = drawPreviews;
     const pickFigure = (name) => { setAppearance({ figure: name }); drawPreviews(); };
     FIGURES.forEach(([name, label]) => {
       const canvas = el("canvas", { width: 220, height: 180, "aria-hidden": "true" });
@@ -1245,7 +1254,7 @@
     themeSeg = segmented([["system", "System"], ["light", "Hell"], ["dark", "Dunkel"]], appearance().theme,
       (v) => setAppearance({ theme: v }), "theme-seg", "Erscheinung");
     $("tb-theme").replaceChildren(themeSeg.node);
-    mqDark.addEventListener("change", () => { if (S.overview) S.overview.appearanceChanged(); });
+    mqDark.addEventListener("change", schemeChanged);
     window.addEventListener("hashchange", route);
   }
 
