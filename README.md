@@ -106,6 +106,24 @@ Die App ändert in Paperless nichts und lädt nichts hoch. Ist der Server nicht 
 
 **Aufgaben abhaken**: Auf der Seite **Aufgaben** und in der Notiz selbst lassen sich offene Kästchen anklicken. In der Datei wird aus `[ ]` ein `[x]`, sonst bleibt sie Byte für Byte gleich. Vorher sichert die App die Notiz. Steht die Aufgabe nicht mehr in derselben Zeile, schreibt die App nichts.
 
+## Pflege, Kommentare, KI-Prüfung, Kalender (ab 0.7)
+
+**Pflege** (Seitenleiste oder *Gehe zu → Pflege*): Die Seite zeigt, was im Tresor aufgeräumt werden könnte: doppelte Titel, fehlende Kopf-Felder, veraltete Seiten, leere Notizen, offene Widersprüche, Verweise ins Leere, mehrdeutige Verweise und Notizen ohne Rückverweis. Die Prüfung liest nur und ändert nichts. Pflichtfelder, das Datumsfeld für „aktualisiert“ (Standard `aktualisiert`), die Frist (Standard 12 Monate) und das Suchwort für Widerspruchs-Abschnitte (Standard „Widerspr“) stellst du unter **Einstellungen → Tresor → Pflege** ein. Die Sammelseite „Widersprüche“ zeigt alle Abschnitte, deren Überschrift das Suchwort enthält; Abschnitte mit „Keine“ zählen nicht. Ist eine Seite älter als die Frist, steht „aktualisiert vor … Monaten“ im Notizkopf.
+
+**Kommentieren statt Bearbeiten**: Text markieren und „Kommentieren“ wählen (auch ⌥⌘M, Rechtsklick oder *Bearbeiten → Kommentieren*), Kommentar schreiben, mit ⌘↩ speichern. Die Stelle wird gelb markiert, die Zahl im Notizkopf steigt. Die Notiz selbst bleibt unverändert. Kommentare liegen als Markdown im Tresor im Ordner `Kommentare/` unter demselben Pfad wie die Notiz (Ordner unter *Einstellungen → Tresor → Pflege* änderbar). Jeder Kommentar ist ein Abschnitt `## JJJJ-MM-TT HH:MM · offen · k-xxxx` mit Stelle, Zitat und Text; Status `offen`, `erledigt` oder `verworfen`. Die App löscht nie einen Kommentar. Der Kommentar-Ordner wird nicht eingelesen und zählt in Suche, Katalog und Pflege nicht mit. Die Seite **Kommentare** zeigt alle offenen Kommentare.
+
+**Kommentare umsetzen**: „Umsetzen“ (ein Kommentar) oder „Kommentare umsetzen (N)“ schickt die Notiz mit den Kommentaren an Claude. Claude schlägt Ersetzungen nur in dieser Notiz vor, die App zeigt Vorher/Nachher mit wortgenauer Hervorhebung. Erst „Übernehmen“ schreibt, vorher sichert die App die Notiz; danach sind die umgesetzten Kommentare erledigt. „Als Auftrag im Hintergrund …“ übergibt die Kommentare an einen Lauf, der auch andere Notizen anpassen darf, wenn die Regeln des Tresors es verlangen; danach markierst du die Kommentare auf der Lauf-Seite selbst als erledigt. Nach jedem Schreiben bietet die App fünf Minuten lang „Zurücknehmen“ an.
+
+**KI-Prüfung auf Widersprüche**: Auf der Seite Pflege prüft „Geändertes prüfen (N Notizen)“ alle Notizen, die seit der letzten Prüfung geändert wurden (höchstens 20 je Durchgang, einstellbar), im Notizkopf prüft „Auf Widersprüche prüfen“ nur diese Notiz. Vorher zeigt die App eine Schätzung (Anfragen, Zeichen, bei der API ungefähre Kosten). Claude vergleicht jede Notiz mit bis zu fünf verwandten Notizen (Verweise, dann ähnliche Notizen im selben Bereich). Im Bericht erscheinen nur Funde, deren beide Zitate wörtlich in den Notizen stehen. Je Fund: „Als Kommentar übernehmen“ legt einen Kommentar an der Stelle an, „Kein Widerspruch“ blendet den Fund künftig aus („Ausgeblendete Funde“ auf der Seite Pflege, dort „wieder zeigen“). „Als Markdown kopieren“ kopiert den Bericht. Die Prüfung läuft im Hintergrund, eine Notiz nach der anderen, und ist abbrechbar. Sie schreibt nie in den Tresor; Berichte liegen in den App-Daten (die letzten 20).
+
+**Aufgaben wieder öffnen**: Auf der Seite **Aufgaben** zeigt „Erledigte zeigen“ die abgehakten Aufgaben. Häkchen entfernen macht aus `[x]` wieder `[ ]`, vorher sichert die App die Notiz.
+
+**Posteingang einsortieren**: Bei einer Notiz im Posteingang zeigt der Notizkopf „Passt zu: …“ mit bis zu drei passenden Notizen (ohne KI, über seltene gemeinsame Wörter). Ein Klick öffnet die Zielnotiz mit dem Text im Eintragsfeld.
+
+**Kalender (nur lesen)**: Unter **Einstellungen → Kalender** einschalten und „Zugriff erlauben“; macOS fragt einmal nach. Danach zeigt die Tagesnotiz (Name `JJJJ-MM-TT.md`) oben die Termine des Tages, „Als Liste einfügen“ hängt sie als `- HH:MM Titel` an (vorher gesichert). ⌘K zeigt nach den Notizen eine Gruppe „Termine“ (30 Tage zurück bis 90 Tage voraus). Die App liest nur Titel, Zeit, Ort und Kalender, nie Teilnehmer oder Notizen, und ändert nichts im Kalender. Die Termine liegen nur im Arbeitsspeicher. Ohne Erlaubnis bleibt alles wie bisher; ändern unter *Systemeinstellungen → Datenschutz & Sicherheit → Kalender*. Weil die App nicht bei Apple signiert ist, fragt macOS nach einem Update vermutlich erneut.
+
+**Neue Kürzel**: ⌥⌘M Kommentieren, ⌘↩ Kommentar speichern. *Gehe zu → Pflege* und *Gehe zu → Kommentare*.
+
 ## Überblick
 
 Die Startseite zeigt den Tresor in drei Ansichten, umschaltbar oben rechts. Die zuletzt gewählte Ansicht merkt sich die App.

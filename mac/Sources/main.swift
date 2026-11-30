@@ -703,6 +703,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             NSMenuItem(title: "Alles auswählen", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"),
             .separator(),
             item("Suchen in Notiz", #selector(findInNote), "f"),
+            item("Kommentieren", #selector(commentSelection), "m", [.command, .option]),
         ]))
 
         main.addItem(submenu("Darstellung", [
@@ -722,6 +723,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             item("Läufe", #selector(openRuns)),
             item("Paperless", #selector(openPaperless)),
             item("Waisen", #selector(openOrphans)),
+            item("Pflege", #selector(openCare)),
+            item("Kommentare", #selector(openComments)),
             NSMenuItem.separator(),
             item("Schichten", #selector(show_layers), "1"),
             item("Wolke", #selector(show_cloud), "2"),
@@ -788,6 +791,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @objc private func openPaperless() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/paperless')") }
     @objc private func openRuns() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/laeufe')") }
     @objc private func openOrphans() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/waisen')") }
+    @objc private func openCare() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/pflege')") }
+    @objc private func openComments() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/kommentare')") }
+    @objc private func commentSelection() { showWindow(); js("window.TheBrain && window.TheBrain.comment && window.TheBrain.comment()") }
 }
 
 // MARK: PDF-Text und Texterkennung (ohne Fenster)
