@@ -166,5 +166,41 @@
         : el("p", { class: "help" }, "Keine."))));
   }
 
-  window.TBPages = { backups, fmtDate, fmtStamp, fmtSize };
+  // --- Wiedervorlage ---------------------------------------------------------------
+  async function review(view, ctx) {
+    const { el, api, vpath, errorBox, noteHref } = ctx;
+    ctx.setCrumbs(["Wiedervorlage"]);
+    document.title = "Wiedervorlage – The Brain 2.0";
+    let d;
+    try { d = await api("GET", vpath("review")); } catch (e) { view.replaceChildren(errorBox(e.message, e.status === 409)); return; }
+    const status = el("div", { class: "status", role: "status" });
+    // Erst die Notiz frisch lesen (Fingerabdruck), dann nur die eine Kopfzeile ändern
+    async function setTo(id, when, done) {
+      status.textContent = "";
+      try {
+        const n = await api("GET", vpath("note?id=" + enc(id)));
+        await api("POST", vpath("review?id=" + enc(id)), { when, fp: n.fp });
+        ctx.toast(done);
+        setTimeout(() => { review(view, ctx); ctx.refresh(); }, 1200); // nach dem Neu-Einlesen
+      } catch (e) { status.textContent = e.message; }
+    }
+    const group = (title, items, cls) => el("section", { class: "review-group " + cls },
+      el("h2", {}, `${title} (${items.length})`),
+      items.length ? el("ul", { class: "plain-list" }, items.map((n) => el("li", {},
+        el("a", { href: noteHref(n.id), title: n.id }, n.title),
+        el("span", { class: "muted" }, (n.folder ? n.folder + " · " : "") + fmtDate(n.review)),
+        el("button", { type: "button", class: "act-btn", onclick: () => setTo(n.id, "woche", "Um eine Woche verschoben.") }, "+1 Woche"),
+        el("button", { type: "button", class: "act-btn", onclick: () => setTo(n.id, "entfernen", "Erledigt.") }, "Erledigt"))))
+        : el("p", { class: "help" }, "Keine."));
+    view.replaceChildren(el("div", { class: "panel wide" },
+      el("h1", {}, "Wiedervorlage"),
+      el("p", { class: "lead" }, "Notizen mit einem Datum im Kopf. Setzen über den Knopf „Wiedervorlage“ in einer Notiz."),
+      el("p", { class: "help" }, "„Erledigt“ entfernt die Zeile aus dem Kopf, „+1 Woche“ setzt das Datum auf heute in einer Woche. Vorher sichert die App die Notiz."),
+      status,
+      group("Überfällig", d.overdue, "overdue"),
+      group("Heute", d.today, "today"),
+      group("Demnächst (14 Tage)", d.soon, "soon")));
+  }
+
+  window.TBPages = { backups, review, fmtDate, fmtStamp, fmtSize };
 })();

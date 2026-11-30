@@ -70,6 +70,17 @@ class WebAssetTests(unittest.TestCase):
                 self.assertTrue(any(a in line for a in allowed) or "esc(" in line, line.strip())
         self.assertNotIn("insertAdjacentHTML", (WEB / "app.js").read_text(encoding="utf-8"))
 
+    def test_web_has_review_page(self):
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        pages = (WEB / "pages.js").read_text(encoding="utf-8")
+        self.assertIn('"#/wiedervorlage"', app)
+        self.assertIn("reviewControl", app)
+        for when in ('"morgen"', '"woche"', '"monat"', '"entfernen"'):
+            self.assertIn(when, app)
+        self.assertIn("async function review(", pages)
+        self.assertIn("Überfällig", pages)
+        self.assertIn('"Erledigt"', pages)
+
     def test_shell_api_exposed(self):
         js = (WEB / "app.js").read_text(encoding="utf-8")
         for name in ("openSearch", "folderPicked", "folderDropped", "notice", "reindex", "windowFocused", "setAppearance"):

@@ -22,6 +22,7 @@
     sideOpen: { fav: true, recent: false },
     gen: {},             // Tresor -> zuletzt gesehener Einlese-Lauf (für automatisches Neu-Einlesen)
     busy: false,         // true, solange eine Planung bearbeitet wird: dann nichts von außen neu zeichnen
+    counts: { review: 0, inbox: 0 }, // Zahlen im Menü der Seitenleiste
   };
   const APPEARANCE_DEFAULT = { theme: "system", figure: "brain", glow: "orange", style: "nebula", motion: true, counts: false, random: false };
   const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -230,6 +231,7 @@
       S.tree = null;
     }
     renderTree();
+    refreshCounts();
   }
 
   // --- Seitenleiste: Schnellzugriffe, Favoriten, Zuletzt geöffnet ------------------------
@@ -257,11 +259,12 @@
     const box = $("tb-quick");
     if (!box) return;
     const r = parseHash();
-    const btn = (ic, label, title, onclick, active) => el("button", {
-      type: "button", class: "quick-btn" + (active ? " active" : ""), title, onclick,
-    }, sideIcon(ic), el("span", {}, label));
+    const btn = (ic, label, title, onclick, active, count) => el("button", {
+      type: "button", class: "quick-btn" + (active ? " active" : "") + (count ? " wide" : ""), title, onclick,
+    }, sideIcon(ic), el("span", {}, label), count ? el("span", { class: "q-count" }, String(count)) : null);
     box.replaceChildren(...[
       btn("plus", "Erfassen", "Text oder Screenshot in den Posteingang (⌥⌘J)", () => { location.hash = "#/erfassen"; }, r.view === "capture"),
+      btn("bell", "Wiedervorlage", "Fällige Notizen: heute und überfällig", () => { location.hash = "#/wiedervorlage"; }, r.view === "review", S.counts.review),
       btn("plan", "Vorplanung", "Vorhaben planen und Prompt erzeugen (⇧⌘P)", () => { location.hash = "#/vorplanung"; }, r.view === "plans" || r.view === "plan" || r.view === "prompt"),
       btn("orphan", "Waisen", "Notizen ohne Verweis darauf", () => { location.hash = "#/waisen"; }, r.view === "orphans"),
       btn("shield", "Sicherungen", "Stände vor Änderungen durch Claude Code, Vorher/Nachher", () => { location.hash = "#/sicherungen"; }, r.view === "backups"),
@@ -387,6 +390,7 @@
     if (h.startsWith("#/einrichtung/assistent")) return { view: "wizard" };
     if (h.startsWith("#/einrichtung")) return { view: "setup" };
     if (h.startsWith("#/waisen")) return { view: "orphans" };
+    if (h.startsWith("#/wiedervorlage")) return { view: "review" };
     if (h.startsWith("#/sicherungen")) {
       const rest = h.slice("#/sicherungen".length).replace(/^\//, "");
       let id = "";
@@ -437,6 +441,7 @@
     renderTree();
     if (r.view === "orphans") return showOrphans();
     if (r.view === "backups") return showPage("backups", r.id);
+    if (r.view === "review") return showPage("review");
     if (r.view === "capture") return showCapture(r.mini);
     if (r.view === "plans" || r.view === "plan" || r.view === "prompt" || r.view === "project") return showPlanner(r);
     if (r.view === "settings") return showSettings();
@@ -500,6 +505,7 @@
       el("span", { class: "note-read", title: "bei 200 Wörtern pro Minute" },
         `${fmt(n.words)} Wörter · ${n.minutes} Min. Lesezeit`),
       star,
+      reviewControl(n),
       el("button", { type: "button", class: "note-act", onclick: () => copyText(n.abs_path, "Pfad") }, "Pfad kopieren"),
       el("button", { type: "button", class: "note-act", onclick: () => copyText(n.link, "Verweis " + n.link) }, "Verweis kopieren"),
       el("button", { type: "button", class: "note-act", onclick: async () => {
@@ -520,6 +526,36 @@
     setOutline(n.headings);
     scrollToAnchor(anchor);
     remember(n.id);
+  }
+
+  // Wiedervorlage im Notizkopf: kleine Auswahl. Ändert nur die eine Kopfzeile (Kern sichert vorher).
+  function reviewControl(n) {
+    const label = () => n.review ? "⏰ " + window.TBPages.fmtDate(n.review) : "Wiedervorlage";
+    const sum = el("summary", { class: "note-act" + (n.review ? " on" : ""), title: "Wiedervorlage setzen (Feld „" + n.review_field + "“ im Kopf)" }, label());
+    const pop = el("details", { class: "pop" }, sum);
+    async function setTo(when) {
+      pop.open = false;
+      try {
+        const r = await api("POST", vpath("review?id=" + encodeURIComponent(n.id)), { when, fp: n.fp });
+        n.review = r.review;
+        n.fp = r.fp;
+        sum.textContent = label();
+        sum.classList.toggle("on", !!n.review);
+        toast(n.review ? "Wiedervorlage am " + window.TBPages.fmtDate(n.review) + "." : "Wiedervorlage entfernt.");
+        setTimeout(refreshCounts, 1500);
+      } catch (e) {
+        toast(e.status === 409 ? "Die Notiz wurde inzwischen geändert. Bitte neu laden." : e.message);
+      }
+    }
+    const date = el("input", { type: "date", class: "input", "aria-label": "Datum wählen", value: n.review || "" });
+    date.addEventListener("change", () => { if (date.value) setTo(date.value); });
+    const item = (when, text) => el("button", { type: "button", class: "pop-item", onclick: () => setTo(when) }, text);
+    pop.append(el("div", { class: "pop-menu" },
+      item("morgen", "Morgen"), item("woche", "In 1 Woche"), item("monat", "In 1 Monat"),
+      el("label", { class: "pop-item pop-date" }, el("span", {}, "Datum"), date),
+      n.review ? item("entfernen", "Entfernen") : null));
+    onPage(document, "click", (e) => { if (pop.open && !pop.contains(e.target)) pop.open = false; });
+    return pop;
   }
 
   function scrollToAnchor(anchor) {
@@ -765,7 +801,13 @@
     if (!fn) { setView(errorBox("Diese Seite gibt es noch nicht.", false)); return; }
     return fn(view, pagesCtx(), arg);
   }
-  function refreshCounts() {}
+  async function refreshCounts() {
+    if (!S.active) { S.counts.review = 0; return; }
+    try {
+      const d = await api("GET", vpath("review"));
+      if (S.counts.review !== d.count) { S.counts.review = d.count; renderQuick(); }
+    } catch (e) { /* noch nicht eingelesen: keine Zahl */ }
+  }
 
   // --- Waisen: Notizen ohne Verweis darauf -----------------------------------------
   async function showOrphans() {
