@@ -112,7 +112,8 @@ if [ "$INSTALL" = 1 ]; then
   fi
   rm -rf "$TARGET/The Brain 2.0.app"
   ditto "$APP" "$TARGET/The Brain 2.0.app"
-  # Bei macOS anmelden, damit „open -a“, Spotlight und Launchpad die App sofort finden
+  # Bei macOS anmelden, damit Spotlight und Launchpad die App sofort finden.
+  # Im Terminal: open -a "The Brain 2.0.app" (ohne „.app“ hält open das „.0“ für eine Dateiendung)
   LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
   [ -x "$LSREG" ] && "$LSREG" -f "$TARGET/The Brain 2.0.app" || echo "Hinweis: Anmeldung bei macOS (lsregister) nicht möglich." >&2
   echo "Installiert: $TARGET/The Brain 2.0.app"
