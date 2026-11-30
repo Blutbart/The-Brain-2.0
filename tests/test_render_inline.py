@@ -208,3 +208,37 @@ class LinearTimeTests(unittest.TestCase):
             t0 = time.perf_counter()
             R(text)
             self.assertLess(time.perf_counter() - t0, 5, text[:8])
+
+
+def RL(text, first=1):
+    ctx = RenderContext(source_id="n", links=LinkIndex(NOTES, ASSETS), file_base="/api/v/t/file/")
+    return render_markdown(text, ctx, first_line=first).html
+
+
+class BlockLineTests(unittest.TestCase):
+    def test_render_block_lines(self):
+        text = ("# Titel\n\nErster Absatz\nzweite Zeile\n\n%% Kommentar %%\nNach Kommentar\n\n```py\nx = 1\n```\n\n"
+                "> Zitat\n> weiter\n\nSetext\n---\n")
+        h = RL(text, first=4)  # Kopf mit drei Zeilen davor
+        self.assertIn('<h1 id="h-titel" data-l="4">', h)
+        self.assertIn('<p data-l="6">Erster Absatz', h)
+        self.assertIn('<p data-l="10">Nach Kommentar', h)
+        self.assertIn('<pre data-l="12"><code class="lang-py">', h)
+        self.assertIn('<blockquote data-l="16">', h)
+        self.assertIn('<p data-l="16">Zitat', h)
+        self.assertIn('data-l="19">Setext</h2>', h)
+        self.assertNotIn("data-l", R(text))  # ohne first_line wie bisher
+
+    def test_render_lines_in_lists_and_tables(self):
+        text = ("- eins\n- [x] zwei\n  - innen\n\n1. a\n\n   Absatz im Punkt\n\n| A | B |\n|---|---|\n| 1 | 2 |\n"
+                "| 3 | 4 |\n\n> [!note] Hinweis\n> Text\n")
+        h = RL(text)
+        self.assertIn('<li data-l="1">eins</li>', h)
+        self.assertIn('<li class="task" data-l="2"><input type="checkbox" disabled checked> zwei', h)
+        self.assertIn('<li data-l="3">innen</li>', h)
+        self.assertIn('<li data-l="5">', h)
+        self.assertIn('<p data-l="7">Absatz im Punkt</p>', h)
+        self.assertIn('<thead><tr data-l="9">', h)
+        self.assertIn('<tr data-l="11"><td>1</td>', h)
+        self.assertIn('<tr data-l="12"><td>3</td>', h)
+        self.assertIn('class="callout callout-note" data-l="14"', h)

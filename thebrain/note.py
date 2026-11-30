@@ -35,6 +35,7 @@ class Note:
     props: dict = field(default_factory=dict)       # Stufe 7: Kopf-Felder, Name → kurzer Text (höchstens 200 Zeichen)
     sections: list = field(default_factory=list)    # Stufe 7: (Ebene, Überschrift, Zeile, letzte Zeile, Text bis 4 KB)
     chars: int = 0                                   # Stufe 7: Zeichen Text ohne Kopf (ohne Leerraum am Rand)
+    body_line: int = 1                               # Stufe 7: Zeile der Datei, in der der Text nach dem Kopf beginnt
 
 
 def _nfc(s: str) -> str:
@@ -345,7 +346,7 @@ def parse_note(path: str, raw: bytes, title_keys: Sequence[str], tag_keys: Seque
         body=body, warnings=warnings, review=review, tasks=open_tasks(body, head_lines + 1),
         done_tasks=done_tasks(body, head_lines + 1),
         props={unicodedata.normalize("NFC", str(k)).casefold(): prop_text(v) for k, v in fm.items()},
-        sections=parse_sections(body, head_lines + 1), chars=len(body.strip()),
+        sections=parse_sections(body, head_lines + 1), chars=len(body.strip()), body_line=head_lines + 1,
     )
 
 

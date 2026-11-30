@@ -320,7 +320,7 @@ def _render(db: Path, vault_id: str, note, home=None):
     ctx = RenderContext(source_id=note.id, links=load_link_index(db),
                         file_base=f"/api/v/{quote(vault_id, safe='')}/file/",
                         paperless_url=_paperless_base(home) if home is not None else "")
-    return render_markdown(note.body, ctx)
+    return render_markdown(note.body, ctx, first_line=note.body_line)
 
 
 def _paperless_base(home) -> str:
@@ -474,7 +474,7 @@ TOP_TAGS = 6
 INSTRUCTION_FILES = {"claude.md": "claude_md", "agents.md": "agents_md", "skill.md": "skills"}
 TEMPLATE_WORDS = ("vorlage", "template")
 LIST_MAX = 500  # Listen „ins Leere“ und „ohne Rückverweis“ in den Schichten
-_P_BLOCK = re.compile(r"<p>(.*?)</p>", re.S)
+_P_BLOCK = re.compile(r"<p(?: data-l=\"\d+\")?>(.*?)</p>", re.S)
 _ANY_TAG = re.compile(r"<[^>]*>")
 
 

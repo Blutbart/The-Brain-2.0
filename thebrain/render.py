@@ -161,6 +161,31 @@ def _is_word(ch: str) -> bool:
     return ch.isalnum()
 
 
+class _Line(str):
+    """Zeile mit ihrer Zeilennummer in der Datei (für data-l, Stufe 7)."""
+
+
+def _keep(s: str, src) -> str:
+    """Neuer Text, gleiche Zeilennummer wie src."""
+    ln = getattr(src, "ln", None)
+    if ln is None:
+        return s
+    x = _Line(s)
+    x.ln = ln
+    return x
+
+
+def _num(n: int):
+    x = _Line("")
+    x.ln = n
+    return x
+
+
+def _dl(src) -> str:
+    ln = getattr(src, "ln", None)
+    return f' data-l="{ln}"' if ln else ""
+
+
 def _strip_comments(lines: list) -> list:
     """Entfernt Obsidian-Kommentare %% … %% (auch über mehrere Zeilen), nicht in Code-Blöcken."""
     out, in_comment, fence = [], False, None
@@ -187,7 +212,7 @@ def _strip_comments(lines: list) -> list:
                 in_comment = not in_comment
             if not in_comment:
                 kept.append(part)
-        joined = "".join(kept)
+        joined = _keep("".join(kept), line)
         if joined.strip() or not line.strip().startswith("%%"):
             out.append(joined)
     return out
@@ -516,7 +541,7 @@ class _Renderer:
         return f'<span class="wl broken" title="Datei nicht gefunden">{label_html}</span>', end
 
     # --- Hilfen ----------------------------------------------------------------
-    def _heading(self, level: int, raw: str) -> str:
+    def _heading(self, level: int, raw: str, src=None) -> str:
         inner = self.inline(raw)
         plain = html.unescape(_TAGS.sub("", inner)).strip()
         base = heading_slug(plain) or "abschnitt"
@@ -524,12 +549,12 @@ class _Renderer:
         self._slugs[base] = n
         slug = base if n == 1 else f"{base}-{n}"
         self.headings.append((level, plain, slug))
-        return f'<h{level} id="h-{esc(slug)}">{inner}</h{level}>'
+        return f'<h{level} id="h-{esc(slug)}"{_dl(src)}>{inner}</h{level}>'
 
     def _paragraph(self, para: list, tight: bool) -> str:
         text = "\n".join(line.strip() for line in para)
         h = self.inline(text).replace("\n", "<br>\n")
-        return h if tight else f"<p>{h}</p>"
+        return h if tight else f"<p{_dl(para[0])}>{h}</p>"
 
     # --- Blöcke ----------------------------------------------------------------
     def blocks(self, lines: list, depth: int = 0, tight: bool = False, indented_code: bool = True) -> str:
@@ -560,19 +585,19 @@ class _Renderer:
                     i += 1
                     continue
                 if indented_code:
-                    code = []
+                    code, first = [], lines[i]
                     while i < n and (not lines[i].strip() or len(lines[i]) - len(lines[i].lstrip(" ")) >= 4):
                         code.append(lines[i][4:])
                         i += 1
                     while code and not code[-1].strip():
                         code.pop()
-                    out.append("<pre><code>" + esc("\n".join(code)) + "\n</code></pre>")
+                    out.append(f"<pre{_dl(first)}><code>" + esc("\n".join(code)) + "\n</code></pre>")
                     continue
 
             m = _FENCE.match(line)
             if m and not (m.group(2)[0] == "`" and "`" in m.group(3)):
                 flush()
-                fence, pad = m.group(2), len(m.group(1))
+                fence, pad, first = m.group(2), len(m.group(1)), line
                 lang = re.sub(r"[^\w+#.-]", "", m.group(3).strip().split(" ")[0]) if m.group(3).strip() else ""
                 i += 1
                 code = []
@@ -593,21 +618,22 @@ class _Renderer:
                     self.warnings.append("Code-Block nicht geschlossen")
                 cls = f' class="lang-{esc(lang)}"' if lang else ""
                 body = esc("\n".join(code)) + ("\n" if code else "")
-                out.append(f"<pre><code{cls}>{body}</code></pre>")
+                out.append(f"<pre{_dl(first)}><code{cls}>{body}</code></pre>")
                 continue
 
             atx = _atx(line)
             if atx:
                 flush()
-                out.append(self._heading(*atx))
+                out.append(self._heading(*atx, src=line))
                 i += 1
                 continue
 
             if para and _SETEXT.match(line):
                 level = 1 if stripped[0] == "=" else 2
                 raw = " ".join(p.strip() for p in para)
+                src = para[0]
                 para.clear()
-                out.append(self._heading(level, raw))
+                out.append(self._heading(level, raw, src))
                 i += 1
                 continue
 
@@ -619,14 +645,14 @@ class _Renderer:
 
             if stripped.startswith(">"):
                 flush()
-                inner = []
+                inner, first = [], line
                 while i < n and lines[i].lstrip(" ").startswith(">") and len(lines[i]) - len(lines[i].lstrip(" ")) < 4:
                     s = lines[i].lstrip(" ")[1:]
                     if s.startswith(" "):
                         s = s[1:]
-                    inner.append(s)
+                    inner.append(_keep(s, lines[i]))
                     i += 1
-                out.append(self._quote(inner, depth))
+                out.append(self._quote(inner, depth, first))
                 continue
 
             lm = _LIST.match(line)
@@ -647,11 +673,11 @@ class _Renderer:
         flush()
         return "\n".join(out)
 
-    def _quote(self, inner: list, depth: int) -> str:
+    def _quote(self, inner: list, depth: int, src=None) -> str:
         first = inner[0].strip() if inner else ""
         cm = _CALLOUT.match(first)
         if not cm:
-            return "<blockquote>\n" + self.blocks(inner, depth + 1) + "\n</blockquote>"
+            return f"<blockquote{_dl(src)}>\n" + self.blocks(inner, depth + 1) + "\n</blockquote>"
         kind = cm.group(1).lower()
         title_raw = cm.group(3).strip() or kind.capitalize()
         title = self.inline(title_raw)
@@ -659,9 +685,10 @@ class _Renderer:
         cls = f"callout callout-{esc(kind)}"
         if cm.group(2):
             opened = " open" if cm.group(2) == "+" else ""
-            return (f'<details class="{cls}"{opened}><summary class="callout-title">{title}</summary>'
+            return (f'<details class="{cls}"{opened}{_dl(src)}><summary class="callout-title">{title}</summary>'
                     f'<div class="callout-body">{body}</div></details>')
-        return f'<div class="{cls}"><div class="callout-title">{title}</div><div class="callout-body">{body}</div></div>'
+        return (f'<div class="{cls}"{_dl(src)}><div class="callout-title">{title}</div>'
+                f'<div class="callout-body">{body}</div></div>')
 
     def _list(self, lines: list, i: int, depth: int):
         n = len(lines)
@@ -684,7 +711,7 @@ class _Renderer:
                 width = marker_end + 1
             else:
                 width = marker_end + spaces
-            content = [m.group(4) or ""]
+            content, src = [_keep(m.group(4) or "", lines[i])], lines[i]
             start_num = int(m.group(2)[:-1]) if ordered else None
             i += 1
             blank_seen = False
@@ -699,33 +726,33 @@ class _Renderer:
                 if ind >= width:
                     if blank_seen:
                         loose = True
-                    content.append(ln[width:])
+                    content.append(_keep(ln[width:], ln))
                     blank_seen = False
                     i += 1
                     continue
                 if (not blank_seen and not _LIST.match(ln) and not ln.lstrip().startswith((">", "#", "```", "~~~"))
                         and not _HR.match(ln)):
-                    content.append(ln.strip())
+                    content.append(_keep(ln.strip(), ln))
                     i += 1
                     continue
                 break
             while content and not content[-1].strip():
                 content.pop()
-            items.append((start_num, content))
+            items.append((start_num, content, src))
             # Leerzeilen zwischen Punkten machen die Liste locker
             if i < n and not lines[i - 1].strip() and same(lines[i]):
                 loose = True
         parts = []
-        for _, content in items:
+        for _, content, src in items:
             task = _TASK.match(content[0]) if content else None
             cls, prefix = "", ""
             if task:
-                content = [content[0][task.end():]] + content[1:]
+                content = [_keep(content[0][task.end():], content[0])] + content[1:]
                 checked = " checked" if task.group(1) in "xX" else ""
                 cls = ' class="task"'
                 prefix = f'<input type="checkbox" disabled{checked}> '
             body = self.blocks(content, depth + 1, tight=not loose, indented_code=False)
-            parts.append(f"<li{cls}>{prefix}{body}</li>")
+            parts.append(f"<li{cls}{_dl(src)}>{prefix}{body}</li>")
         if ordered:
             start = items[0][0]
             tag_open = "<ol>" if start == 1 else f'<ol start="{start}">'
@@ -747,21 +774,25 @@ class _Renderer:
                 aligns.append("")
         cols = len(header)
         aligns = (aligns + [""] * cols)[:cols]
-        out = ['<div class="table-wrap"><table>', "<thead><tr>"]
+        out = ['<div class="table-wrap"><table>', f"<thead><tr{_dl(lines[i])}>"]
         out += [f"<th{aligns[k]}>{self.inline(header[k])}</th>" for k in range(cols)]
         out.append("</tr></thead><tbody>")
         i += 2
         while i < len(lines) and lines[i].strip() and "|" in lines[i]:
             cells = (_split_row(lines[i]) + [""] * cols)[:cols]
-            out.append("<tr>" + "".join(f"<td{aligns[k]}>{self.inline(cells[k])}</td>" for k in range(cols)) + "</tr>")
+            out.append(f"<tr{_dl(lines[i])}>" + "".join(f"<td{aligns[k]}>{self.inline(cells[k])}</td>"
+                                                          for k in range(cols)) + "</tr>")
             i += 1
         out.append("</tbody></table></div>")
         return "".join(out[:2]) + "".join(out[2:]), i
 
 
-def render_markdown(body: str, ctx: RenderContext) -> RenderResult:
+def render_markdown(body: str, ctx: RenderContext, first_line: "int | None" = None) -> RenderResult:
+    """first_line: Zeile der Datei, in der body beginnt. Dann tragen die Blöcke data-l="<Startzeile>" (Stufe 7)."""
     text = unicodedata.normalize("NFC", body).replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "�")
     lines = [ln.expandtabs(4).rstrip() for ln in text.split("\n")]
+    if first_line:
+        lines = [_keep(ln, _num(first_line + k)) for k, ln in enumerate(lines)]
     lines = _strip_comments(lines)
     r = _Renderer(ctx)
     out = r.blocks(lines)

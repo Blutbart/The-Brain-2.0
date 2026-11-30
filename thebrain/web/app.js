@@ -22,7 +22,7 @@
     sideOpen: { fav: true, recent: false },
     gen: {},             // Tresor -> zuletzt gesehener Einlese-Lauf (für automatisches Neu-Einlesen)
     busy: false,         // true, solange eine Planung bearbeitet wird: dann nichts von außen neu zeichnen
-    counts: { review: 0, inbox: 0, paperless: 0 }, // Zahlen im Menü der Seitenleiste
+    counts: { review: 0, inbox: 0, paperless: 0, comments: 0 }, // Zahlen im Menü der Seitenleiste
     paperless: { enabled: false }, // Stufe 6: Paperless an? (nur der Schalter, nie Token oder Adresse)
     update: null,        // Hinweis auf neue Version (GitHub), vom Kern höchstens einmal am Tag geprüft
     entry: null,         // Eintrag-Feld der offenen Notiz (entry.js)
@@ -310,6 +310,7 @@
       show("tasks", btn("task", "Aufgaben", "Alle offenen „- [ ]“ im Tresor", () => { location.hash = "#/aufgaben"; }, r.view === "tasks")),
       show("recent", btn("history", "Geändert", "Zuletzt geänderte Notizen", () => { location.hash = "#/zuletzt"; }, r.view === "recent")),
       show("orphans", btn("orphan", "Waisen", "Notizen ohne Verweis darauf", () => { location.hash = "#/waisen"; }, r.view === "orphans")),
+      show("comments", btn("comment", "Kommentare", "Alle Kommentare des Tresors. Zahl: offene Kommentare", () => { location.hash = "#/kommentare"; }, r.view === "comments", S.counts.comments, true)),
       show("care", btn("care", "Pflege", "Strukturprüfung: doppelte Titel, Kopf-Felder, veraltet, Widersprüche (nur lesen)", () => { location.hash = "#/pflege"; }, r.view === "care" || r.view === "conflicts")),
       show("backups", btn("shield", "Sicherungen", "Stände vor Änderungen durch Claude Code, Vorher/Nachher", () => { location.hash = "#/sicherungen"; }, r.view === "backups")),
       S.paperless.enabled ? show("paperless", btn("paper", "Paperless", "Dokumente aus Paperless suchen und ansehen (nur lesen). Zahl: Posteingang in Paperless", () => { location.hash = "#/paperless"; }, r.view === "paperless" || r.view === "paperlessDoc", S.counts.paperless)) : null,
@@ -427,7 +428,8 @@
       const params = new URLSearchParams(q >= 0 ? rest.slice(q + 1) : "");
       let id;
       try { id = raw.split("/").map(decodeURIComponent).join("/"); } catch (e) { id = raw; }
-      return { view: "note", id, anchor: params.get("a") || "", find: params.get("f") || "", line: parseInt(params.get("z") || "0", 10) || 0 };
+      return { view: "note", id, anchor: params.get("a") || "", find: params.get("f") || "", line: parseInt(params.get("z") || "0", 10) || 0,
+        comment: params.has("k") ? (parseInt(params.get("k") || "0", 10) || 0) : null };
     }
     if (h.startsWith("#/einstellungen/darstellung")) return { view: "appearance" };
     if (h.startsWith("#/einstellungen/prompt")) return { view: "promptSettings" };
@@ -438,6 +440,10 @@
     if (h.startsWith("#/einrichtung")) return { view: "setup" };
     if (h.startsWith("#/waisen")) return { view: "orphans" };
     if (h.startsWith("#/pflege/widersprueche")) return { view: "conflicts" };
+    if (h.startsWith("#/kommentare")) {
+      const qi = h.indexOf("?");
+      return { view: "comments", status: qi >= 0 ? (new URLSearchParams(h.slice(qi + 1)).get("s") || "") : "" };
+    }
     if (h.startsWith("#/pflege")) {
       const qi = h.indexOf("?");
       return { view: "care", open: qi >= 0 ? (new URLSearchParams(h.slice(qi + 1)).get("l") || "") : "" };
@@ -489,6 +495,7 @@
   async function route() {
     const r = parseHash();
     if (S.entry && !(r.view === "note" && S.current && S.current.id === r.id)) { S.entry.close(); S.entry = null; }
+    if (S.comments && !(r.view === "note" && S.current && S.current.id === r.id)) { S.comments.dispose(); S.comments = null; }
     pageCleanup.forEach((f) => f());
     pageCleanup = [];
     S.busy = false;
@@ -505,13 +512,18 @@
     S.previews = null;
     if (!S.vaults.length && r.view !== "setup" && r.view !== "wizard") { location.replace("#/einrichtung"); return; }
     if (r.view === "note") {
-      if (S.current && S.current.id === r.id) { scrollToAnchor(r.anchor); scrollToLine(r.line); if (r.find) openFind(r.find); return; }
-      return showNote(r.id, r.anchor, r.find, r.line);
+      if (S.current && S.current.id === r.id) {
+        scrollToAnchor(r.anchor); scrollToLine(r.line); if (r.find) openFind(r.find);
+        if (r.comment !== null && S.comments) S.comments.add(null, r.comment);
+        return;
+      }
+      return showNote(r.id, r.anchor, r.find, r.line, r.comment);
     }
     S.current = null;
     renderTree();
     if (r.view === "orphans") return showOrphans();
     if (r.view === "care" || r.view === "conflicts") return showCare(r);
+    if (r.view === "comments") { setView(el("p", { class: "help" }, "Wird geladen …")); return window.TBComments.page($("tb-view"), commentsCtx(), r.status); }
     if (r.view === "backups") return showPage("backups", r.id);
     if (r.view === "review") return showPage("review");
     if (r.view === "tasks") return showPage("tasks");
@@ -558,7 +570,7 @@
   }
 
   // --- Notiz ------------------------------------------------------------------
-  async function showNote(id, anchor, find, line) {
+  async function showNote(id, anchor, find, line, comment) {
     let n;
     try {
       n = await api("GET", vpath("note?id=" + encodeURIComponent(id)));
@@ -595,6 +607,11 @@
       } }, "Im Finder zeigen"),
       el("button", { type: "button", class: "note-act", title: "Im Standardprogramm für Markdown öffnen (⌥⌘E)", onclick: openInEditor }, "Im Editor öffnen"),
       el("button", { type: "button", class: "note-act entry-btn", title: "Eintrag schreiben und mit KI einarbeiten oder unten anhängen (⇧⌘E)", onclick: () => openEntry() }, "＋ Eintrag"));
+    const content = el("div", { class: "content" });
+    // Stufe 7: Kommentare (markieren → Kommentieren). Schreibt nur in die Kommentar-Datei, nie in die Notiz.
+    if (S.comments) S.comments.dispose();
+    S.comments = window.TBComments.forNote(commentsCtx(), n, content);
+    actions.append(S.comments.addBtn, S.comments.count);
     // Eintrag-Feld (Stufe 6): KI schlägt nur Einfügungen vor, geschrieben wird erst nach „Übernehmen“
     S.entry = window.TBEntry.panel(entryCtx(), n, () => { S.current = null; showNote(n.id); });
     const staleHint = window.TBCare.staleText(n, new Date());
@@ -604,7 +621,6 @@
     const props = n.properties.length ? el("details", { class: "props" },
       el("summary", {}, "Eigenschaften (" + n.properties.length + ")"),
       el("dl", {}, n.properties.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]))) : null;
-    const content = el("div", { class: "content" });
     content.innerHTML = n.html; // vom Kern erzeugt und bereinigt (render.py)
     const first = content.firstElementChild;
     if (first && first.tagName === "H1" && first.textContent.trim() === n.title.trim()) first.remove();
@@ -612,10 +628,11 @@
     const back = el("section", { class: "backlinks" },
       el("h2", {}, n.backlinks.length ? "Verweise auf diese Notiz (" + n.backlinks.length + ")" : "Keine Verweise auf diese Notiz"),
       n.backlinks.length ? el("ul", {}, n.backlinks.map((b) => el("li", {}, el("a", { href: noteHref(b.id) }, b.title)))) : null);
-    setView(el("article", { class: "note" }, el("h1", { class: "note-title" }, n.title), actions, S.entry.node, meta, props, content, back));
+    setView(el("article", { class: "note" }, el("h1", { class: "note-title" }, n.title), actions, S.entry.node, S.comments.node, meta, props, content, back));
     setOutline(n.headings);
     scrollToAnchor(anchor);
     scrollToLine(line);
+    if (comment !== null && comment !== undefined) S.comments.add(null, comment);
     remember(n.id);
     if (find) openFind(find);
   }
@@ -1046,11 +1063,27 @@
       const d = await api("GET", vpath("review"));
       if (S.counts.review !== d.count) { S.counts.review = d.count; renderQuick(); }
     } catch (e) { /* noch nicht eingelesen: keine Zahl */ }
+    commentCount();
   }
 
   // --- Pflege (care.js, Stufe 7) -----------------------------------------------------------
   function careCtx() {
-    return Object.assign(pagesCtx(), { onLeave, checkPanel: null, commentHref: null });
+    return Object.assign(pagesCtx(), { onLeave, checkPanel: null, commentHref: (id, line) => noteHref(id) + "?k=" + (line || 0) });
+  }
+  // --- Kommentare (comments.js, Stufe 7) --------------------------------------------------
+  function commentsCtx() {
+    return Object.assign(pagesCtx(), { onLeave, refreshComments: commentCount, noteTools: null, commentTools: null });
+  }
+  async function commentCount() {
+    if (!S.active) { S.counts.comments = 0; return; }
+    try {
+      const d = await api("GET", vpath("comments/all?status=offen"));
+      if (S.counts.comments !== d.open) { S.counts.comments = d.open; renderQuick(); }
+    } catch (e) { /* ohne Tresor keine Zahl */ }
+  }
+  function commentSelection() {
+    if (!S.current || !S.comments) { toast("Erst eine Notiz öffnen."); return; }
+    S.comments.add();
   }
   function showCare(r) {
     setView(el("p", { class: "help" }, "Wird geladen …"));
@@ -1529,7 +1562,7 @@
     const randomS = segmented([["on", "An"], ["off", "Aus"]], a.random ? "on" : "off",
       (v) => { setAppearance({ random: v === "on" }); renderQuick(); }, null, "Knopf „Zufällig“ in der Seitenleiste");
     const SIDEBAR = [["capture", "Erfassen"], ["daily", "Tagesnotiz"], ["review", "Wiedervorlage"], ["plans", "Vorplanung"],
-      ["tasks", "Aufgaben"], ["recent", "Geändert"], ["orphans", "Waisen"], ["care", "Pflege"], ["backups", "Sicherungen"], ["paperless", "Paperless"]];
+      ["tasks", "Aufgaben"], ["recent", "Geändert"], ["orphans", "Waisen"], ["comments", "Kommentare"], ["care", "Pflege"], ["backups", "Sicherungen"], ["paperless", "Paperless"]];
     const sidebarChecks = el("div", { class: "check-grid" }, SIDEBAR.map(([key, text]) => {
       const box = el("input", { type: "checkbox", checked: !(a.hidden || []).includes(key) });
       box.addEventListener("change", () => {
@@ -1901,6 +1934,7 @@
       else if (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "d" && !shell) { e.preventDefault(); dailyNote(); }
       else if (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && !shell && S.current) { e.preventDefault(); openFind(); }
       else if (e.metaKey && e.altKey && (e.code === "KeyE") && !shell) { e.preventDefault(); openInEditor(); }
+      else if (e.metaKey && e.altKey && e.code === "KeyM" && !shell) { e.preventDefault(); commentSelection(); }
       else if (e.metaKey && e.shiftKey && !e.altKey && e.code === "KeyE" && !shell && S.current) { e.preventDefault(); openEntry(); }
       else if (e.metaKey && ["1", "2", "3"].includes(e.key) && !e.shiftKey && !e.altKey) {
         e.preventDefault();
@@ -1969,6 +2003,7 @@
     openInEditor,
     openEntry,
     findInNote: () => openFind(),
+    comment: () => commentSelection(),
     go(hash) { if (/^#\/[a-z]+$/.test(hash)) location.hash = hash; },
     focusCapture() { const t = document.querySelector(".capture-text"); if (t) t.focus(); },
   };

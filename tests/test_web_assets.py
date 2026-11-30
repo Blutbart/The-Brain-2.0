@@ -90,6 +90,25 @@ class WebAssetTests(unittest.TestCase):
             self.assertIn('"' + k + '"', (WEB / "overview.js").read_text(encoding="utf-8"))
         self.assertNotIn('method: "POST"', care)
 
+    def test_web_has_comment_ui(self):
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        refs = re.findall(r'src="([^"]+)"', html)
+        self.assertLess(refs.index("/static/comments.js"), refs.index("/static/app.js"))
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        js = (WEB / "comments.js").read_text(encoding="utf-8")
+        self.assertIn("window.TBComments.forNote", app)
+        self.assertIn('e.code === "KeyM"', app)  # ⌥⌘M
+        self.assertIn("comment: () => commentSelection()", app)  # für das Menü der Hülle
+        self.assertIn('h.startsWith("#/kommentare")', app)
+        self.assertIn('"contextmenu"', js)
+        self.assertIn('e.key === "Enter" && e.metaKey', js)  # ⌘↩ speichert
+        self.assertIn('vpath("comments")', js)
+        self.assertIn('vpath("comments/all?status="', js)
+        self.assertIn("com-mark", js)
+        for word in ("Bearbeiten", "Erledigt", "Verwerfen", "Wieder öffnen", "losgelöst"):
+            self.assertIn(word, js)
+        self.assertNotIn('"DELETE"', js)
+
     def test_web_has_review_page(self):
         app = (WEB / "app.js").read_text(encoding="utf-8")
         pages = (WEB / "pages.js").read_text(encoding="utf-8")
