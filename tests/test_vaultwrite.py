@@ -192,3 +192,43 @@ class HeaderFieldTests(unittest.TestCase):
                 vw.set_header_field(self.root, "n.md", "wiedervorlage", bad, fp)
         with self.assertRaises(ValueError):
             vw.set_header_field(self.root, "n.md", "a b", "x", vw.fingerprint(self.root / "n.md"))
+
+
+class CommentFileTests(unittest.TestCase):
+    DATA = b"---\ntyp: kommentare\nnotiz: a.md\n---\n\n## x\n"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / "Tresor"
+        self.root.mkdir()
+        (self.root / "a.md").write_text("# Notiz\n", encoding="utf-8")
+
+    def test_write_comment_outside_dir_rejected(self):
+        for rel in ("a.md", "Kommentare.md", "Andere/a.md", "Kommentare/../a.md", "KommentareX/a.md",
+                    "Kommentare/a.txt"):
+            with self.assertRaises(ValueError, msg=rel):
+                vw.write_comment_file(self.root, "Kommentare", rel, self.DATA, None)
+        with self.assertRaises(ValueError):  # ohne typ: kommentare
+            vw.write_comment_file(self.root, "Kommentare", "Kommentare/a.md", b"# Notiz\n", None)
+        with self.assertRaises(ValueError):
+            vw.write_comment_file(self.root, "Kommentare", "Kommentare/a.md", b"---\ntitel: x\n---\ntyp: kommentare\n", None)
+        self.assertEqual((self.root / "a.md").read_text(encoding="utf-8"), "# Notiz\n")
+        self.assertFalse((self.root / "Kommentare").exists())
+        # eine fremde Datei im Kommentar-Ordner wird nicht überschrieben
+        (self.root / "Kommentare").mkdir()
+        (self.root / "Kommentare/fremd.md").write_text("# fremd\n", encoding="utf-8")
+        fp = vw.fingerprint(self.root / "Kommentare/fremd.md")
+        with self.assertRaises(ValueError):
+            vw.write_comment_file(self.root, "Kommentare", "Kommentare/fremd.md", self.DATA, fp)
+        self.assertEqual((self.root / "Kommentare/fremd.md").read_text(encoding="utf-8"), "# fremd\n")
+
+    def test_write_comment_conflict(self):
+        fp = vw.write_comment_file(self.root, "Kommentare", "Kommentare/sub/a.md", self.DATA, None)
+        with self.assertRaises(vw.WriteConflict):
+            vw.write_comment_file(self.root, "Kommentare", "Kommentare/sub/a.md", self.DATA, None)
+        with self.assertRaises(vw.WriteConflict):
+            vw.write_comment_file(self.root, "Kommentare", "Kommentare/sub/a.md", self.DATA + b"neu", "1-2-alt")
+        fp2 = vw.write_comment_file(self.root, "Kommentare", "Kommentare/sub/a.md", self.DATA + b"neu\n", fp)
+        self.assertNotEqual(fp, fp2)
+        self.assertTrue((self.root / "Kommentare/sub/a.md").read_bytes().endswith(b"neu\n"))

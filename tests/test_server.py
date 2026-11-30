@@ -492,3 +492,51 @@ class WatchParentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(fts5_available(), "SQLite ohne FTS5")
+class CommentServerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        self.home = base / "home"
+        self.root = make_vault(base / "Tresor", {"wiki/Haus.md": "# Haus\nDas Haus hat drei Zimmer.\n"})
+        self.vid = api.add_vault(self.home, str(self.root), catalog=False)["id"]
+        api.reindex(self.home, self.vid, force=True)
+        self.server = make_server(self.home, TOKEN, 0, opener=lambda p: None, revealer=lambda p: None)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.c = Client(self.port)
+
+    def test_comment_endpoints(self):
+        note = (self.root / "wiki/Haus.md").read_bytes()
+        base = f"/api/v/{self.vid}/comments"
+        st, d = self.c.json("GET", base + "?note=wiki/Haus")
+        self.assertEqual((st, d["fp"], d["comments"]), (200, "", []))
+        st, d = self.c.json("POST", base, {"note": "wiki/Haus", "quote": "drei Zimmer", "line": 2,
+                                           "text": "Vier?", "fp": ""})
+        self.assertEqual(st, 200)
+        kid, fp = d["comment"]["id"], d["fp"]
+        self.assertEqual(d["comment"]["line_from"], 2)
+        st, d = self.c.json("POST", base, {"note": "wiki/Haus", "text": "Zweiter", "fp": ""})
+        self.assertEqual(st, 409)  # Datei gibt es inzwischen
+        st, d = self.c.json("PUT", f"{base}/{kid}", {"note": "wiki/Haus", "fp": fp, "status": "erledigt"})
+        self.assertEqual((st, d["comments"][0]["status"], d["open"]), (200, "erledigt", 0))
+        st, d = self.c.json("PUT", f"{base}/{kid}", {"note": "wiki/Haus", "fp": fp, "text": "x"})
+        self.assertEqual(st, 409)  # alter Fingerabdruck
+        st, d = self.c.json("PUT", f"{base}/k-zzzz", {"note": "wiki/Haus", "fp": fp})
+        self.assertEqual(st, 400)
+        st, d = self.c.json("GET", base + "/all?status=alle")
+        self.assertEqual((st, d["total"], d["groups"][0]["id"], d["groups"][0]["title"]), (200, 1, "wiki/Haus", "Haus"))
+        r, _ = Client(self.port).req("POST", base, {"note": "wiki/Haus", "text": "x", "fp": ""},
+                                     headers={"X-TheBrain": "0"})
+        self.assertEqual(r.status, 403)
+        self.assertEqual((self.root / "wiki/Haus.md").read_bytes(), note)
+        # Kommentar-Ordner wird nicht eingelesen
+        api.reindex(self.home, self.vid, force=True)
+        st, d = self.c.json("GET", f"/api/v/{self.vid}/search?q=Vier")
+        self.assertEqual(st, 200)
+        self.assertNotIn("Kommentare", json.dumps(d))

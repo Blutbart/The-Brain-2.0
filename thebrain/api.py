@@ -1923,3 +1923,102 @@ def entry_cancel(home, body) -> dict:
     if isinstance(body, dict) and isinstance(body.get("id"), str):
         entry.cancel(body["id"])
     return {"ok": True}
+
+
+# --- Kommentare (Stufe 7) -------------------------------------------------------------------------
+def _comment_call(fn, *args, **kw):
+    from . import comments, vaultwrite
+    try:
+        return fn(*args, **kw)
+    except comments.CommentError as e:
+        raise ApiError(400, str(e)) from None
+    except vaultwrite.WriteConflict as e:
+        raise ApiError(409, str(e)) from None
+    except FileNotFoundError as e:
+        raise ApiError(404, str(e) or "Nicht gefunden.") from None
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    except OSError as e:
+        raise ApiError(500, f"Dateifehler: {e.strerror or e}") from None
+
+
+def _read_text(root: Path, rel: str):
+    """Text einer Notiz im Tresor oder None (fehlt, Verknüpfung, zu groß)."""
+    from . import comments
+    p = _disk_path(root, rel)
+    if p is None or not p.is_file() or _has_symlink(root, p) or not _inside(root, p):
+        return None
+    try:
+        if p.stat().st_size > comments.NOTE_MAX:
+            return None
+        return p.read_bytes().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def _comment_note(home, vault_id: str, note_id):
+    """(Tresor, Pfad der Notiz, Text) einer eingelesenen Notiz; 404, wenn sie fehlt."""
+    if not isinstance(note_id, str) or not note_id:
+        raise ApiError(400, "Ungültige Anfrage.")
+    v = _vault(home, vault_id)
+    db = _require_index(home, vault_id)
+    meta = note_meta(db, _nfc(note_id))
+    if meta is None:
+        raise ApiError(404, STALE)
+    text = _read_text(Path(v.path), meta["path"])
+    if text is None:
+        raise ApiError(404, STALE)
+    return v, meta["path"], text
+
+
+def comments_view(home, vault_id: str, note_id) -> dict:
+    from . import comments
+    v, rel, text = _comment_note(home, vault_id, note_id)
+    return _comment_call(comments.list_for, Path(v.path), v.comment_dir, rel, text)
+
+
+_COMMENT_FILTERS = ("offen", "erledigt", "verworfen", "alle")
+
+
+def comments_all(home, vault_id: str, status) -> dict:
+    from . import comments
+    v = _vault(home, vault_id)
+    status = status if status in _COMMENT_FILTERS else "offen"
+    root = Path(v.path)
+    db = _db(home, vault_id)
+    titles = {n["id"]: n["title"] for n in list_notes(db)}
+    res = _comment_call(comments.list_all, root, v.comment_dir, status, lambda rel: _read_text(root, rel))
+    for g in res["groups"]:
+        nid = g["note"][:-3] if g["note"].lower().endswith(".md") else g["note"]
+        g["id"] = nid if nid in titles else ""
+        g["title"] = titles.get(nid, g["note"])
+    res["status"] = status
+    return res
+
+
+def comment_add(home, vault_id: str, body, clock=None) -> dict:
+    """Body: {note, quote, line, line_end, text, fp}. Schreibt nur in die Kommentar-Datei (V8, V11)."""
+    from . import comments
+    if not isinstance(body, dict) or not isinstance(body.get("text"), str):
+        raise ApiError(400, "Ungültige Anfrage.")
+    v, rel, text = _comment_note(home, vault_id, body.get("note"))
+    quote = body.get("quote") if isinstance(body.get("quote"), str) else ""
+    return _comment_call(comments.add, Path(v.path), v.comment_dir, rel, text, quote, body.get("line"),
+                         body.get("line_end"), body["text"], (clock or _clock())(), body.get("fp") or "")
+
+
+_KID = re.compile(r"^k-[0-9a-f]{4}$")
+
+
+def comment_update(home, vault_id: str, kid: str, body, clock=None) -> dict:
+    """Body: {note, fp, text?, status?}. Ändert nur die Kommentar-Datei, gelöscht wird nie."""
+    from . import comments
+    if not isinstance(body, dict) or not _KID.match(kid or "") or not isinstance(body.get("fp"), str):
+        raise ApiError(400, "Ungültige Anfrage.")
+    v, rel, text = _comment_note(home, vault_id, body.get("note"))
+    root, fp = Path(v.path), body["fp"]
+    if isinstance(body.get("text"), str):
+        fp = _comment_call(comments.update_text, root, v.comment_dir, rel, kid, body["text"], fp)
+    if isinstance(body.get("status"), str):
+        fp = _comment_call(comments.set_status, root, v.comment_dir, rel, kid, body["status"], (clock or _clock())(), fp)
+    return _comment_call(comments.list_for, root, v.comment_dir, rel, text)

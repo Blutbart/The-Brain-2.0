@@ -282,3 +282,44 @@ def set_task_done(root: Path, rel: str, line: int, text: str, expected: str) -> 
     pos = m.end(1)
     lines[line - 1] = lines[line - 1][:pos] + "x" + lines[line - 1][pos + 1:]
     return replace_file(root, rel, bom + "".join(lines).encode("utf-8"), expected)
+
+
+# --- Stufe 7: Kommentar-Dateien (V11) ------------------------------------------------------
+_COMMENT_TYPE = re.compile(r"^typ:\s*kommentare\s*$", re.IGNORECASE)
+
+
+def is_comment_file(data: bytes) -> bool:
+    """Kopf mit `typ: kommentare` (nur der Kopfbereich zählt)."""
+    text = data.decode("utf-8", errors="replace").lstrip("﻿")
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return False
+    for ln in lines[1:60]:
+        if ln.strip() in ("---", "..."):
+            return False
+        if _COMMENT_TYPE.match(ln.strip()):
+            return True
+    return False
+
+
+def write_comment_file(root: Path, comment_dir: str, rel: str, data: bytes, expected) -> str:
+    """Schreibt eine Kommentar-Datei: nur im Kommentar-Ordner, nur mit `typ: kommentare`, immer mit Fingerabdruck.
+    expected None oder "" = neu anlegen (nie überschreiben). Liefert den neuen Fingerabdruck."""
+    folder = check_folder(comment_dir)
+    rel = check_rel(rel)
+    if not rel.startswith(folder + "/") or not rel.lower().endswith(".md"):
+        raise ValueError("Kommentare dürfen nur in den Kommentar-Ordner geschrieben werden.")
+    if not is_comment_file(data):
+        raise ValueError("Eine Kommentar-Datei braucht im Kopf „typ: kommentare“.")
+    if not expected:
+        try:
+            p = create_file(root, rel, data)
+        except FileExistsError:
+            raise WriteConflict("Die Kommentar-Datei wurde inzwischen angelegt.") from None
+        return fingerprint(p)
+    p = _walk(root, rel, create=False)
+    if not p.is_file() or p.is_symlink():
+        raise WriteConflict(f"„{rel}“ gibt es nicht mehr.")
+    if not is_comment_file(p.read_bytes()):
+        raise ValueError("Die Datei ist keine Kommentar-Datei (im Kopf fehlt „typ: kommentare“).")
+    return replace_file(root, rel, data, expected)

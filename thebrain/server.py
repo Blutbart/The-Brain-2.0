@@ -368,6 +368,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.daily_note(home, vid))
             elif sub == "edit" and m == "POST":
                 return self._open_note(vid, q("id"))
+            elif sub == "comments" and m == "POST":
+                return self._json(200, api.comment_add(home, vid, self._body()))
+            elif sub.startswith("comments/k-") and m == "PUT":
+                return self._json(200, api.comment_update(home, vid, sub[len("comments/"):], self._body()))
             elif sub == "task/done" and m == "POST":
                 return self._json(200, api.task_done(home, vid, self._body()))
             elif sub == "review" and m == "POST":
@@ -413,6 +417,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, api.backups_view(home, vid))
                 if sub == "review":
                     return self._json(200, api.review_view(home, vid))
+                if sub == "comments":
+                    return self._json(200, api.comments_view(home, vid, q("note")))
+                if sub == "comments/all":
+                    return self._json(200, api.comments_all(home, vid, q("status")))
                 if sub == "care":
                     return self._json(200, api.care_view(home, vid))
                 if sub == "care/conflicts":
