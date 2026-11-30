@@ -755,3 +755,26 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 }
 .tree-tool:hover { color: var(--ink); border-color: var(--line); background: var(--raised); }
 .tree-tool svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* --- Abnahme Stufe 4: Menü als eigener Block, klar getrennt vom Tresor ------------- */
+.side-menu {
+  margin: 0 8px 4px; padding: 6px; border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--raised));
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--line));
+}
+.side-menu .side-quick { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 0 0 4px; }
+.side-menu .quick-btn {
+  display: flex; align-items: center; gap: 6px; padding: 5px 7px; border: 0; border-radius: 6px;
+  font: 500 12.5px var(--ui); color: var(--ink); background: transparent; text-align: left;
+}
+.side-menu .quick-btn:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.side-menu .quick-btn.active { background: var(--accent-soft); color: var(--accent); }
+.side-menu svg { width: 15px; height: 15px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.side-menu .side-lists { padding: 0; border-top: 1px solid color-mix(in srgb, var(--accent) 14%, var(--line)); padding-top: 3px; }
+.side-menu .side-list summary { align-items: center; gap: 6px; justify-content: flex-start; padding: 4px 7px; }
+.side-menu .side-list summary .t-count { margin-left: auto; }
+.side-menu .side-list summary::before { content: none; }
+.side-menu .side-list summary svg { width: 13px; height: 13px; }
+.side-menu .side-list ul { max-height: 160px; overflow: auto; }
+.side-menu .side-list .t-row { padding-left: 26px; }
+.side-menu .side-list .help.t-row { padding-left: 26px; font-size: 12px; margin: 0 0 4px; }

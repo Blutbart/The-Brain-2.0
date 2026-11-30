@@ -236,14 +236,15 @@
     const box = $("tb-quick");
     if (!box) return;
     const r = parseHash();
-    const btn = (label, title, onclick, active) => el("button", {
+    const btn = (ic, label, title, onclick, active) => el("button", {
       type: "button", class: "quick-btn" + (active ? " active" : ""), title, onclick,
-    }, label);
+    }, sideIcon(ic), el("span", {}, label));
     box.replaceChildren(...[
-      btn("＋ Erfassen", "Text oder Screenshot in den Posteingang (⌥⌘J)", () => { location.hash = "#/erfassen"; }, r.view === "capture"),
-      btn("Vorplanung", "Vorhaben planen und Prompt erzeugen", () => { location.hash = "#/vorplanung"; }, r.view === "plans" || r.view === "plan" || r.view === "prompt"),
-      appearance().random ? btn("Zufällig", "Zufällige Notiz öffnen (⇧⌘R)", randomNote) : null,
-      btn("Waisen", "Notizen ohne Verweis darauf", () => { location.hash = "#/waisen"; }, r.view === "orphans")].filter(Boolean));
+      btn("plus", "Erfassen", "Text oder Screenshot in den Posteingang (⌥⌘J)", () => { location.hash = "#/erfassen"; }, r.view === "capture"),
+      btn("plan", "Vorplanung", "Vorhaben planen und Prompt erzeugen (⇧⌘P)", () => { location.hash = "#/vorplanung"; }, r.view === "plans" || r.view === "plan" || r.view === "prompt"),
+      btn("orphan", "Waisen", "Notizen ohne Verweis darauf", () => { location.hash = "#/waisen"; }, r.view === "orphans"),
+      appearance().random ? btn("dice", "Zufällig", "Zufällige Notiz öffnen (⇧⌘R)", randomNote) : null,
+    ].filter(Boolean));
   }
 
   function renderSideLists() {
@@ -253,10 +254,10 @@
     const item = (id) => el("li", {}, el("a", {
       class: "t-row" + (id === cur ? " current" : ""), href: noteHref(id), title: id,
     }, el("span", { class: "t-label" }, titleOf(id))));
-    const section = (key, title, ids, emptyText) => {
+    const section = (key, ic, title, ids, emptyText) => {
       const open = S.sideOpen[key] !== false;
       const d = el("details", { class: "side-list", open: open || null },
-        el("summary", {}, title, el("span", { class: "t-count" }, String(ids.length))),
+        el("summary", {}, sideIcon(ic), el("span", {}, title), el("span", { class: "t-count" }, String(ids.length))),
         ids.length ? el("ul", {}, ids.map(item)) : el("p", { class: "help t-row" }, emptyText));
       d.addEventListener("toggle", () => { S.sideOpen[key] = d.open; });
       return d;
@@ -264,8 +265,8 @@
     const favs = favorites().filter((id) => S.titles.has(id));
     const recent = (S.ui.recent[S.active] || []).filter((id) => S.titles.has(id)).slice(0, 8);
     box.replaceChildren(
-      section("fav", "Favoriten", favs, "Stern an einer Notiz setzen."),
-      section("recent", "Zuletzt geöffnet", recent, "Noch nichts geöffnet."));
+      section("fav", "star", "Favoriten", favs, "Stern an einer Notiz setzen."),
+      section("recent", "clock", "Zuletzt geöffnet", recent, "Noch nichts geöffnet."));
   }
 
   // Aufgeklappte Ordner je Tresor merken (gesammelt, damit schnelles Klicken nicht jedes Mal speichert)

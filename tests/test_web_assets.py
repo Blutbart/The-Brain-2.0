@@ -143,7 +143,7 @@ class AbnahmeStufe4Tests(unittest.TestCase):
     def test_a1_random_button_optional(self):
         app = self.js()
         self.assertIn("random: false", app)  # Standard: aus
-        self.assertIn('appearance().random ? btn("Zufällig"', app)
+        self.assertIn('appearance().random ? btn("dice", "Zufällig"', app)
         self.assertIn('"Knopf „Zufällig“ in der Seitenleiste"', app)
         self.assertIn('e.key.toLowerCase() === "r") { e.preventDefault(); randomNote(); }', app)  # ⇧⌘R bleibt
 
@@ -156,6 +156,19 @@ class AbnahmeStufe4Tests(unittest.TestCase):
         self.assertIn("function rememberOpen()", app)
         self.assertIn("S.ui.open_folders[S.active] = [...S.open]", app)
         self.assertIn("window.TBOverview.icon", app)
+
+    def test_a4_menu_block_separate_from_vault(self):
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        menu = html.split('<nav class="side-menu"', 1)[1].split("</nav>", 1)[0]
+        self.assertIn('id="tb-quick"', menu)
+        self.assertIn('id="tb-lists"', menu)
+        self.assertNotIn('id="tb-tree"', menu)
+        self.assertLess(html.index('class="side-menu"'), html.index('class="side-tree-title">Tresor<'))
+        app = self.js()
+        for ic in ('"plus"', '"plan"', '"orphan"', '"dice"', '"star"', '"clock"'):
+            self.assertIn(ic, app)
+        css = (WEB / "app.css").read_text(encoding="utf-8")
+        self.assertRegex(css, r"\.side-menu \{[^}]*background")
 
 
 if __name__ == "__main__":
