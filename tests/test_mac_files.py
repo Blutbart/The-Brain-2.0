@@ -46,6 +46,13 @@ class MacFilesTests(unittest.TestCase):
             self.assertIn(f'item("{title}", #selector(show_{mode}), "{key}")', swift)
             self.assertIn(f'window.TheBrain.showOverview(\'{mode}\')', swift)
 
+    def test_install_registers_app(self):
+        # Abnahme A10: nach dem Kopieren bei macOS anmelden (open -a, Spotlight, Launchpad)
+        build = (MAC / "build.sh").read_text(encoding="utf-8")
+        inst = build.split('if [ "$INSTALL" = 1 ]; then', 1)[1]
+        self.assertIn('"$LSREG" -f "$TARGET/The Brain 2.0.app"', inst)
+        self.assertLess(inst.index("ditto"), inst.index('"$LSREG" -f'))
+
     def test_python_env_complete(self):
         env = dict(line.split("=", 1) for line in (MAC / "python.env").read_text(encoding="utf-8").splitlines()
                    if line and not line.startswith("#"))
