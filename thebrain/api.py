@@ -1171,3 +1171,67 @@ def daily_note(home, vault_id: str, now=None) -> dict:
         raise ApiError(500, f"Dateifehler: {e.strerror or e}") from None
     reindex(home, vault_id, force=True)
     return {"id": note_id, "created": created}
+
+
+# --- Aufgaben, Verweis-Vorschau, Zuletzt geändert ------------------------------------------
+def tasks_view(home, vault_id: str) -> dict:
+    from .store import open_tasks
+    _vault(home, vault_id)
+    db = _require_index(home, vault_id)
+    groups: dict = {}
+    for nid, title, line, text in open_tasks(db):
+        g = groups.setdefault(nid, {"id": nid, "title": title, "folder": posixpath.dirname(nid), "tasks": []})
+        g["tasks"].append({"line": line, "text": text})
+    out = sorted(groups.values(), key=lambda g: (sort_key(g["id"]), g["id"]))
+    return {"groups": out, "count": sum(len(g["tasks"]) for g in out)}
+
+
+PEEK_CHARS = 300
+_PEEK_RULES = [
+    (re.compile(r"```.*?```", re.S), " "),
+    (re.compile(r"!\[\[[^\]]*\]\]"), ""),
+    (re.compile(r"!\[[^\]]*\]\([^)]*\)"), ""),
+    (re.compile(r"\[\[([^\]|]*)\|([^\]]*)\]\]"), r"\2"),
+    (re.compile(r"\[\[([^\]]*)\]\]"), r"\1"),
+    (re.compile(r"\[([^\]]*)\]\([^)]*\)"), r"\1"),
+    (re.compile(r"^\s{0,3}#{1,6}\s+.*$", re.M), " "),
+    (re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?", re.M), ""),
+    (re.compile(r"^\s*>\s?", re.M), ""),
+    (re.compile(r"[*_`~]+"), ""),
+    (re.compile(r"<[^>]+>"), ""),
+]
+
+
+def peek_text(body: str, limit: int = PEEK_CHARS) -> str:
+    """Anfang einer Notiz als schlichter Text (ohne Kopf, Überschriften und Markdown-Zeichen)."""
+    t = body
+    for rx, rep in _PEEK_RULES:
+        t = rx.sub(rep, t)
+    t = " ".join(t.split())
+    if len(t) > limit:
+        t = t[:limit].rsplit(" ", 1)[0].rstrip(" ,.;:") + "…"
+    return t
+
+
+def peek_view(home, vault_id: str, note_id: str) -> dict:
+    _, _, note = _read_note(home, vault_id, note_id)
+    return {"id": note.id, "title": note.title, "text": peek_text(note.body)}
+
+
+RECENT_DAYS = (1, 7, 30)
+
+
+def recent_view(home, vault_id: str, days, now=None) -> dict:
+    from .store import recent_notes
+    _vault(home, vault_id)
+    db = _require_index(home, vault_id)
+    try:
+        d = int(days)
+    except (TypeError, ValueError):
+        d = 7
+    if d not in RECENT_DAYS:
+        d = 7
+    t = time.time() if now is None else now
+    rows = recent_notes(db, t - d * 86_400)
+    return {"days": d, "notes": [{"id": r[0], "title": r[1], "mtime": r[2], "folder": posixpath.dirname(r[0])}
+                                 for r in rows]}

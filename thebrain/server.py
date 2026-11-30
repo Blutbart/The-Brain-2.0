@@ -335,6 +335,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, api.backups_view(home, vid))
                 if sub == "review":
                     return self._json(200, api.review_view(home, vid))
+                if sub == "tasks":
+                    return self._json(200, api.tasks_view(home, vid))
+                if sub == "peek":
+                    return self._json(200, api.peek_view(home, vid, q("id")))
+                if sub == "recent":
+                    return self._json(200, api.recent_view(home, vid, q("days", "7")))
                 if sub.startswith("backups/") and sub.endswith("/diff"):
                     return self._json(200, api.backup_diff(home, vid, unquote(sub[len("backups/"):-len("/diff")]),
                                                            q("path")))

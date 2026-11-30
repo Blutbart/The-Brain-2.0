@@ -81,6 +81,16 @@ class WebAssetTests(unittest.TestCase):
         self.assertIn("Überfällig", pages)
         self.assertIn('"Erledigt"', pages)
 
+    def test_web_has_small_features(self):
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        pages = (WEB / "pages.js").read_text(encoding="utf-8")
+        for name in ("dailyNote", "openInEditor", "findInNote", "openFind", "showPeek", '"#/aufgaben"', '"#/zuletzt"'):
+            self.assertIn(name, app)
+        for name in ("async function tasks(", "async function recent(", "async function backups("):
+            self.assertIn(name, pages)
+        # Markieren beim Suchen nur über DOM-Knoten, nie über HTML-Text
+        self.assertIn("splitText", app)
+
     def test_shell_api_exposed(self):
         js = (WEB / "app.js").read_text(encoding="utf-8")
         for name in ("openSearch", "folderPicked", "folderDropped", "notice", "reindex", "windowFocused", "setAppearance"):

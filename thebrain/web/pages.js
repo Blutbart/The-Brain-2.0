@@ -202,5 +202,54 @@
       group("Demnächst (14 Tage)", d.soon, "soon")));
   }
 
-  window.TBPages = { backups, review, fmtDate, fmtStamp, fmtSize };
+  // --- Aufgaben (nur lesen) ---------------------------------------------------------
+  async function tasks(view, ctx) {
+    const { el, api, vpath, errorBox, noteHref } = ctx;
+    ctx.setCrumbs(["Aufgaben"]);
+    document.title = "Aufgaben – The Brain 2.0";
+    let d;
+    try { d = await api("GET", vpath("tasks")); } catch (e) { view.replaceChildren(errorBox(e.message, e.status === 409)); return; }
+    const href = (id, text) => noteHref(id) + "?f=" + enc(text);
+    view.replaceChildren(el("div", { class: "panel wide" },
+      el("h1", {}, "Aufgaben"),
+      el("p", { class: "lead" }, d.count
+        ? `${fmtNum(d.count)} offene Aufgaben („- [ ]“) in ${fmtNum(d.groups.length)} Notizen.`
+        : "Keine offenen Aufgaben („- [ ]“) im Tresor."),
+      el("p", { class: "help" }, "Nur zum Ansehen. Abhaken geht in der Notiz selbst (Im Editor öffnen, ⌥⌘E). Ein Klick springt zur Stelle."),
+      d.groups.map((g) => el("section", { class: "task-group" },
+        el("h2", {}, el("a", { href: noteHref(g.id), title: g.id }, g.title),
+          g.folder ? el("span", { class: "muted" }, " " + g.folder) : null),
+        el("ul", { class: "plain-list task-list" }, g.tasks.map((t) => el("li", {},
+          el("span", { class: "task-box", "aria-hidden": "true" }),
+          el("a", { href: href(g.id, t.text) }, t.text),
+          el("span", { class: "muted" }, "Zeile " + t.line))))))));
+  }
+
+  // --- Zuletzt geändert -------------------------------------------------------------
+  async function recent(view, ctx, days) {
+    const { el, api, vpath, errorBox, noteHref } = ctx;
+    ctx.setCrumbs(["Zuletzt geändert"]);
+    document.title = "Zuletzt geändert – The Brain 2.0";
+    const d0 = days || 7;
+    let d;
+    try { d = await api("GET", vpath("recent?days=" + d0)); } catch (e) { view.replaceChildren(errorBox(e.message, e.status === 409)); return; }
+    const seg = ctx.segmented([["1", "1 Tag"], ["7", "7 Tage"], ["30", "30 Tage"]], String(d.days),
+      (v) => recent(view, ctx, Number(v)), null, "Zeitraum");
+    const when = (t) => {
+      const x = new Date(t * 1000);
+      return x.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }) + ", " +
+        x.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    };
+    view.replaceChildren(el("div", { class: "panel wide" },
+      el("h1", {}, "Zuletzt geändert"),
+      el("p", { class: "lead" }, "Notizen nach Änderungszeit, neueste oben. Zeigt auch, was Claude Code angefasst hat."),
+      el("div", { class: "field" }, seg.node),
+      d.notes.length ? el("ul", { class: "plain-list" }, d.notes.map((n) => el("li", {},
+        el("a", { href: noteHref(n.id), title: n.id }, n.title),
+        el("span", { class: "muted" }, n.folder),
+        el("span", { class: "in" }, when(n.mtime)))))
+        : el("p", { class: "help" }, "Keine Änderungen in diesem Zeitraum.")));
+  }
+
+  window.TBPages = { backups, review, tasks, recent, fmtDate, fmtStamp, fmtSize };
 })();

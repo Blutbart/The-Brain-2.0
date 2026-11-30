@@ -274,6 +274,8 @@
       btn("day", "Tagesnotiz", "Notiz für heute anlegen oder öffnen (⌘D)", dailyNote),
       btn("bell", "Wiedervorlage", "Fällige Notizen: heute und überfällig", () => { location.hash = "#/wiedervorlage"; }, r.view === "review", S.counts.review, true),
       btn("plan", "Vorplanung", "Vorhaben planen und Prompt erzeugen (⇧⌘P)", () => { location.hash = "#/vorplanung"; }, r.view === "plans" || r.view === "plan" || r.view === "prompt"),
+      btn("task", "Aufgaben", "Alle offenen „- [ ]“ im Tresor", () => { location.hash = "#/aufgaben"; }, r.view === "tasks"),
+      btn("history", "Geändert", "Zuletzt geänderte Notizen", () => { location.hash = "#/zuletzt"; }, r.view === "recent"),
       btn("orphan", "Waisen", "Notizen ohne Verweis darauf", () => { location.hash = "#/waisen"; }, r.view === "orphans"),
       btn("shield", "Sicherungen", "Stände vor Änderungen durch Claude Code, Vorher/Nachher", () => { location.hash = "#/sicherungen"; }, r.view === "backups"),
       appearance().random ? btn("dice", "Zufällig", "Zufällige Notiz öffnen (⇧⌘R)", randomNote) : null,
@@ -390,7 +392,7 @@
       const params = new URLSearchParams(q >= 0 ? rest.slice(q + 1) : "");
       let id;
       try { id = raw.split("/").map(decodeURIComponent).join("/"); } catch (e) { id = raw; }
-      return { view: "note", id, anchor: params.get("a") || "" };
+      return { view: "note", id, anchor: params.get("a") || "", find: params.get("f") || "" };
     }
     if (h.startsWith("#/einstellungen/darstellung")) return { view: "appearance" };
     if (h.startsWith("#/einstellungen/prompt")) return { view: "promptSettings" };
@@ -399,6 +401,8 @@
     if (h.startsWith("#/einrichtung")) return { view: "setup" };
     if (h.startsWith("#/waisen")) return { view: "orphans" };
     if (h.startsWith("#/wiedervorlage")) return { view: "review" };
+    if (h.startsWith("#/aufgaben")) return { view: "tasks" };
+    if (h.startsWith("#/zuletzt")) return { view: "recent" };
     if (h.startsWith("#/sicherungen")) {
       const rest = h.slice("#/sicherungen".length).replace(/^\//, "");
       let id = "";
@@ -442,14 +446,16 @@
     S.previews = null;
     if (!S.vaults.length && r.view !== "setup" && r.view !== "wizard") { location.replace("#/einrichtung"); return; }
     if (r.view === "note") {
-      if (S.current && S.current.id === r.id) { scrollToAnchor(r.anchor); return; }
-      return showNote(r.id, r.anchor);
+      if (S.current && S.current.id === r.id) { scrollToAnchor(r.anchor); if (r.find) openFind(r.find); return; }
+      return showNote(r.id, r.anchor, r.find);
     }
     S.current = null;
     renderTree();
     if (r.view === "orphans") return showOrphans();
     if (r.view === "backups") return showPage("backups", r.id);
     if (r.view === "review") return showPage("review");
+    if (r.view === "tasks") return showPage("tasks");
+    if (r.view === "recent") return showPage("recent");
     if (r.view === "capture") return showCapture(r.mini);
     if (r.view === "plans" || r.view === "plan" || r.view === "prompt" || r.view === "project") return showPlanner(r);
     if (r.view === "settings") return showSettings();
@@ -484,7 +490,7 @@
   }
 
   // --- Notiz ------------------------------------------------------------------
-  async function showNote(id, anchor) {
+  async function showNote(id, anchor, find) {
     let n;
     try {
       n = await api("GET", vpath("note?id=" + encodeURIComponent(id)));
@@ -535,6 +541,114 @@
     setOutline(n.headings);
     scrollToAnchor(anchor);
     remember(n.id);
+    if (find) openFind(find);
+  }
+
+  // K4: Suchen in der Notiz (⌘F). Markiert nur in der Anzeige, die Datei bleibt unberührt.
+  const find = { hits: [], at: -1, bar: null };
+  function clearFind() {
+    document.querySelectorAll("mark.find-hit").forEach((m) => {
+      const parent = m.parentNode;
+      parent.replaceChild(document.createTextNode(m.textContent), m);
+      parent.normalize();
+    });
+    find.hits = [];
+    find.at = -1;
+  }
+  function markFind(q) {
+    clearFind();
+    const box = document.querySelector(".note .content");
+    if (!box || !q) return;
+    const needle = q.toLocaleLowerCase("de-DE");
+    const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    for (const node of nodes) {
+      let rest = node;
+      for (;;) {
+        const i = rest.nodeValue.toLocaleLowerCase("de-DE").indexOf(needle);
+        if (i < 0) break;
+        const hit = rest.splitText(i);
+        rest = hit.splitText(q.length);
+        const m = el("mark", { class: "find-hit" });
+        hit.parentNode.replaceChild(m, hit);
+        m.append(hit);
+        find.hits.push(m);
+      }
+    }
+  }
+  function stepFind(dir) {
+    if (!find.hits.length) return;
+    if (find.at >= 0) find.hits[find.at].classList.remove("current");
+    find.at = (find.at + dir + find.hits.length) % find.hits.length;
+    const m = find.hits[find.at];
+    m.classList.add("current");
+    m.scrollIntoView({ block: "center" });
+  }
+  function openFind(initial) {
+    if (!S.current) { toast("Erst eine Notiz öffnen."); return; }
+    let bar = find.bar;
+    if (!bar || !bar.isConnected) {
+      const input = el("input", { type: "search", class: "find-input", placeholder: "In dieser Notiz suchen", "aria-label": "In dieser Notiz suchen" });
+      const count = el("span", { class: "find-count" });
+      const close = () => { clearFind(); bar.remove(); };
+      const update = () => {
+        markFind(input.value.trim());
+        stepFind(1);
+        count.textContent = input.value.trim() ? (find.hits.length ? `${find.at + 1} von ${find.hits.length}` : "keine Treffer") : "";
+      };
+      input.addEventListener("input", update);
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          stepFind(e.shiftKey ? -1 : 1);
+          if (find.hits.length) count.textContent = `${find.at + 1} von ${find.hits.length}`;
+        } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+      });
+      bar = el("div", { class: "find-bar", role: "search" }, input, count,
+        el("button", { type: "button", class: "act-btn", title: "Voriger (⇧↩)", onclick: () => { stepFind(-1); count.textContent = find.hits.length ? `${find.at + 1} von ${find.hits.length}` : ""; } }, "↑"),
+        el("button", { type: "button", class: "act-btn", title: "Nächster (↩)", onclick: () => { stepFind(1); count.textContent = find.hits.length ? `${find.at + 1} von ${find.hits.length}` : ""; } }, "↓"),
+        el("button", { type: "button", class: "act-btn", title: "Schließen (Esc)", onclick: close }, "✕"));
+      bar.update = update;
+      bar.input = input;
+      find.bar = bar;
+      const note = document.querySelector(".note");
+      if (note) note.prepend(bar);
+    }
+    if (typeof initial === "string" && initial) { bar.input.value = initial; bar.update(); }
+    bar.input.focus();
+    bar.input.select();
+  }
+
+  // K6: Vorschau beim Darüberfahren über einen Verweis (nach 0,4 s): Titel und Anfang der Notiz
+  const peek = { timer: 0, box: null, cache: new Map(), link: null };
+  function hidePeek() {
+    clearTimeout(peek.timer);
+    peek.link = null;
+    if (peek.box) peek.box.hidden = true;
+  }
+  function showPeek(a) {
+    const id = a.dataset.note;
+    if (!id || !S.active) return;
+    clearTimeout(peek.timer);
+    peek.link = a;
+    peek.timer = setTimeout(async () => {
+      let d = peek.cache.get(S.active + "\n" + id);
+      if (!d) {
+        try { d = await api("GET", vpath("peek?id=" + encodeURIComponent(id))); } catch (e) { return; }
+        peek.cache.set(S.active + "\n" + id, d);
+        if (peek.cache.size > 200) peek.cache.delete(peek.cache.keys().next().value);
+      }
+      if (peek.link !== a || !a.isConnected) return;
+      if (!peek.box) { peek.box = el("div", { class: "peek", role: "tooltip" }); document.body.append(peek.box); }
+      peek.box.replaceChildren(el("b", {}, d.title), el("p", {}, d.text || "Leer."));
+      peek.box.hidden = false;
+      const r = a.getBoundingClientRect();
+      const w = Math.min(360, window.innerWidth - 24);
+      peek.box.style.setProperty("--peek-x", Math.max(12, Math.min(r.left, window.innerWidth - w - 12)) + "px");
+      const below = r.bottom + 8 + peek.box.offsetHeight < window.innerHeight;
+      peek.box.style.setProperty("--peek-y", (below ? r.bottom + 6 : Math.max(8, r.top - peek.box.offsetHeight - 6)) + "px");
+    }, 400);
   }
 
   // K1: Tagesnotiz (⌘D). Der Kern legt sie an oder findet sie und liest gleich ein.
@@ -1559,6 +1673,7 @@
       if (e.metaKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); openSearch(); }
       else if (e.metaKey && e.shiftKey && e.key.toLowerCase() === "r") { e.preventDefault(); randomNote(); }
       else if (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "d" && !shell) { e.preventDefault(); dailyNote(); }
+      else if (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && !shell && S.current) { e.preventDefault(); openFind(); }
       else if (e.metaKey && e.altKey && (e.code === "KeyE") && !shell) { e.preventDefault(); openInEditor(); }
       else if (e.metaKey && ["1", "2", "3"].includes(e.key) && !e.shiftKey && !e.altKey) {
         e.preventDefault();
@@ -1569,6 +1684,16 @@
       else if (e.key === "Escape") { closeSearch(); $("tb-lightbox").hidden = true; }
     });
     document.addEventListener("visibilitychange", () => { if (!document.hidden) maybeReindex(); });
+    $("tb-view").addEventListener("mouseover", (e) => {
+      const a = e.target.closest(".content a.wl[data-note]");
+      if (a && a !== peek.link) showPeek(a);
+    });
+    $("tb-view").addEventListener("mouseout", (e) => {
+      const a = e.target.closest(".content a.wl[data-note]");
+      if (a && !a.contains(e.relatedTarget)) hidePeek();
+    });
+    window.addEventListener("hashchange", hidePeek);
+    $("tb-scroller").addEventListener("scroll", hidePeek, { passive: true });
     mqDark.addEventListener("change", schemeChanged);
     window.addEventListener("hashchange", route);
   }
@@ -1615,6 +1740,7 @@
     newPlan() { location.hash = "#/vorplanung"; },
     dailyNote,
     openInEditor,
+    findInNote: () => openFind(),
     go(hash) { if (/^#\/[a-z]+$/.test(hash)) location.hash = hash; },
     focusCapture() { const t = document.querySelector(".capture-text"); if (t) t.focus(); },
   };

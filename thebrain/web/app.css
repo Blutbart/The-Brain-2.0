@@ -859,3 +859,22 @@ img.profile-avatar, img.avatar-big { border: 1px solid var(--line); background: 
 /* K5: Schriftgröße Lesetext */
 html[data-reading="small"] .note { font-size: 16px; }
 html[data-reading="large"] .note { font-size: 20.5px; }
+
+/* --- Stufe 5: Suchen in der Notiz, Verweis-Vorschau, Aufgaben ---------------------- */
+.find-bar { position: sticky; top: 8px; z-index: 15; display: flex; align-items: center; gap: 6px; margin: 0 0 12px;
+  padding: 6px 8px; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
+  font: 13px var(--ui); }
+.find-input { flex: 1; min-width: 0; font: 13px var(--ui); padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--paper); color: var(--ink); }
+.find-count { color: var(--muted); font-size: 12px; white-space: nowrap; }
+mark.find-hit { background: var(--mark); color: inherit; border-radius: 2px; }
+mark.find-hit.current { background: var(--c-orange); color: #fff; }
+.peek { position: fixed; left: var(--peek-x, 0); top: var(--peek-y, 0); z-index: 40; width: min(360px, calc(100vw - 24px));
+  padding: 10px 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: var(--shadow); font: 13px/1.5 var(--ui); color: var(--ink); pointer-events: none; }
+.peek b { display: block; margin-bottom: 4px; }
+.peek p { margin: 0; color: var(--muted); }
+.task-group h2 { font-size: 15px; margin: 18px 0 0; }
+.task-group h2 .muted { font: 12px var(--ui); color: var(--muted); }
+.task-list .task-box { flex: none; width: 12px; height: 12px; border: 1.5px solid var(--muted); border-radius: 3px; }
+.task-list a { flex: 1; }

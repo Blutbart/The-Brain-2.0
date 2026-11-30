@@ -577,3 +577,55 @@ class SmallFeatureTests(unittest.TestCase):
         self.assertEqual(api.tree_view(self.home, self.vid)["inbox_count"], 2)
         api.update_vault(self.home, self.vid, {"inbox_dir": "Fehlt"})
         self.assertEqual(api.tree_view(self.home, self.vid)["inbox_count"], 0)
+
+
+@unittest.skipUnless(fts5_available(), "SQLite ohne FTS5")
+class SmallFeatureTests2(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        self.home = base / "home"
+        self.root = make_vault(base / "T", {
+            "a.md": "---\ntitel: Aufgaben A\n---\n# A\n- [ ] eins\n- [x] fertig\n- [ ] zwei\n",
+            "b/c.md": "```\n- [ ] Code\n```\n* [ ] drei",
+            "leer.md": "nichts",
+            "lang.md": "---\ntags: [x]\nquelle: geheim\n---\n# Überschrift\n\nText mit **fett**, [[Ziel|Alias]], "
+                       "[Link](http://x) und `Code`. ![[bild.png]]\n\n- Punkt\n" + "Wort " * 200,
+        })
+        for i, name in enumerate(("a.md", "b/c.md", "leer.md", "lang.md")):
+            t = 1_000_000 + i * 86_400  # feste Zeiten: a ältest, lang neuest
+            os.utime(self.root / name, (t, t))
+        self.vid = api.add_vault(self.home, str(self.root), catalog=False)["id"]
+
+    def test_tasks_view(self):
+        v = api.tasks_view(self.home, self.vid)
+        self.assertEqual(v["count"], 3)
+        self.assertEqual([g["id"] for g in v["groups"]], ["a", "b/c"])
+        self.assertEqual(v["groups"][0]["title"], "Aufgaben A")
+        self.assertEqual(v["groups"][0]["tasks"], [{"line": 5, "text": "eins"}, {"line": 7, "text": "zwei"}])
+        self.assertEqual(v["groups"][1]["tasks"], [{"line": 4, "text": "drei"}])
+
+    def test_peek_strips_header(self):
+        p = api.peek_view(self.home, self.vid, "lang")
+        self.assertEqual(p["title"], "Überschrift")
+        self.assertNotIn("geheim", p["text"])
+        self.assertNotIn("**", p["text"])
+        self.assertNotIn("[[", p["text"])
+        self.assertNotIn("#", p["text"])
+        self.assertTrue(p["text"].startswith("Text mit fett, Alias, Link und Code."), p["text"])
+        self.assertLessEqual(len(p["text"]), 301)
+        self.assertTrue(p["text"].endswith("…"))
+        with self.assertRaises(api.ApiError):
+            api.peek_view(self.home, self.vid, "gibtsnicht")
+
+    def test_recent_days_with_fixed_now(self):
+        now = 1_000_000 + 3 * 86_400 + 10  # „lang“ gerade eben, „leer“ vor einem Tag
+        r = api.recent_view(self.home, self.vid, "1", now=now)
+        self.assertEqual([n["id"] for n in r["notes"]], ["lang"])
+        r = api.recent_view(self.home, self.vid, "7", now=now)
+        self.assertEqual([n["id"] for n in r["notes"]], ["lang", "leer", "b/c", "a"])
+        self.assertEqual(r["days"], 7)
+        self.assertEqual(r["notes"][0]["mtime"], 1_000_000 + 3 * 86_400)
+        self.assertEqual(api.recent_view(self.home, self.vid, "unsinn", now=now)["days"], 7)
+        self.assertEqual(api.recent_view(self.home, self.vid, "30", now=now)["days"], 30)

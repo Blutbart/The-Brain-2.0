@@ -209,3 +209,27 @@ def search(db_path: Path, query: str, limit: int = 20) -> list:
     finally:
         con.close()
     return [{"id": r[0], "title": r[1], "snippet": r[2]} for r in rows]
+
+
+def open_tasks(db_path: Path) -> list:
+    """Alle offenen Aufgaben: [(Notiz-Kennung, Titel, Zeile, Text)], nach Notiz und Zeile."""
+    con = _connect(db_path)
+    if con is None:
+        return []
+    try:
+        return con.execute("SELECT t.note_id, n.title, t.line, t.text FROM tasks t JOIN notes n ON n.id = t.note_id "
+                           "ORDER BY t.note_id, t.line").fetchall()
+    finally:
+        con.close()
+
+
+def recent_notes(db_path: Path, since: float, limit: int = 500) -> list:
+    """Notizen mit Änderungszeit ab since, neueste zuerst: [(id, title, mtime)]."""
+    con = _connect(db_path)
+    if con is None:
+        return []
+    try:
+        return con.execute("SELECT id, title, mtime FROM notes WHERE mtime >= ? ORDER BY mtime DESC, id LIMIT ?",
+                           (since, limit)).fetchall()
+    finally:
+        con.close()
