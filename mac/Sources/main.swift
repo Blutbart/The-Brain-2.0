@@ -5,6 +5,7 @@
 
 import AppKit
 import Carbon.HIToolbox
+import PDFKit
 import ServiceManagement
 import UniformTypeIdentifiers
 import WebKit
@@ -260,6 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         var env = ProcessInfo.processInfo.environment
         env["THEBRAIN_TOKEN"] = token
         env["THEBRAIN_PARENT_PID"] = String(getpid()) // Kern beendet sich, wenn die App hart beendet wird
+        if let exe = Bundle.main.executablePath { env["THEBRAIN_PDF_HELPER"] = exe } // PDF-Text über --pdf-text
         p.environment = env
 
         let out = Pipe()
@@ -666,6 +668,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @objc private func zoomIn() { webView.pageZoom = min(webView.pageZoom + 0.1, 3.0) }
     @objc private func zoomOut() { webView.pageZoom = max(webView.pageZoom - 0.1, 0.5) }
     @objc private func zoomReset() { webView.pageZoom = 1.0 }
+}
+
+// MARK: PDF-Text (ohne Fenster)
+// Aufruf: TheBrain --pdf-text <Datei>. Gibt {"pages": [Text je Seite]} aus, bei Fehlern {"error": "…"} und 1.
+// Nur PDFs mit Textebene; keine Texterkennung. Der Kern begrenzt Größe und Zeit.
+private func pdfTextMode(_ path: String) -> Never {
+    func emit(_ obj: [String: Any], _ code: Int32) -> Never {
+        let data = (try? JSONSerialization.data(withJSONObject: obj)) ?? Data("{\"error\":\"Ausgabe\"}".utf8)
+        FileHandle.standardOutput.write(data)
+        FileHandle.standardOutput.write(Data("\n".utf8))
+        exit(code)
+    }
+    guard let doc = PDFDocument(url: URL(fileURLWithPath: path)) else { emit(["error": "PDF nicht lesbar"], 1) }
+    if doc.isLocked { emit(["error": "PDF ist verschlüsselt"], 1) }
+    if doc.pageCount > 2000 { emit(["error": "zu viele Seiten"], 1) }
+    var pages: [String] = []
+    for i in 0..<min(doc.pageCount, 500) {
+        pages.append(doc.page(at: i)?.string ?? "")
+    }
+    emit(["pages": pages], 0)
+}
+
+let cliArgs = CommandLine.arguments
+if let i = cliArgs.firstIndex(of: "--pdf-text") {
+    guard i + 1 < cliArgs.count else {
+        FileHandle.standardOutput.write(Data("{\"error\":\"Datei fehlt\"}\n".utf8))
+        exit(1)
+    }
+    pdfTextMode(cliArgs[i + 1])
 }
 
 let app = NSApplication.shared

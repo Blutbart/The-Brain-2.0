@@ -115,10 +115,12 @@ def update_vault(home, vault_id: str, changes: dict) -> dict:
 
 
 def remove_vault(home, vault_id: str) -> None:
+    from . import pdftext
     try:
         config.remove_vault(home, vault_id)
     except KeyError as e:
         raise ApiError(404, e.args[0]) from None
+    pdftext.remove(home, vault_id)
     _last_run.pop((str(home), vault_id), None)
     with _locks_guard:
         _progress.pop((str(home), vault_id), None)
@@ -172,12 +174,55 @@ def reindex(home, vault_id: str, *, clock=time.monotonic, min_interval: float = 
         _last_run[key] = now
         with _locks_guard:
             _gen[key] = _gen.get(key, 0) + 1
+        _pdf_later(home, vault_id)
         return {"skipped": False, "report": data}
     finally:
         with _locks_guard:
             if key in _progress:
                 _progress[key]["running"] = False
         lock.release()
+
+
+# PDF-Text im Hintergrund nachlesen (nur mit Hülle). Ein Lauf je Tresor gleichzeitig; kommt währenddessen
+# ein neuer Wunsch, läuft danach noch einer.
+_pdf_state: dict = {}  # (home, vault_id) -> "running" | "again"
+PDF_RUNNER = None      # für Tests ersetzbar; None = Hülle aus THEBRAIN_PDF_HELPER
+
+
+def _pdf_later(home, vault_id: str) -> None:
+    from . import pdftext
+    runner = PDF_RUNNER or pdftext.default_runner()
+    if runner is None:
+        return
+    key = (str(home), vault_id)
+    with _locks_guard:
+        if key in _pdf_state:
+            _pdf_state[key] = "again"
+            return
+        _pdf_state[key] = "running"
+
+    def run():
+        import logging
+        try:
+            while True:
+                try:
+                    v = config.get_vault(home, vault_id)
+                    if v.pdf_search:
+                        paths = [p for p in asset_paths(_db(home, vault_id), 10**6) if p.lower().endswith(".pdf")]
+                        pdftext.update(home, vault_id, Path(v.path), paths, runner)
+                except Exception:
+                    logging.getLogger("thebrain").exception("PDF-Text für %s fehlgeschlagen", vault_id)
+                with _locks_guard:
+                    if _pdf_state.get(key) == "again":
+                        _pdf_state[key] = "running"
+                        continue
+                    _pdf_state.pop(key, None)
+                    return
+        except BaseException:
+            with _locks_guard:
+                _pdf_state.pop(key, None)
+            raise
+    threading.Thread(target=run, daemon=True).start()
 
 
 def _require_index(home, vault_id: str) -> Path:

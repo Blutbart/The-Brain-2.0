@@ -87,6 +87,42 @@ else
   echo "Öffnen über Finder/Dock bleibt möglich."
 fi
 
+echo "PDF-Text über die Hülle (--pdf-text)"
+"$PY" -I -B - "$WORK/probe.pdf" <<'PYEOF'
+import sys
+# Kleinste PDF mit Textebene, zwei Seiten
+def pdf(pages):
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>", None,
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    kids = []
+    for text in pages:
+        stream = f"BT /F1 24 Tf 72 700 Td ({text}) Tj ET"
+        objs.append(f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream")
+        objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                    f"/Resources << /Font << /F1 3 0 R >> >> /Contents {len(objs)} 0 R >>")
+        kids.append(f"{len(objs)} 0 R")
+    objs[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {len(kids)} >>"
+    out, offs = b"%PDF-1.4\n", []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += f"{i} 0 obj\n{o}\nendobj\n".encode()
+    x = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    out += "".join(f"{o:010d} 00000 n \n" for o in offs).encode()
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n".encode()
+    return out
+open(sys.argv[1], "wb").write(pdf(["Rauchtest Seite Eins", "Zweite Seite Leuchtturm"]))
+PYEOF
+"$APP/Contents/MacOS/TheBrain" --pdf-text "$WORK/probe.pdf" > "$WORK/pdf.json"
+cat "$WORK/pdf.json"
+grep -q "Leuchtturm" "$WORK/pdf.json" || { echo "PDF-Text fehlt." >&2; exit 1; }
+printf 'kein pdf' > "$WORK/kaputt.pdf"
+if "$APP/Contents/MacOS/TheBrain" --pdf-text "$WORK/kaputt.pdf" > "$WORK/pdf2.json"; then
+  echo "Kaputte PDF ohne Fehler." >&2; exit 1
+fi
+grep -q '"error"' "$WORK/pdf2.json" || { echo "Keine Fehlermeldung für kaputte PDF." >&2; exit 1; }
+echo "PDF-Text klappt."
+
 echo "Tests mit eingebautem Python"
 cd "$REPO"
 "$PY" -I -B -m unittest discover -s tests -t .
