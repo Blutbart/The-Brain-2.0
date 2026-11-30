@@ -23,6 +23,7 @@
     gen: {},             // Tresor -> zuletzt gesehener Einlese-Lauf (für automatisches Neu-Einlesen)
     busy: false,         // true, solange eine Planung bearbeitet wird: dann nichts von außen neu zeichnen
     counts: { review: 0, inbox: 0 }, // Zahlen im Menü der Seitenleiste
+    update: null,        // Hinweis auf neue Version (GitHub), vom Kern höchstens einmal am Tag geprüft
   };
   const APPEARANCE_DEFAULT = { theme: "system", figure: "brain", glow: "orange", style: "nebula", motion: true, counts: false, random: false };
   const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -186,8 +187,11 @@
     const btn = $("tb-profile");
     if (!btn) return;
     const p = S.ui.profile || {};
-    btn.replaceChildren(avatarNode("profile-avatar"),
-      el("span", { class: "profile-text" }, el("b", {}, p.name || "Profil"), el("small", {}, "Profil & Darstellung")));
+    const upd = S.update && S.update.available;
+    btn.replaceChildren(el("span", { class: "profile-av-wrap" }, avatarNode("profile-avatar"),
+      upd ? el("span", { class: "update-dot", title: "Neue Version " + S.update.version + " verfügbar" }) : null),
+      el("span", { class: "profile-text" }, el("b", {}, p.name || "Profil"),
+        el("small", {}, upd ? "Neue Version " + S.update.version : "Profil & Darstellung")));
     const gear = $("tb-gear");
     if (gear && !gear.firstChild) gear.append(sideIcon("gear"));
   }
@@ -1247,12 +1251,46 @@
         el("small", {}, "Notizen je Bereich hinter dem Namen. Sie stehen auch in der Seitenleiste neben den Ordnern.")),
       el("div", { class: "field" }, el("span", {}, "Knopf „Zufällig“ in der Seitenleiste"), randomS.node,
         el("small", {}, "Öffnet eine zufällige Notiz zum Wiederentdecken. Geht auch ohne Knopf: Menü „Gehe zu“ oder ⇧⌘R.")),
+      updateSection(),
       el("div", { class: "field" }, el("span", {}, "Bewegung"), motionS.node,
         el("small", {}, mqReduce.matches
           ? "macOS ist auf „Bewegung reduzieren“ gestellt. Die Wolke bleibt deshalb ruhig."
           : "Sterne funkeln, die Tresor-Wolke leuchtet sanft. Bei „Aus“ zeichnet die Wolke nur nach einer Änderung neu.")),
       status));
     drawPreviews();
+  }
+
+  // --- Hinweis auf neue Versionen ------------------------------------------------
+  async function checkUpdate() {
+    try { S.update = await api("GET", "/api/update"); } catch (e) { S.update = null; }
+    renderProfile();
+    if (parseHash().view === "appearance" && S.drawUpdate) S.drawUpdate();
+  }
+  function updateSection() {
+    const box = el("div", { class: "field" });
+    const status = el("div", { class: "status", role: "status" });
+    async function change(body) {
+      try { S.update = await api("PUT", "/api/update", body); } catch (e) { status.textContent = e.message; }
+      renderProfile();
+      draw();
+    }
+    function draw() {
+      const u = S.update || { enabled: true, available: false };
+      const sw = segmented([["on", "An"], ["off", "Aus"]], u.enabled ? "on" : "off",
+        (v) => change({ enabled: v === "on" }), null, "Nach Updates suchen");
+      box.replaceChildren(el("span", {}, "Nach Updates suchen"), sw.node,
+        u.available ? el("div", { class: "update-note" },
+          el("b", {}, "Neue Version " + u.version + " verfügbar"), " (installiert: " + u.current + "). ",
+          el("a", { class: "ext", href: u.url, target: "_blank", rel: "noopener" }, "Zur Release-Seite"), " ",
+          el("button", { type: "button", class: "act-btn", onclick: () => change({ skip: u.version }) }, "Diese Version überspringen"))
+          : null,
+        el("small", {}, "Höchstens einmal am Tag fragt die App bei GitHub nach der neuesten Version (ohne Anmeldung). Sie lädt und installiert nichts selbst." +
+          (u.current ? " Installiert: " + u.current + "." : "")),
+        status);
+    }
+    S.drawUpdate = draw;
+    draw();
+    return box;
   }
 
   // --- Einlesen ---------------------------------------------------------------
@@ -1565,6 +1603,7 @@
     }
     S.lastReindex = Date.now(); // der Kern liest beim Start ohnehin alles ein
     route();
+    checkUpdate();
     pollChanges();
   }
 

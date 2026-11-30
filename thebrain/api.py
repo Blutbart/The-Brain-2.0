@@ -1115,3 +1115,18 @@ def review_set(home, vault_id: str, note_id: str, body, clock=None) -> dict:
     if res is None:
         raise ApiError(500, "Unbekannter Fehler.")
     return res
+
+
+# --- Hinweis auf neue Versionen --------------------------------------------------------------
+def update_view(home, fetch=None, clock=None) -> dict:
+    from . import __version__, update
+    return update.check(home, __version__, fetch or update.default_fetch(__version__), clock or time.time)
+
+
+def update_settings(home, body, fetch=None, clock=None) -> dict:
+    from . import update
+    try:
+        update.settings(home, body)
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    return update_view(home, fetch, clock)

@@ -34,8 +34,10 @@ class _Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
 
-    def __init__(self, addr, handler, home: Path, token: str, opener, revealer, runner=None, urlopen=None):
+    def __init__(self, addr, handler, home: Path, token: str, opener, revealer, runner=None, urlopen=None,
+                 update_fetch=None):
         super().__init__(addr, handler)
+        self.update_fetch = update_fetch  # für Tests: ersetzt die Abfrage bei GitHub
         self.runner = runner      # für Tests: ersetzt /usr/bin/security und open
         self.urlopen = urlopen    # für Tests: ersetzt den Netzaufruf
         self.home = Path(home)
@@ -222,6 +224,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.prompt_settings(home, self.server.runner))
             if m == "PUT":
                 return self._json(200, api.prompt_settings_save(home, self._body(), self.server.runner))
+        if path == "/api/update":
+            if m == "GET":
+                return self._json(200, api.update_view(home, self.server.update_fetch))
+            if m == "PUT":
+                return self._json(200, api.update_settings(home, self._body(), self.server.update_fetch))
         if path == "/api/claude/key":
             if m == "PUT":
                 return self._json(200, api.claude_key_set(home, self._body(), self.server.runner))
@@ -426,9 +433,9 @@ def reveal_in_finder(path: str) -> None:
 
 
 def make_server(home: Path, token: str, port: int = 0, opener=None, revealer=None, runner=None,
-                urlopen=None) -> ThreadingHTTPServer:
+                urlopen=None, update_fetch=None) -> ThreadingHTTPServer:
     return _Server(("127.0.0.1", port), Handler, home, token, opener or open_with_default_app,
-                   revealer or reveal_in_finder, runner, urlopen)
+                   revealer or reveal_in_finder, runner, urlopen, update_fetch)
 
 
 def _setup_log(home: Path) -> None:

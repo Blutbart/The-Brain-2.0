@@ -341,6 +341,22 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertEqual(set(res), {"overdue", "today", "soon", "count"})
 
+    def test_update_route(self):
+        calls = []
+
+        def fetch(url):
+            calls.append(url)
+            return {"tag_name": "v99.0.0", "html_url": "https://github.com/Blutbart/The-Brain-2.0/releases/tag/v99.0.0"}
+        self.server.update_fetch = fetch
+        st, res = self.c.json("GET", "/api/update")
+        self.assertEqual(st, 200)
+        self.assertEqual((res["available"], res["version"]), (True, "99.0.0"))
+        st, res = self.c.json("PUT", "/api/update", {"skip": "99.0.0"})
+        self.assertFalse(res["available"])
+        st, res = self.c.json("PUT", "/api/update", {"enabled": "ja"})
+        self.assertEqual(st, 400)
+        self.assertEqual(len(calls), 1)
+
     def test_capture_route(self):
         import base64
         status, d = self.c.json("POST", f"/api/v/{self.vid}/capture",
