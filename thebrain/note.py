@@ -31,6 +31,10 @@ class Note:
     mtime: float = 0.0  # Änderungszeit der Datei (setzt der Indexer)
     review: str = ""    # Wiedervorlage als JJJJ-MM-TT, sonst leer
     tasks: list = field(default_factory=list)  # offene Aufgaben: (Zeile in der Datei ab 1, Text)
+    done_tasks: list = field(default_factory=list)  # Stufe 7 (K1): erledigte Aufgaben „[x]“: (Zeile, Text)
+    props: dict = field(default_factory=dict)       # Stufe 7: Kopf-Felder, Name → kurzer Text (höchstens 200 Zeichen)
+    sections: list = field(default_factory=list)    # Stufe 7: (Ebene, Überschrift, Zeile, letzte Zeile, Text bis 4 KB)
+    chars: int = 0                                   # Stufe 7: Zeichen Text ohne Kopf (ohne Leerraum am Rand)
 
 
 def _nfc(s: str) -> str:
@@ -153,6 +157,10 @@ def _tag_values(value) -> list:
 
 
 _TASK = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[ \]\s+(\S.*?)\s*$")
+_TASK_DONE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[[xX]\]\s+(\S.*?)\s*$")
+_ATX = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
+PROP_MAX = 200
+SECTION_MAX = 4096
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -174,8 +182,9 @@ def parse_review(value) -> "str | None":
     return v
 
 
-def open_tasks(text: str, first_line: int = 1) -> list:
+def open_tasks(text: str, first_line: int = 1, pattern=None) -> list:
     """Offene Aufgaben „- [ ] …“ außerhalb von Code-Blöcken: [(Zeilennummer, Text)]."""
+    pattern = pattern or _TASK
     out, in_fence, marker = [], False, ""
     for k, line in enumerate(text.splitlines()):
         m = _FENCE.match(line)
@@ -187,9 +196,54 @@ def open_tasks(text: str, first_line: int = 1) -> list:
             continue
         if in_fence:
             continue
-        t = _TASK.match(line)
+        t = pattern.match(line)
         if t:
             out.append((first_line + k, " ".join(t.group(1).split())))
+    return out
+
+
+def done_tasks(text: str, first_line: int = 1) -> list:
+    """Erledigte Aufgaben „- [x] …“ (auch „[X]“) außerhalb von Code-Blöcken: [(Zeilennummer, Text)]."""
+    return open_tasks(text, first_line, _TASK_DONE)
+
+
+def prop_text(v) -> str:
+    """Kopf-Feld als kurzer Text (Listen mit Komma), höchstens PROP_MAX Zeichen."""
+    if v is None:
+        return ""
+    s = ", ".join(str(x) for x in v if x is not None) if isinstance(v, list) else str(v)
+    return " ".join(s.split())[:PROP_MAX]
+
+
+def parse_sections(body: str, first_line: int = 1) -> list:
+    """Abschnitte mit Überschrift (ATX, außerhalb von Code-Blöcken): [(Ebene, Überschrift, Zeile, letzte Zeile, Text)].
+
+    Ein Abschnitt reicht bis vor die nächste Überschrift gleicher oder höherer Ebene (Unterabschnitte gehören dazu).
+    Zeilen zählen in der Datei ab 1. Der Text ist höchstens SECTION_MAX Zeichen lang."""
+    lines = body.splitlines()
+    heads, in_fence, marker = [], False, ""
+    for k, line in enumerate(lines):
+        m = _FENCE.match(line)
+        if m:
+            if not in_fence:
+                in_fence, marker = True, m.group(1)
+            elif m.group(1) == marker:
+                in_fence = False
+            continue
+        if in_fence:
+            continue
+        h = _ATX.match(line)
+        if h:
+            heads.append((k, len(h.group(1)), clean_title(_nfc(h.group(2).strip()))))
+    out = []
+    for idx, (k, level, title) in enumerate(heads):
+        end = len(lines)
+        for k2, level2, _ in heads[idx + 1:]:
+            if level2 <= level:
+                end = k2
+                break
+        text = "\n".join(lines[k + 1:end]).strip("\n")
+        out.append((level, title, first_line + k, first_line + end - 1, text[:SECTION_MAX]))
     return out
 
 
@@ -289,6 +343,9 @@ def parse_note(path: str, raw: bytes, title_keys: Sequence[str], tag_keys: Seque
         id=note_id, path=path, title=title, tags=tags, links=links, embeds=embeds,
         size=len(raw) + size_extra, words=len(body.split()), frontmatter=fm,
         body=body, warnings=warnings, review=review, tasks=open_tasks(body, head_lines + 1),
+        done_tasks=done_tasks(body, head_lines + 1),
+        props={unicodedata.normalize("NFC", str(k)).casefold(): prop_text(v) for k, v in fm.items()},
+        sections=parse_sections(body, head_lines + 1), chars=len(body.strip()),
     )
 
 

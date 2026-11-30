@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .graph import LinkIndex
 
-SCHEMA = 3
+SCHEMA = 4  # Stufe 7: Kopf-Felder, Abschnitte, erledigte Aufgaben, Zeichenzahl
 MARK_START, MARK_END = "\x02", "\x03"
 
 
@@ -20,9 +20,13 @@ def build_store(db_path: Path, notes: list, clusters: dict, edges=(), assets=())
     try:
         con.execute(
             "CREATE TABLE notes(id TEXT PRIMARY KEY, path TEXT, title TEXT, cluster TEXT, tags TEXT, "
-            "size INTEGER, words INTEGER, mtime REAL, review TEXT)"
+            "size INTEGER, words INTEGER, mtime REAL, review TEXT, chars INTEGER)"
         )
-        con.execute("CREATE TABLE tasks(note_id TEXT, line INTEGER, text TEXT)")
+        con.execute("CREATE TABLE tasks(note_id TEXT, line INTEGER, text TEXT, done INTEGER DEFAULT 0)")
+        con.execute("CREATE TABLE props(note_id TEXT, key TEXT, value TEXT)")
+        con.execute("CREATE INDEX props_key ON props(key)")
+        con.execute("CREATE TABLE sections(note_id TEXT, level INTEGER, heading TEXT, line INTEGER, end_line INTEGER, "
+                    "text TEXT)")
         con.execute(
             "CREATE VIRTUAL TABLE notes_fts USING fts5(id UNINDEXED, title, tags, body, "
             "tokenize=\"unicode61 remove_diacritics 2\")"
@@ -34,10 +38,13 @@ def build_store(db_path: Path, notes: list, clusters: dict, edges=(), assets=())
         for n in sorted(notes, key=lambda x: x.id):
             tags = " ".join(n.tags)
             con.execute(
-                "INSERT INTO notes VALUES (?,?,?,?,?,?,?,?,?)",
-                (n.id, n.path, n.title, clusters.get(n.id, ""), tags, n.size, n.words, n.mtime, n.review),
+                "INSERT INTO notes VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (n.id, n.path, n.title, clusters.get(n.id, ""), tags, n.size, n.words, n.mtime, n.review, n.chars),
             )
-            con.executemany("INSERT INTO tasks VALUES (?,?,?)", [(n.id, line, text) for line, text in n.tasks])
+            con.executemany("INSERT INTO tasks VALUES (?,?,?,?)", [(n.id, line, text, 0) for line, text in n.tasks]
+                            + [(n.id, line, text, 1) for line, text in n.done_tasks])
+            con.executemany("INSERT INTO props VALUES (?,?,?)", [(n.id, k, v) for k, v in sorted(n.props.items())])
+            con.executemany("INSERT INTO sections VALUES (?,?,?,?,?,?)", [(n.id, *sec) for sec in n.sections])
             con.execute(
                 "INSERT INTO notes_fts(id, title, tags, body) VALUES (?,?,?,?)",
                 (n.id, n.title, tags, n.body),
@@ -211,16 +218,21 @@ def search(db_path: Path, query: str, limit: int = 20) -> list:
     return [{"id": r[0], "title": r[1], "snippet": r[2]} for r in rows]
 
 
-def open_tasks(db_path: Path) -> list:
-    """Alle offenen Aufgaben: [(Notiz-Kennung, Titel, Zeile, Text)], nach Notiz und Zeile."""
+def open_tasks(db_path: Path, done: bool = False) -> list:
+    """Alle offenen (oder mit done=True alle erledigten) Aufgaben: [(Notiz-Kennung, Titel, Zeile, Text)]."""
     con = _connect(db_path)
     if con is None:
         return []
     try:
         return con.execute("SELECT t.note_id, n.title, t.line, t.text FROM tasks t JOIN notes n ON n.id = t.note_id "
-                           "ORDER BY t.note_id, t.line").fetchall()
+                           "WHERE t.done = ? ORDER BY t.note_id, t.line", (1 if done else 0,)).fetchall()
     finally:
         con.close()
+
+
+def connect(db_path: Path):
+    """Nur lesende Verbindung (aktuelles Schema) oder None. Für Auswertungen in care.py und check.py."""
+    return _connect(db_path)
 
 
 def recent_notes(db_path: Path, since: float, limit: int = 500) -> list:

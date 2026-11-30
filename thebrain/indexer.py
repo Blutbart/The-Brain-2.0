@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .catalog import CatalogConflict, render_catalog, write_catalog
-from .config import get_vault, vault_data_dir
+from .config import effective_exclude, get_vault, vault_data_dir
 from .graph import build_graph, cluster_map, dump_json, resolve_links
 from .layout import compute_layout
 from .note import parse_note
@@ -56,7 +56,7 @@ def run_index(home: Path, vault_id: str,
     vault = get_vault(home, vault_id)
     root = Path(vault.path)
     extra = [vault.catalog_path] if vault.catalog_path else []
-    scan = scan_vault(root, vault.exclude, extra_exclude_files=extra)
+    scan = scan_vault(root, effective_exclude(vault), extra_exclude_files=extra)
     skipped = list(scan.skipped)
 
     total = len(scan.notes)

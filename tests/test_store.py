@@ -8,12 +8,14 @@ from thebrain.store import build_store, search
 
 
 def fts5_available():
+    c = sqlite3.connect(":memory:")
     try:
-        c = sqlite3.connect(":memory:")
         c.execute("CREATE VIRTUAL TABLE t USING fts5(x)")
         return True
     except sqlite3.Error:
         return False
+    finally:
+        c.close()
 
 
 def N(path, text):
@@ -130,8 +132,8 @@ class StoreV3Tests(unittest.TestCase):
         n = N("a.md", "---\nwiedervorlage: 2026-12-01\n---\n- [ ] tun\n")
         n.mtime = 1234.5
         build_store(self.db, [n], {"a": ""})
-        self.assertEqual(SCHEMA, 3)
-        self.assertEqual(schema_version(self.db), 3)
+        self.assertEqual(SCHEMA, 4)
+        self.assertEqual(schema_version(self.db), 4)
         con = sqlite3.connect(self.db)
         row = con.execute("SELECT mtime, review FROM notes WHERE id='a'").fetchone()
         tasks = con.execute("SELECT note_id, line, text FROM tasks").fetchall()
@@ -147,3 +149,25 @@ class StoreV3Tests(unittest.TestCase):
         con.commit()
         con.close()
         self.assertEqual(schema_version(self.db), 0)  # 0 = neu einlesen nötig
+
+    def test_store_schema_bump_reindex(self):
+        from thebrain.store import schema_version
+        con = sqlite3.connect(self.db)
+        con.execute("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)")
+        con.execute("INSERT INTO meta VALUES ('schema', '3')")
+        con.commit()
+        con.close()
+        self.assertEqual(schema_version(self.db), 0)  # Schema 3 → neu einlesen
+        n = N("a.md", "---\nstatus: aktiv\n---\n# A\n- [x] fertig\n- [ ] offen\n")
+        build_store(self.db, [n], {"a": ""})
+        self.assertEqual(schema_version(self.db), 4)
+        con = sqlite3.connect(self.db)
+        props = con.execute("SELECT key, value FROM props").fetchall()
+        tasks = con.execute("SELECT text, done FROM tasks ORDER BY line").fetchall()
+        secs = con.execute("SELECT level, heading FROM sections").fetchall()
+        chars = con.execute("SELECT chars FROM notes").fetchone()[0]
+        con.close()
+        self.assertIn(("status", "aktiv"), props)
+        self.assertEqual(tasks, [("fertig", 1), ("offen", 0)])
+        self.assertEqual(secs, [(1, "A")])
+        self.assertGreater(chars, 0)

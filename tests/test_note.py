@@ -82,6 +82,29 @@ class NoteTests(unittest.TestCase):
         self.assertEqual((rest, warn), ("Rest", []))
 
 
+class Stage7NoteTests(unittest.TestCase):
+    def test_props_and_sections_parsed(self):
+        text = ("---\ntitel: Haus\naktualisiert: 2030-01-02\ntags: [a, b]\nlang: " + "x" * 300 + "\n---\n"
+                "# Haus\n\nEinleitung\n\n## Offene Widersprüche\n- Zahl A\n### Detail\ntext\n"
+                "```\n## kein Abschnitt\n```\n## Ende\n- [x] erledigt\n- [X] auch\n- [ ] offen\n")
+        n = parse(text)
+        self.assertEqual(n.props["titel"], "Haus")
+        self.assertEqual(n.props["aktualisiert"], "2030-01-02")
+        self.assertEqual(n.props["tags"], "a, b")
+        self.assertEqual(len(n.props["lang"]), 200)
+        heads = [(lv, h, line, end) for lv, h, line, end, _ in n.sections]
+        # Zeilen zählen in der Datei (Kopf hat 6 Zeilen)
+        self.assertEqual(heads, [(1, "Haus", 7, 21), (2, "Offene Widersprüche", 11, 17), (3, "Detail", 13, 17),
+                                 (2, "Ende", 18, 21)])
+        self.assertEqual(n.sections[1][4], "- Zahl A\n### Detail\ntext\n```\n## kein Abschnitt\n```")
+        self.assertEqual(n.done_tasks, [(19, "erledigt"), (20, "auch")])
+        self.assertEqual(n.tasks, [(21, "offen")])
+        self.assertGreater(n.chars, 20)
+        self.assertEqual(parse("---\nx: 1\n---\n  kurz \n").chars, 4)
+        long = parse("# A\n" + "y" * 5000)
+        self.assertEqual(len(long.sections[0][4]), 4096)
+
+
 if __name__ == "__main__":
     unittest.main()
 

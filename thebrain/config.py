@@ -53,6 +53,13 @@ class VaultConfig:
     ocr: bool = True                     # Stufe 6: Text in Scans und Bildern erkennen (Apple Vision, nur mit Hülle)
     backup: bool = True                  # vor Übergabe an Claude Code sichern
     backup_keep: int = 10                # so viele Sicherungen je Tresor
+    # Stufe 7: Pflege und Kommentare
+    care_required: list = field(default_factory=list)  # Pflichtfelder im Kopf (leer = Prüfung aus)
+    care_updated_field: str = "aktualisiert"           # Datumsfeld für „veraltet“
+    care_stale_months: int = 12                        # Frist in Monaten (1–60)
+    care_conflict_word: str = "Widerspr"               # Suchwort für Widerspruchs-Abschnitte
+    comment_dir: str = "Kommentare"                    # Ordner der Kommentar-Dateien (wird nie eingelesen)
+    check_max: int = 20                                # KI-Prüfung: höchstens so viele Notizen je Durchgang
 
 
 _UMLAUTE = {"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"}
@@ -89,6 +96,11 @@ def load_registry(home: Path) -> list:
                     and isinstance(v.pdf_search, bool) and isinstance(v.backup, bool) and isinstance(v.ocr, bool)
                     and isinstance(v.backup_keep, int) and not isinstance(v.backup_keep, bool)):
                 raise TypeError("Einstellungen der Stufe 5 haben einen falschen Typ")
+            if not (isinstance(v.care_required, list) and all(isinstance(x, str) for x in v.care_required)
+                    and isinstance(v.care_updated_field, str) and isinstance(v.care_conflict_word, str)
+                    and isinstance(v.comment_dir, str) and v.comment_dir.strip()
+                    and all(isinstance(x, int) and not isinstance(x, bool) for x in (v.care_stale_months, v.check_max))):
+                raise TypeError("Einstellungen der Stufe 7 haben einen falschen Typ")
         return vaults
     except (TypeError, KeyError, AttributeError) as e:
         raise ValueError(f"Die Datei vaults.json ist fehlerhaft ({e}). Bitte prüfen: {f}") from e
@@ -136,6 +148,12 @@ def get_vault(home: Path, vault_id: str) -> VaultConfig:
     raise KeyError(f"Kein Tresor mit der Kennung „{vault_id}“ eingebunden.")
 
 
+def effective_exclude(v: VaultConfig) -> list:
+    """Ausschlüsse des Tresors plus der Kommentar-Ordner (V7, V34: nie einlesen, nie sichern, nie beobachten)."""
+    rule = "/" + v.comment_dir.strip("/") + "/"
+    return list(v.exclude) + ([rule] if rule not in v.exclude else [])
+
+
 def vault_data_dir(home: Path, vault_id: str) -> Path:
     d = Path(home) / "vaults" / vault_id
     d.mkdir(parents=True, exist_ok=True)
@@ -173,12 +191,65 @@ def check_field_name(name) -> str:
     return unicodedata.normalize("NFC", name.strip()).casefold()
 
 
+STALE_RANGE = (1, 60)
+CHECK_MAX_RANGE = (5, 100)
+REQUIRED_MAX = 20
+
+
+def _care_field(name, label: str) -> str:
+    if not isinstance(name, str) or not _FIELD_NAME.match(name.strip()):
+        raise ValueError(f"{label}: nur Buchstaben, Ziffern, „-“ und „_“, höchstens 40 Zeichen.")
+    return unicodedata.normalize("NFC", name.strip()).casefold()
+
+
+def _check_stage7(care_required, care_updated_field, care_stale_months, care_conflict_word, comment_dir,
+                  check_max) -> dict:
+    out = {}
+    if care_required is not None:
+        if not isinstance(care_required, list):
+            raise ValueError("Pflichtfelder: bitte eine Liste angeben.")
+        seen = []
+        for x in care_required:
+            if isinstance(x, str) and not x.strip():
+                continue
+            f = _care_field(x, "Pflichtfeld")
+            if f not in seen:
+                seen.append(f)
+        if len(seen) > REQUIRED_MAX:
+            raise ValueError(f"Höchstens {REQUIRED_MAX} Pflichtfelder.")
+        out["care_required"] = seen
+    if care_updated_field is not None:
+        out["care_updated_field"] = _care_field(care_updated_field, "Feld für „aktualisiert“")
+    if care_stale_months is not None:
+        out["care_stale_months"] = _check_range("Die Frist für „veraltet“", care_stale_months, *STALE_RANGE)
+    if care_conflict_word is not None:
+        w = unicodedata.normalize("NFC", care_conflict_word.strip()) if isinstance(care_conflict_word, str) else ""
+        if not 2 <= len(w) <= 40 or _CONTROL_CHARS.search(w):
+            raise ValueError("Suchwort für Widersprüche: 2 bis 40 Zeichen.")
+        out["care_conflict_word"] = w
+    if comment_dir is not None:
+        try:
+            out["comment_dir"] = check_folder(comment_dir)
+        except ValueError:
+            raise ValueError("Ordner für Kommentare: bitte einen Ordner im Tresor angeben "
+                             "(ohne „..“, nicht versteckt).") from None
+    if check_max is not None:
+        out["check_max"] = _check_range("Höchstzahl der Notizen je Prüfung", check_max, *CHECK_MAX_RANGE)
+    return out
+
+
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+
+
 def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclude: "list | None" = None,
                  cluster_depth: "int | None" = None, cluster_min_size: "int | None" = None,
                  catalog: "bool | None" = None, cluster_mode: "str | None" = None,
                  watch: "bool | None" = None, review_field: "str | None" = None,
                  daily_dir: "str | None" = None, pdf_search: "bool | None" = None,
                  backup: "bool | None" = None, backup_keep: "int | None" = None, ocr: "bool | None" = None,
+                 care_required: "list | None" = None, care_updated_field: "str | None" = None,
+                 care_stale_months: "int | None" = None, care_conflict_word: "str | None" = None,
+                 comment_dir: "str | None" = None, check_max: "int | None" = None,
                  **folders) -> VaultConfig:
     vaults = load_registry(home)
     for v in vaults:
@@ -220,6 +291,8 @@ def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclud
                                  "(ohne „..“, nicht versteckt).") from None
         else:
             daily_dir = ""
+    stage7 = _check_stage7(care_required, care_updated_field, care_stale_months, care_conflict_word, comment_dir,
+                           check_max)
     if name is not None:
         name = unicodedata.normalize("NFC", name.strip())
         if not name:
@@ -243,6 +316,8 @@ def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclud
                    ("backup", backup), ("backup_keep", backup_keep), ("ocr", ocr)):
         if val is not None:
             setattr(v, k, val)
+    for k, val in stage7.items():
+        setattr(v, k, val)
     _save_registry(home, vaults)
     return v
 

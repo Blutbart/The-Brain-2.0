@@ -75,6 +75,7 @@ def _vault_dict(home, v: config.VaultConfig) -> dict:
         "report": _report(home, v.id), "watch": v.watch,
         **{k: getattr(v, k) for k in config.FOLDER_KEYS},
         **{k: getattr(v, k) for k in STAGE5_KEYS},
+        **{k: (list(getattr(v, k)) if isinstance(getattr(v, k), list) else getattr(v, k)) for k in STAGE7_KEYS},
     }
 
 
@@ -97,8 +98,10 @@ def add_vault(home, path, name=None, catalog: bool = True) -> dict:
 
 
 STAGE5_KEYS = ("review_field", "daily_dir", "pdf_search", "backup", "backup_keep", "ocr")
+STAGE7_KEYS = ("care_required", "care_updated_field", "care_stale_months", "care_conflict_word", "comment_dir",
+               "check_max")
 _UPDATE_KEYS = ("name", "exclude", "cluster_depth", "cluster_min_size", "catalog", "cluster_mode", "watch",
-                *config.FOLDER_KEYS, *STAGE5_KEYS)
+                *config.FOLDER_KEYS, *STAGE5_KEYS, *STAGE7_KEYS)
 
 
 def update_vault(home, vault_id: str, changes: dict) -> dict:
@@ -961,7 +964,7 @@ def _backup_before(home, v, root: Path, folder_rel: str, reason: str):
 
     def before():
         from . import backup
-        b = _backup_call(backup.create, home, v.id, root, folder_rel, reason, _clock(), exclude=v.exclude,
+        b = _backup_call(backup.create, home, v.id, root, folder_rel, reason, _clock(), exclude=config.effective_exclude(v),
                          limits=backup.LIMITS, keep=v.backup_keep, skip_files=[v.catalog_path or ""])
         return {"backup": b["id"]}
     return before
@@ -1272,7 +1275,7 @@ def backups_view(home, vault_id: str) -> dict:
 def backup_view(home, vault_id: str, backup_id: str) -> dict:
     from . import backup
     v = _vault(home, vault_id)
-    return _backup_call(backup.compare, home, v.id, backup_id, Path(v.path), exclude=v.exclude,
+    return _backup_call(backup.compare, home, v.id, backup_id, Path(v.path), exclude=config.effective_exclude(v),
                         skip_files=[v.catalog_path or ""])
 
 
@@ -1290,7 +1293,7 @@ def backup_now(home, vault_id: str, body, clock=None) -> dict:
     limits = (float("inf"), float("inf")) if force else backup.LIMITS
     try:
         return _backup_call(backup.create, home, v.id, Path(v.path), "", "von Hand", clock or _clock(),
-                            exclude=v.exclude, limits=limits, keep=v.backup_keep,
+                            exclude=config.effective_exclude(v), limits=limits, keep=v.backup_keep,
                             skip_files=[v.catalog_path or ""])
     except backup.BackupTooLarge as e:
         return {"ask": "too_large", "size": e.size, "count": e.count}

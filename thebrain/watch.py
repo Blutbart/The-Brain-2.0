@@ -11,7 +11,7 @@ import threading
 from pathlib import Path
 from typing import Callable
 
-from .config import load_registry
+from .config import effective_exclude, load_registry
 from .scan import scan_vault
 
 INTERVAL = 4.0
@@ -60,7 +60,7 @@ class Watcher:
                 self.pending.pop(v.id, None)
                 continue
             extra = [v.catalog_path] if v.catalog_path else []
-            s = self.sig(Path(v.path), v.exclude, extra)
+            s = self.sig(Path(v.path), effective_exclude(v), extra)
             known = self.indexed.get(v.id)
             if known is None:
                 self.indexed[v.id] = s  # erster Blick: der Kern liest beim Start ohnehin ein
