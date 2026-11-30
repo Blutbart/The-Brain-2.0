@@ -270,6 +270,12 @@ class AbnahmeStufe4Tests(unittest.TestCase):
             self.assertIn(part, planner)
 
 
+    def test_emblem_fits_box(self):
+        # Abnahme Stufe 6: hohe Figuren (Reaper) wurden oben abgeschnitten; jetzt messen und einpassen
+        js = (WEB / "app.js").read_text(encoding="utf-8")
+        self.assertIn("function emblemBounds(", js)
+        self.assertIn("const fit = emblemBounds(og, off.width, off.height);", js)
+
     def test_web_can_tick_tasks(self):
         pages = (WEB / "pages.js").read_text(encoding="utf-8")
         app = (WEB / "app.js").read_text(encoding="utf-8")

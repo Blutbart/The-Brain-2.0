@@ -143,6 +143,22 @@
     drawEmblem();
     renderProfile();
   }
+  // Ausdehnung der eigentlichen Figur (deutlich deckende Punkte), null wenn leer
+  function emblemBounds(g, w, h) {
+    const d = g.getImageData(0, 0, w, h).data;
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (d[(y * w + x) * 4 + 3] > 90) {  // weichen Schein dahinter nicht mitzählen
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          y1 = y;
+        }
+      }
+    }
+    return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+  }
   // Die Figur ist Schmuck: ruhig oben in der Seitenleiste (nicht in der Wolke; die Mitte gehört dem Tresor)
   function drawEmblem() {
     const box = $("tb-emblem");
@@ -152,10 +168,23 @@
       const w = box.clientWidth || 200, h = box.clientHeight || 90, dpr = window.devicePixelRatio || 1;
       const cv = el("canvas", { class: "side-emblem-fig" });
       cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
-      const g = cv.getContext("2d");
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
       const name = a.figure === "custom" ? "brain" : a.figure;
-      window.TBFigures.drawBox(name, g, w / 2, h / 2, Math.min(w * 0.62, h * 1.25), 2, D, a.glow, false);
+      // Erst auf eine hohe Hilfsfläche zeichnen, Ausdehnung messen und dann ganz in den Kasten einpassen:
+      // hohe Figuren (Reaper, Raumschiff) ragen sonst oben oder unten heraus
+      const off = document.createElement("canvas");
+      off.width = cv.width; off.height = cv.height * 3;
+      const og = off.getContext("2d");
+      og.setTransform(dpr, 0, 0, dpr, 0, 0);
+      window.TBFigures.drawBox(name, og, w / 2, h * 1.5, Math.min(w * 0.62, h * 1.25), 2, D, a.glow, false);
+      const fit = emblemBounds(og, off.width, off.height);
+      const g = cv.getContext("2d");
+      if (fit) {
+        const pad = 2 * dpr;
+        const sc = Math.min(1, (cv.height - 2 * pad) / fit.h, (cv.width - 2 * pad) / fit.w);
+        // ganze Hilfsfläche verkleinert übertragen (der weiche Schein darf über den Rand auslaufen)
+        const dx = cv.width / 2 - (fit.x + fit.w / 2) * sc, dy = cv.height / 2 - (fit.y + fit.h / 2) * sc;
+        g.drawImage(off, dx, dy, off.width * sc, off.height * sc);
+      }
       box.replaceChildren(cv);
     };
     if (a.figure === "custom") {
