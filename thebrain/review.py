@@ -35,8 +35,8 @@ def resolve(when, today: date):
 
 
 def due(db_path, today: date) -> dict:
-    """Überfällig, heute, demnächst (bis SOON_DAYS Tage). count = überfällig + heute."""
-    out = {"overdue": [], "today": [], "soon": [], "count": 0}
+    """Überfällig, heute, demnächst (bis SOON_DAYS Tage), später. count = überfällig + heute."""
+    out = {"overdue": [], "today": [], "soon": [], "later": [], "count": 0}
     con = _connect(db_path)
     if con is None:
         return out
@@ -56,6 +56,8 @@ def due(db_path, today: date) -> dict:
             out["today"].append(item)
         elif r <= last:
             out["soon"].append(item)
+        else:
+            out["later"].append(item)
     out["count"] = len(out["overdue"]) + len(out["today"])
     return out
 

@@ -33,6 +33,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(d["count"], 2)
         self.assertEqual(d["soon"][0]["review"], "2030-03-24")
         self.assertEqual(d["soon"][0]["title"], "Bald")
+        self.assertEqual([n["id"] for n in d["later"]], ["spaeter"])  # alle übrigen, damit nichts verschwindet
 
     def test_review_relative_dates_month_end(self):
         t = date(2030, 1, 31)

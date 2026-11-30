@@ -51,6 +51,7 @@ class MacFilesTests(unittest.TestCase):
                      'item("Im Editor öffnen", #selector(openInEditor), "e", [.command, .option])',
                      'item("Suchen in Notiz", #selector(findInNote), "f")',
                      'item("Wiedervorlage", #selector(openReview))', 'item("Sicherungen", #selector(openBackups))',
+                     'item("Waisen", #selector(openOrphans))',
                      'forKey: "pageZoom"'):
             self.assertIn(part, swift)
         smoke = (MAC / "smoke.sh").read_text(encoding="utf-8")

@@ -627,6 +627,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             item("Aufgaben", #selector(openTasks)),
             item("Zuletzt geändert", #selector(openRecent)),
             item("Sicherungen", #selector(openBackups)),
+            item("Waisen", #selector(openOrphans)),
             NSMenuItem.separator(),
             item("Schichten", #selector(show_layers), "1"),
             item("Wolke", #selector(show_cloud), "2"),
@@ -689,6 +690,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @objc private func openTasks() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/aufgaben')") }
     @objc private func openRecent() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/zuletzt')") }
     @objc private func openBackups() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/sicherungen')") }
+    @objc private func openOrphans() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/waisen')") }
 }
 
 // MARK: PDF-Text (ohne Fenster)

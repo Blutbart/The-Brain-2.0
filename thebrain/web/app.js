@@ -25,7 +25,7 @@
     counts: { review: 0, inbox: 0 }, // Zahlen im Menü der Seitenleiste
     update: null,        // Hinweis auf neue Version (GitHub), vom Kern höchstens einmal am Tag geprüft
   };
-  const APPEARANCE_DEFAULT = { theme: "system", figure: "brain", glow: "orange", style: "nebula", motion: true, counts: false, random: false, reading: "medium" };
+  const APPEARANCE_DEFAULT = { theme: "system", figure: "brain", glow: "orange", style: "nebula", motion: true, counts: false, random: false, reading: "medium", hidden: [] };
   const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
   const mqReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -269,15 +269,17 @@
     const btn = (ic, label, title, onclick, active, count, wide) => el("button", {
       type: "button", class: "quick-btn" + (active ? " active" : "") + (wide ? " wide" : ""), title, onclick,
     }, sideIcon(ic), el("span", {}, label), count ? el("span", { class: "q-count" }, String(count)) : null);
+    const hidden = new Set(appearance().hidden || []);
+    const show = (key, b) => hidden.has(key) ? null : b;
     box.replaceChildren(...[
-      btn("plus", "Erfassen", "Text oder Screenshot in den Posteingang (⌥⌘J). Zahl: Notizen im Posteingang", () => { location.hash = "#/erfassen"; }, r.view === "capture", S.counts.inbox),
-      btn("day", "Tagesnotiz", "Notiz für heute anlegen oder öffnen (⌘D)", dailyNote),
-      btn("bell", "Wiedervorlage", "Fällige Notizen: heute und überfällig", () => { location.hash = "#/wiedervorlage"; }, r.view === "review", S.counts.review, true),
-      btn("plan", "Vorplanung", "Vorhaben planen und Prompt erzeugen (⇧⌘P)", () => { location.hash = "#/vorplanung"; }, r.view === "plans" || r.view === "plan" || r.view === "prompt"),
-      btn("task", "Aufgaben", "Alle offenen „- [ ]“ im Tresor", () => { location.hash = "#/aufgaben"; }, r.view === "tasks"),
-      btn("history", "Geändert", "Zuletzt geänderte Notizen", () => { location.hash = "#/zuletzt"; }, r.view === "recent"),
-      btn("orphan", "Waisen", "Notizen ohne Verweis darauf", () => { location.hash = "#/waisen"; }, r.view === "orphans"),
-      btn("shield", "Sicherungen", "Stände vor Änderungen durch Claude Code, Vorher/Nachher", () => { location.hash = "#/sicherungen"; }, r.view === "backups"),
+      show("capture", btn("plus", "Erfassen", "Text oder Screenshot in den Posteingang (⌥⌘J). Zahl: Notizen im Posteingang", () => { location.hash = "#/erfassen"; }, r.view === "capture", S.counts.inbox)),
+      show("daily", btn("day", "Tagesnotiz", "Notiz für heute anlegen oder öffnen (⌘D)", dailyNote)),
+      show("review", btn("bell", "Wiedervorlage", "Übersicht der Notizen mit Wiedervorlage. Das Datum setzt du in der Notiz über den Knopf „Wiedervorlage“.", () => { location.hash = "#/wiedervorlage"; }, r.view === "review", S.counts.review, true)),
+      show("plans", btn("plan", "Vorplanung", "Vorhaben planen und Prompt erzeugen (⇧⌘P)", () => { location.hash = "#/vorplanung"; }, r.view === "plans" || r.view === "plan" || r.view === "prompt")),
+      show("tasks", btn("task", "Aufgaben", "Alle offenen „- [ ]“ im Tresor", () => { location.hash = "#/aufgaben"; }, r.view === "tasks")),
+      show("recent", btn("history", "Geändert", "Zuletzt geänderte Notizen", () => { location.hash = "#/zuletzt"; }, r.view === "recent")),
+      show("orphans", btn("orphan", "Waisen", "Notizen ohne Verweis darauf", () => { location.hash = "#/waisen"; }, r.view === "orphans")),
+      show("backups", btn("shield", "Sicherungen", "Stände vor Änderungen durch Claude Code, Vorher/Nachher", () => { location.hash = "#/sicherungen"; }, r.view === "backups")),
       appearance().random ? btn("dice", "Zufällig", "Zufällige Notiz öffnen (⇧⌘R)", randomNote) : null,
     ].filter(Boolean));
   }
@@ -927,7 +929,7 @@
   // --- Seiten der Stufe 5 (pages.js) ----------------------------------------------
   function pagesCtx() {
     return {
-      el, api, vpath, toast, errorBox, segmented, setCrumbs, copyText, shell, noteHref,
+      el, api, vpath, toast, errorBox, segmented, setCrumbs, copyText, shell, noteHref, onPage,
       vault: () => S.vaults.find((x) => x.id === S.active) || {},
       vaultId: S.active,
       refresh: () => refreshCounts(),
@@ -1367,6 +1369,18 @@
     const countsS = segmented([["on", "An"], ["off", "Aus"]], a.counts ? "on" : "off", (v) => setAppearance({ counts: v === "on" }), null, "Zahlen in der Wolke");
     const randomS = segmented([["on", "An"], ["off", "Aus"]], a.random ? "on" : "off",
       (v) => { setAppearance({ random: v === "on" }); renderQuick(); }, null, "Knopf „Zufällig“ in der Seitenleiste");
+    const SIDEBAR = [["capture", "Erfassen"], ["daily", "Tagesnotiz"], ["review", "Wiedervorlage"], ["plans", "Vorplanung"],
+      ["tasks", "Aufgaben"], ["recent", "Geändert"], ["orphans", "Waisen"], ["backups", "Sicherungen"]];
+    const sidebarChecks = el("div", { class: "check-grid" }, SIDEBAR.map(([key, text]) => {
+      const box = el("input", { type: "checkbox", checked: !(a.hidden || []).includes(key) });
+      box.addEventListener("change", () => {
+        const hidden = new Set(appearance().hidden || []);
+        if (box.checked) hidden.delete(key); else hidden.add(key);
+        setAppearance({ hidden: [...hidden].sort() });
+        renderQuick();
+      });
+      return el("label", { class: "check" }, box, el("span", {}, text));
+    }));
     const readingS = segmented([["small", "Klein"], ["medium", "Mittel"], ["large", "Groß"]], a.reading,
       (v) => setAppearance({ reading: v }), null, "Schriftgröße Lesetext");
     const motionS = segmented([["on", "An"], ["off", "Aus"]], a.motion ? "on" : "off", (v) => setAppearance({ motion: v === "on" }), null, "Bewegung");
@@ -1386,6 +1400,8 @@
       el("div", { class: "field" }, el("span", {}, "Stil der Wolke"), styleS.node),
       el("div", { class: "field" }, el("span", {}, "Zahlen in der Wolke"), countsS.node,
         el("small", {}, "Notizen je Bereich hinter dem Namen. Sie stehen auch in der Seitenleiste neben den Ordnern.")),
+      el("div", { class: "field" }, el("span", {}, "Knöpfe in der Seitenleiste"), sidebarChecks,
+        el("small", {}, "Ausgeblendete Seiten bleiben über das Menü „Gehe zu“ und die Tastenkürzel erreichbar.")),
       el("div", { class: "field" }, el("span", {}, "Knopf „Zufällig“ in der Seitenleiste"), randomS.node,
         el("small", {}, "Öffnet eine zufällige Notiz zum Wiederentdecken. Geht auch ohne Knopf: Menü „Gehe zu“ oder ⇧⌘R.")),
       el("div", { class: "field" }, el("span", {}, "Schriftgröße Lesetext"), readingS.node,

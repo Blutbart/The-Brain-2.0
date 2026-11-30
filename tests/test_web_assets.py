@@ -167,6 +167,10 @@ class AbnahmeStufe4Tests(unittest.TestCase):
         self.assertIn("random: false", app)  # Standard: aus
         self.assertIn('appearance().random ? btn("dice", "Zufällig"', app)
         self.assertIn('"Knopf „Zufällig“ in der Seitenleiste"', app)
+        # Abnahme Stufe 5: jeder Knopf der Seitenleiste lässt sich ausblenden
+        self.assertIn('"Knöpfe in der Seitenleiste"', app)
+        for key in ("capture", "daily", "review", "plans", "tasks", "recent", "orphans", "backups"):
+            self.assertIn(f'show("{key}", btn(', app)
         self.assertIn('e.key.toLowerCase() === "r") { e.preventDefault(); randomNote(); }', app)  # ⇧⌘R bleibt
 
     def test_a3_collapse_expand_all_remembered(self):

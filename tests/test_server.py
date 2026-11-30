@@ -350,7 +350,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(st, 409)
         st, res = self.c.json("GET", f"/api/v/{self.vid}/review")
         self.assertEqual(st, 200)
-        self.assertEqual(set(res), {"overdue", "today", "soon", "count"})
+        self.assertEqual(set(res), {"overdue", "today", "soon", "later", "count"})
 
     def test_update_route(self):
         calls = []

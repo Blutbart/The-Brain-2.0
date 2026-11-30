@@ -424,19 +424,25 @@ class StateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             home = Path(t)
             default = {"theme": "system", "figure": "brain", "glow": "orange", "style": "nebula", "motion": True,
-                       "counts": False, "random": False, "reading": "medium"}
+                       "counts": False, "random": False, "reading": "medium", "hidden": []}
             self.assertEqual(state.load_state(home)["appearance"], default)
             good = {"theme": "dark", "figure": "core", "glow": "blue", "style": "stars", "motion": False,
-                    "counts": True, "random": True, "reading": "large"}
+                    "counts": True, "random": True, "reading": "large", "hidden": ["orphans", "tasks"]}
             self.assertEqual(state.save_state(home, {"appearance": good})["appearance"], good)
             self.assertEqual(state.load_state(home)["appearance"], good)
-            bad = {"theme": "lila", "figure": "<script>", "glow": 3, "style": None, "motion": "ja", "counts": 1, "random": "ja", "reading": "riesig", "x": 1}
+            bad = {"theme": "lila", "figure": "<script>", "glow": 3, "style": None, "motion": "ja", "counts": 1, "random": "ja", "reading": "riesig", "hidden": "tasks", "x": 1}
             self.assertEqual(state.save_state(home, {"appearance": bad})["appearance"], default)
             self.assertEqual(state.save_state(home, {"appearance": "kaputt"})["appearance"], default)
             part = state.save_state(home, {"appearance": {"theme": "light"}})["appearance"]
             self.assertEqual(part, dict(default, theme="light"))
             for fig in ("ship", "brain", "reaper", "core", "custom"):
                 self.assertEqual(state.save_state(home, {"appearance": {"figure": fig}})["appearance"]["figure"], fig)
+
+    def test_state_hidden_sidebar_buttons(self):
+        with tempfile.TemporaryDirectory() as t:
+            home = Path(t)
+            a = state.save_state(home, {"appearance": {"hidden": ["tasks", "<x>", "tasks", 3, "backups"]}})["appearance"]
+            self.assertEqual(a["hidden"], ["backups", "tasks"])  # nur bekannte Knöpfe, sortiert, ohne Doppelte
 
     def test_state_profile_clean(self):
         with tempfile.TemporaryDirectory() as t:

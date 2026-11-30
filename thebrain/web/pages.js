@@ -184,22 +184,42 @@
         setTimeout(() => { review(view, ctx); ctx.refresh(); }, 1200); // nach dem Neu-Einlesen
       } catch (e) { status.textContent = e.message; }
     }
-    const group = (title, items, cls) => el("section", { class: "review-group " + cls },
+    // Je Notiz eine kleine Auswahl wie im Notizkopf: verschieben oder erledigen
+    function moveMenu(n) {
+      const pop = el("details", { class: "pop" }, el("summary", { class: "act-btn", title: "Neues Datum wählen" }, "Verschieben ▾"));
+      const item = (when, text, done) => el("button", { type: "button", class: "pop-item",
+        onclick: () => { pop.open = false; setTo(n.id, when, done); } }, text);
+      const date = el("input", { type: "date", class: "input", "aria-label": "Datum wählen", value: n.review || "" });
+      date.addEventListener("change", () => { if (date.value) { pop.open = false; setTo(n.id, date.value, "Neues Datum gesetzt."); } });
+      pop.append(el("div", { class: "pop-menu" },
+        item("morgen", "Morgen", "Auf morgen verschoben."), item("woche", "In 1 Woche", "Um eine Woche verschoben."),
+        item("monat", "In 1 Monat", "Um einen Monat verschoben."),
+        el("label", { class: "pop-item pop-date" }, el("span", {}, "Datum"), date)));
+      ctx.onPage(document, "click", (e) => { if (pop.open && !pop.contains(e.target)) pop.open = false; });
+      return pop;
+    }
+    const group = (title, items, cls, emptyText) => el("section", { class: "review-group " + cls },
       el("h2", {}, `${title} (${items.length})`),
       items.length ? el("ul", { class: "plain-list" }, items.map((n) => el("li", {},
         el("a", { href: noteHref(n.id), title: n.id }, n.title),
         el("span", { class: "muted" }, (n.folder ? n.folder + " · " : "") + fmtDate(n.review)),
-        el("button", { type: "button", class: "act-btn", onclick: () => setTo(n.id, "woche", "Um eine Woche verschoben.") }, "+1 Woche"),
+        moveMenu(n),
         el("button", { type: "button", class: "act-btn", onclick: () => setTo(n.id, "entfernen", "Erledigt.") }, "Erledigt"))))
-        : el("p", { class: "help" }, "Keine."));
+        : el("p", { class: "help" }, emptyText || "Keine."));
+    const total = d.overdue.length + d.today.length + d.soon.length + (d.later || []).length;
     view.replaceChildren(el("div", { class: "panel wide" },
       el("h1", {}, "Wiedervorlage"),
-      el("p", { class: "lead" }, "Notizen mit einem Datum im Kopf. Setzen über den Knopf „Wiedervorlage“ in einer Notiz."),
-      el("p", { class: "help" }, "„Erledigt“ entfernt die Zeile aus dem Kopf, „+1 Woche“ setzt das Datum auf heute in einer Woche. Vorher sichert die App die Notiz."),
+      el("p", { class: "lead" }, "Hier siehst du alle Notizen, die du dir wieder vorlegen lässt, nach Datum geordnet."),
+      el("ol", { class: "help steps" },
+        el("li", {}, "Neue Wiedervorlage: Notiz öffnen und oben im Notizkopf auf „Wiedervorlage“ klicken (Morgen, 1 Woche, 1 Monat oder Datum)."),
+        el("li", {}, "Ist der Tag da, steht die Notiz hier unter „Heute“, und die Zahl in der Seitenleiste zählt sie mit."),
+        el("li", {}, "„Erledigt“ nimmt das Datum wieder heraus, „Verschieben“ setzt ein neues. Vorher sichert die App die Notiz.")),
       status,
+      total ? null : el("p", { class: "help" }, "Noch keine Notiz mit Wiedervorlage."),
       group("Überfällig", d.overdue, "overdue"),
       group("Heute", d.today, "today"),
-      group("Demnächst (14 Tage)", d.soon, "soon")));
+      group("Demnächst (14 Tage)", d.soon, "soon"),
+      (d.later || []).length ? group("Später", d.later, "later") : null));
   }
 
   // --- Aufgaben (nur lesen) ---------------------------------------------------------

@@ -26,6 +26,8 @@ APPEARANCE = {
     "reading": ("medium", "small", "large"),  # Schriftgröße des Lesetexts
 }
 OVERVIEW_MODES = ("cloud", "layers", "list")
+# Knöpfe in der Seitenleiste, die man in den Einstellungen ausblenden kann
+SIDEBAR_BUTTONS = ("capture", "daily", "review", "plans", "tasks", "recent", "orphans", "backups")
 
 
 def _appearance(data) -> dict:
@@ -34,6 +36,8 @@ def _appearance(data) -> dict:
     out["motion"] = data["motion"] if isinstance(data.get("motion"), bool) else True
     out["counts"] = data["counts"] if isinstance(data.get("counts"), bool) else False  # Zahlen in der Wolke
     out["random"] = data["random"] if isinstance(data.get("random"), bool) else False  # Knopf „Zufällig“
+    hidden = data.get("hidden") if isinstance(data.get("hidden"), list) else []
+    out["hidden"] = sorted({h for h in hidden if isinstance(h, str) and h in SIDEBAR_BUTTONS})
     return out
 
 
