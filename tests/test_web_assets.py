@@ -140,6 +140,13 @@ class AbnahmeStufe4Tests(unittest.TestCase):
         self.assertNotIn("liest nur und ändert nichts", ov)
         self.assertIn("schreibt nur, wenn du es auslöst, und löscht nie", ov)
 
+    def test_a1_random_button_optional(self):
+        app = self.js()
+        self.assertIn("random: false", app)  # Standard: aus
+        self.assertIn('appearance().random ? btn("Zufällig"', app)
+        self.assertIn('"Knopf „Zufällig“ in der Seitenleiste"', app)
+        self.assertIn('e.key.toLowerCase() === "r") { e.preventDefault(); randomNote(); }', app)  # ⇧⌘R bleibt
+
 
 if __name__ == "__main__":
     unittest.main()

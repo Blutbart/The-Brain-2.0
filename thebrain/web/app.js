@@ -22,7 +22,7 @@
     gen: {},             // Tresor -> zuletzt gesehener Einlese-Lauf (für automatisches Neu-Einlesen)
     busy: false,         // true, solange eine Planung bearbeitet wird: dann nichts von außen neu zeichnen
   };
-  const APPEARANCE_DEFAULT = { theme: "system", figure: "brain", glow: "orange", style: "nebula", motion: true, counts: false };
+  const APPEARANCE_DEFAULT = { theme: "system", figure: "brain", glow: "orange", style: "nebula", motion: true, counts: false, random: false };
   const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
   const mqReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -238,7 +238,7 @@
     box.replaceChildren(
       btn("＋ Erfassen", "Text oder Screenshot in den Posteingang (⌥⌘J)", () => { location.hash = "#/erfassen"; }, r.view === "capture"),
       btn("Vorplanung", "Vorhaben planen und Prompt erzeugen", () => { location.hash = "#/vorplanung"; }, r.view === "plans" || r.view === "plan" || r.view === "prompt"),
-      btn("Zufällig", "Zufällige Notiz öffnen (⇧⌘R)", randomNote),
+      appearance().random ? btn("Zufällig", "Zufällige Notiz öffnen (⇧⌘R)", randomNote) : null,
       btn("Waisen", "Notizen ohne Verweis darauf", () => { location.hash = "#/waisen"; }, r.view === "orphans"));
   }
 
@@ -991,6 +991,8 @@
     const glowS = segmented([["orange", "Orange"], ["blue", "Blau"]], a.glow, (v) => { setAppearance({ glow: v }); drawPreviews(); }, null, "Leuchtfarbe");
     const styleS = segmented([["nebula", "Nebel"], ["stars", "Sternbild"]], a.style, (v) => setAppearance({ style: v }), null, "Stil");
     const countsS = segmented([["on", "An"], ["off", "Aus"]], a.counts ? "on" : "off", (v) => setAppearance({ counts: v === "on" }), null, "Zahlen in der Wolke");
+    const randomS = segmented([["on", "An"], ["off", "Aus"]], a.random ? "on" : "off",
+      (v) => { setAppearance({ random: v === "on" }); renderQuick(); }, null, "Knopf „Zufällig“ in der Seitenleiste");
     const motionS = segmented([["on", "An"], ["off", "Aus"]], a.motion ? "on" : "off", (v) => setAppearance({ motion: v === "on" }), null, "Bewegung");
 
     setView(el("div", { class: "panel" },
@@ -1007,6 +1009,8 @@
       el("div", { class: "field" }, el("span", {}, "Stil der Wolke"), styleS.node),
       el("div", { class: "field" }, el("span", {}, "Zahlen in der Wolke"), countsS.node,
         el("small", {}, "Notizen je Bereich hinter dem Namen. Sie stehen auch in der Seitenleiste neben den Ordnern.")),
+      el("div", { class: "field" }, el("span", {}, "Knopf „Zufällig“ in der Seitenleiste"), randomS.node,
+        el("small", {}, "Öffnet eine zufällige Notiz zum Wiederentdecken. Geht auch ohne Knopf: Menü „Gehe zu“ oder ⇧⌘R.")),
       el("div", { class: "field" }, el("span", {}, "Bewegung"), motionS.node,
         el("small", {}, mqReduce.matches
           ? "macOS ist auf „Bewegung reduzieren“ gestellt. Die Wolke bleibt deshalb ruhig."

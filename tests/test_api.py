@@ -393,13 +393,13 @@ class StateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             home = Path(t)
             default = {"theme": "system", "figure": "brain", "glow": "orange", "style": "nebula", "motion": True,
-                       "counts": False}
+                       "counts": False, "random": False}
             self.assertEqual(state.load_state(home)["appearance"], default)
             good = {"theme": "dark", "figure": "core", "glow": "blue", "style": "stars", "motion": False,
-                    "counts": True}
+                    "counts": True, "random": True}
             self.assertEqual(state.save_state(home, {"appearance": good})["appearance"], good)
             self.assertEqual(state.load_state(home)["appearance"], good)
-            bad = {"theme": "lila", "figure": "<script>", "glow": 3, "style": None, "motion": "ja", "counts": 1, "x": 1}
+            bad = {"theme": "lila", "figure": "<script>", "glow": 3, "style": None, "motion": "ja", "counts": 1, "random": "ja", "x": 1}
             self.assertEqual(state.save_state(home, {"appearance": bad})["appearance"], default)
             self.assertEqual(state.save_state(home, {"appearance": "kaputt"})["appearance"], default)
             part = state.save_state(home, {"appearance": {"theme": "light"}})["appearance"]
