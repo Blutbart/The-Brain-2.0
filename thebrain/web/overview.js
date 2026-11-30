@@ -70,6 +70,8 @@
     warn: [["path", { d: "M12 3l10 18H2z" }], ["path", { d: "M12 10v5M12 18v.5" }]],
     empty: [["rect", { x: 5, y: 3, width: 14, height: 18, rx: 2, "stroke-dasharray": "3 2" }]],
     cal: [["rect", { x: 3.5, y: 5, width: 17, height: 15, rx: 2 }], ["path", { d: "M3.5 10h17M8 3v4M16 3v4M8 14h2M12 14h2M8 17h2" }]],
+    // Hilfe
+    help: [["circle", { cx: 12, cy: 12, r: 9 }], ["path", { d: "M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.6.3-1 .8-1 1.5v.7M12 17v.5" }]],
   };
   function icon(name) {
     const s = document.createElementNS(svgNS, "svg");

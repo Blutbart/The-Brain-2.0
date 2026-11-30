@@ -250,6 +250,8 @@
         el("small", {}, upd ? "Neue Version " + S.update.version : "Profil & Darstellung")));
     const gear = $("tb-gear");
     if (gear && !gear.firstChild) gear.append(sideIcon("gear"));
+    const help = $("tb-help");
+    if (help && !help.firstChild) help.append(sideIcon("help"));
   }
   function setAppearance(changes) {
     S.ui.appearance = Object.assign(appearance(), changes);
@@ -464,6 +466,7 @@
     if (h.startsWith("#/einstellungen")) return { view: "settings" };
     if (h.startsWith("#/einrichtung/assistent")) return { view: "wizard" };
     if (h.startsWith("#/einrichtung")) return { view: "setup" };
+    if (h.startsWith("#/hilfe")) return { view: "help" };
     if (h.startsWith("#/waisen")) return { view: "orphans" };
     if (h.startsWith("#/pflege/widersprueche")) return { view: "conflicts" };
     if (h.startsWith("#/pruefung/")) {
@@ -536,13 +539,13 @@
     renderModeNav(r);
     setOutline([]);
     document.querySelectorAll(".side-link").forEach((a) => {
-      a.classList.toggle("active", (a.id === "tb-profile" && r.view === "appearance") ||
+      a.classList.toggle("active", (a.id === "tb-profile" && r.view === "appearance") || (a.id === "tb-help" && r.view === "help") ||
         (a.id === "tb-gear" && (r.view === "settings" || r.view === "promptSettings" || r.view === "claudeSettings" || r.view === "paperlessSettings" || r.view === "calendarSettings")));
     });
     if (r.view !== "home") stopOverview();
     S.onFolderPicked = null;
     S.previews = null;
-    if (!S.vaults.length && r.view !== "setup" && r.view !== "wizard") { location.replace("#/einrichtung"); return; }
+    if (!S.vaults.length && r.view !== "setup" && r.view !== "wizard" && r.view !== "help") { location.replace("#/einrichtung"); return; }
     if (r.view === "note") {
       if (S.current && S.current.id === r.id) {
         scrollToAnchor(r.anchor); scrollToLine(r.line); if (r.find) openFind(r.find);
@@ -553,6 +556,7 @@
     }
     S.current = null;
     renderTree();
+    if (r.view === "help") return showHelp();
     if (r.view === "orphans") return showOrphans();
     if (r.view === "care" || r.view === "conflicts" || r.view === "checkReport") return showCare(r);
     if (r.view === "comments") { setView(el("p", { class: "help" }, "Wird geladen …")); return window.TBComments.page($("tb-view"), commentsCtx(), r.status); }
@@ -1301,6 +1305,7 @@
     setView(el("div", { class: "panel" },
       el("h1", {}, S.vaults.length ? "Weiteren Tresor einbinden" : "Willkommen"),
       el("p", { class: "lead" }, "Wähle einen Ordner mit Markdown-Notizen. The Brain liest ihn ein und verändert dabei keine deiner Notizen."),
+      S.vaults.length ? null : el("p", { class: "help" }, "Neu hier? ", el("a", { href: "#/hilfe" }, "Was The Brain 2.0 ist und wie es arbeitet"), "."),
       el("label", { class: "field" }, el("span", {}, "Ordner"),
         shell ? el("div", { class: "row" }, path, el("button", {
           type: "button", class: "btn", onclick: () => shell.postMessage({ cmd: "pickFolder" }),
@@ -1313,6 +1318,14 @@
       el("p", { class: "help" }, "Der Einrichtungs-Assistent legt einen neuen Tresor mit Ordnerstruktur und CLAUDE.md an oder ergänzt einen vorhandenen Ordner. Vorhandenes bleibt unverändert."),
       el("a", { class: "btn", href: "#/einrichtung/assistent" }, "Einrichtungs-Assistent öffnen")));
     if (shell) path.addEventListener("click", () => shell.postMessage({ cmd: "pickFolder" }));
+  }
+
+  // --- Hilfe (help.js, Inhalt in hilfe.html) ------------------------------------------
+  function showHelp() {
+    document.title = "Hilfe – The Brain 2.0";
+    setCrumbs(["Hilfe"]);
+    setView(el("p", { class: "help" }, "Wird geladen …"));
+    return window.TBHelp.page($("tb-view"), $("tb-scroller")).catch((e) => setView(errorBox(e.message)));
   }
 
   // --- Einrichtungs-Assistent (setup.js) ----------------------------------------------

@@ -741,8 +741,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             item(appName, #selector(showMainWindow)),
         ])
         main.addItem(windowMenu)
+        let helpMenu = submenu("Hilfe", [
+            item("\(appName) Hilfe", #selector(openHelp), "?"),
+        ])
+        main.addItem(helpMenu)
         NSApp.mainMenu = main
         NSApp.windowsMenu = windowMenu.submenu
+        NSApp.helpMenu = helpMenu.submenu
     }
 
     @objc private func toggleLogin() {
@@ -764,6 +769,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @objc private func showMainWindow() { showWindow() }
     @objc private func addVault() { showWindow(); js("location.hash = '#/einrichtung'") }
     @objc private func newPlan() { showWindow(); js("window.TheBrain && window.TheBrain.newPlan && window.TheBrain.newPlan()") }
+    @objc private func openHelp() { showWindow(); js("location.hash = '#/hilfe'") }
     @objc private func openPlans() { showWindow(); js("location.hash = '#/vorplanung'") }
     @objc private func randomNote() { showWindow(); js("window.TheBrain && window.TheBrain.randomNote()") }
     @objc private func show_layers() { showWindow(); js("window.TheBrain && window.TheBrain.showOverview('layers')") }

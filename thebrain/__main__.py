@@ -28,6 +28,8 @@ def _build_parser() -> argparse.ArgumentParser:
     se = sub.add_parser("search", help="Im Tresor suchen")
     se.add_argument("id")
     se.add_argument("suchtext", nargs="+")
+    hl = sub.add_parser("hilfe", help="Hilfe als eigenständige HTML-Seite schreiben (zum Weitergeben)")
+    hl.add_argument("ziel", help="Zieldatei oder Ordner")
     sv = sub.add_parser("serve", help="Oberfläche über einen lokalen Webserver bereitstellen")
     sv.add_argument("--port", type=int, default=0)
     sv.add_argument("--open", action="store_true", help="im Standardbrowser öffnen")
@@ -73,6 +75,10 @@ def main(argv=None) -> int:
             if r.catalog.startswith("Konflikt"):
                 return 2
             return 1 if r.catalog.startswith("Fehler") else 0
+        if args.cmd == "hilfe":
+            from .hilfe import write_standalone
+            print(f"Hilfe geschrieben: {write_standalone(Path(args.ziel))}")
+            return 0
         if args.cmd == "serve":
             from .server import serve
             return serve(home, port=args.port, open_browser=args.open)

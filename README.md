@@ -124,6 +124,12 @@ Die App ändert in Paperless nichts und lädt nichts hoch. Ist der Server nicht 
 
 **Neue Kürzel**: ⌥⌘M Kommentieren, ⌘↩ Kommentar speichern. *Gehe zu → Pflege* und *Gehe zu → Kommentare*.
 
+## Hilfe
+
+Die Seite **Hilfe** erklärt Sinn, Ziel und Zweck der App für alle, die sie noch nicht kennen: Grundsätze, Ablauf, Kernaufgaben, Rolle der KI, Datenablage, erste Schritte, Kürzel, Begriffe und häufige Fragen. Sie öffnet über das Menü *Hilfe → The Brain 2.0 Hilfe* (⌘?), das Fragezeichen unten in der Seitenleiste oder den Hinweis auf der Willkommensseite und funktioniert ohne Internet.
+
+Der Inhalt steht nur in `thebrain/web/hilfe.html` und `hilfe.css`. Zum Weitergeben schreibt `python3 -m thebrain hilfe <ordner-oder-datei>` daraus eine einzelne HTML-Datei, die in jedem Browser läuft.
+
 ## Überblick
 
 Die Startseite zeigt den Tresor in drei Ansichten, umschaltbar oben rechts. Die zuletzt gewählte Ansicht merkt sich die App.
@@ -173,6 +179,7 @@ PY="/Applications/The Brain 2.0.app/Contents/Resources/python/bin/python3"
 "$PY" -I -m thebrain index <id>                              # einlesen, Landkarte, Suche, Katalog erzeugen
 "$PY" -I -m thebrain search <id> <suchtext>                  # im Tresor suchen
 "$PY" -I -m thebrain serve --open                            # Oberfläche im Browser (zum Entwickeln)
+"$PY" -I -m thebrain hilfe ~/Desktop                         # Hilfe als eigenständige HTML-Seite schreiben
 ```
 
 Aus dem Quellordner geht es genauso mit `python3 -m thebrain …` (Python 3.11 oder neuer). Die Kennung (`<id>`) entsteht aus dem Namen: aus „AI OS“ wird `ai-os`.
