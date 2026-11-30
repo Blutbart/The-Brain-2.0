@@ -672,6 +672,28 @@ class SmallFeatureTests2(unittest.TestCase):
                 api.task_done(self.home, self.vid, bad)
             self.assertEqual(cm.exception.status, 400)
 
+    def test_task_open_backs_up_first(self):
+        from thebrain import backup
+        before = (self.root / "a.md").read_bytes()
+        v = api.tasks_view(self.home, self.vid, done=True)
+        self.assertEqual((v["count"], v["done"]), (1, True))
+        g = v["groups"][0]
+        self.assertEqual(g["tasks"], [{"line": 6, "text": "fertig"}])
+        res = api.task_open(self.home, self.vid, {"id": "a", "line": 6, "text": "fertig", "fp": g["fp"]})
+        self.assertEqual((self.root / "a.md").read_bytes(), before.replace(b"- [x] fertig", b"- [ ] fertig"))
+        bs = backup.list_backups(self.home, self.vid)
+        self.assertEqual(len(bs), 1)
+        self.assertEqual(bs[0]["reason"], "vor Aufgabe wieder öffnen")
+        saved = backup.backup_dir(self.home, self.vid, bs[0]["id"]) / "dateien" / "a.md"
+        self.assertEqual(saved.read_bytes(), before)
+        self.assertEqual(res["backup"], bs[0]["id"])
+        self.assertEqual(api.tasks_view(self.home, self.vid, done=True)["count"], 0)
+        self.assertEqual(api.tasks_view(self.home, self.vid)["count"], 4)
+        with self.assertRaises(api.ApiError) as cm:
+            api.task_open(self.home, self.vid, {"id": "a", "line": 6, "text": "fertig", "fp": res["fp"]})
+        self.assertEqual(cm.exception.status, 409)
+        self.assertEqual(len(backup.list_backups(self.home, self.vid)), 1)
+
     def test_peek_strips_header(self):
         p = api.peek_view(self.home, self.vid, "lang")
         self.assertEqual(p["title"], "Überschrift")
@@ -695,3 +717,41 @@ class SmallFeatureTests2(unittest.TestCase):
         self.assertEqual(r["notes"][0]["mtime"], 1_000_000 + 3 * 86_400)
         self.assertEqual(api.recent_view(self.home, self.vid, "unsinn", now=now)["days"], 7)
         self.assertEqual(api.recent_view(self.home, self.vid, "30", now=now)["days"], 30)
+
+
+@unittest.skipUnless(fts5_available(), "SQLite ohne FTS5")
+class SuggestTargetTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name) / "home"
+        self.root = make_vault(Path(self.tmp.name) / "Tresor", {
+            "Posteingang/Notiz.md": "---\nquelle: x\n---\n# Zaunlatten\n\nDie Zaunlatten für den Gartenzaun sind bestellt.\n",
+            "Posteingang/Andere.md": "# Zaunlatten auch\nZaunlatten Gartenzaun noch einmal.\n",
+            "Posteingang/Leer.md": "",
+            "wiki/Garten.md": "# Garten\nDer Gartenzaun bekommt neue Zaunlatten.\n",
+            "wiki/Zaun.md": "# Zaun\nGartenzaun streichen.\n",
+            "wiki/Haus.md": "# Haus\nDas Dach ist neu.\n",
+        })
+        self.vid = api.add_vault(self.home, str(self.root), catalog=False)["id"]
+        api.reindex(self.home, self.vid, force=True)
+
+    def test_suggest_target_excludes_inbox(self):
+        res = api.suggest_target(self.home, self.vid, "Posteingang/Notiz")
+        self.assertTrue(res["inbox"])
+        ids = [n["id"] for n in res["notes"]]
+        self.assertEqual(ids[0], "wiki/Garten")
+        self.assertIn("wiki/Zaun", ids)
+        self.assertNotIn("wiki/Haus", ids)
+        self.assertFalse(any(i.startswith("Posteingang/") for i in ids))
+        self.assertLessEqual(len(ids), 3)
+        self.assertEqual(res["text"], "# Zaunlatten\n\nDie Zaunlatten für den Gartenzaun sind bestellt.")
+        self.assertNotIn("quelle", res["text"])
+        # außerhalb des Posteingangs gibt es keine Vorschläge
+        self.assertEqual(api.suggest_target(self.home, self.vid, "wiki/Garten")["notes"], [])
+
+    def test_suggest_target_empty_note(self):
+        res = api.suggest_target(self.home, self.vid, "Posteingang/Leer")
+        self.assertEqual((res["inbox"], res["notes"], res["text"]), (True, [], ""))
+        with self.assertRaises(api.ApiError):
+            api.suggest_target(self.home, self.vid, "Posteingang/Fehlt")

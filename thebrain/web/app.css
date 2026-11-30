@@ -1040,3 +1040,4 @@ mark.find-hit.current { background: var(--c-orange); color: #fff; }
 .check-side blockquote { margin: 6px 0 2px; padding-left: 10px; border-left: 3px solid var(--c-orange); overflow-wrap: anywhere; }
 .check-state { color: var(--muted); font-size: 13px; }
 .check-failed > summary { cursor: pointer; color: var(--c-red); }
+.note-fits { margin: 2px 0 10px; font-size: 13px; }

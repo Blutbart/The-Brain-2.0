@@ -236,29 +236,51 @@
     }
   }
 
-  async function tasks(view, ctx) {
+  // K1: erledigte Aufgabe wieder öffnen („[x]“ → „[ ]“), vorher gesichert
+  async function taskOpen(ctx, note, t, box, onDone) {
+    box.disabled = true;
+    try {
+      const r = await ctx.api("POST", ctx.vpath("task/open"), { id: note.id, line: t.line, text: t.text, fp: note.fp });
+      note.fp = r.fp;
+      onDone();
+      if (ctx.undoToast) ctx.undoToast("Wieder offen. Vorher gesichert.", r); else ctx.toast("Wieder offen. Die Notiz wurde vorher gesichert.");
+    } catch (e) {
+      box.checked = true;
+      box.disabled = false;
+      ctx.toast(e.status === 409 ? "Die Notiz wurde inzwischen geändert. Bitte neu laden." : e.message);
+    }
+  }
+
+  async function tasks(view, ctx, showDone) {
     const { el, api, vpath, errorBox, noteHref } = ctx;
     ctx.setCrumbs(["Aufgaben"]);
     document.title = "Aufgaben – The Brain 2.0";
     let d;
-    try { d = await api("GET", vpath("tasks")); } catch (e) { view.replaceChildren(errorBox(e.message, e.status === 409)); return; }
+    try { d = await api("GET", vpath("tasks" + (showDone ? "?done=1" : ""))); } catch (e) { view.replaceChildren(errorBox(e.message, e.status === 409)); return; }
     const href = (id, text) => noteHref(id) + "?f=" + enc(text);
     const row = (g, t) => {
-      const li = el("li", {});
-      const box = el("input", { type: "checkbox", class: "task-check", "aria-label": "Erledigt: " + t.text,
-        title: "Abhaken: setzt „[x]“ in der Datei (vorher gesichert)" });
+      const li = el("li", { class: showDone ? "done" : null });
+      const box = el("input", { type: "checkbox", class: "task-check", checked: showDone ? true : null,
+        "aria-label": (showDone ? "Wieder öffnen: " : "Erledigt: ") + t.text,
+        title: showDone ? "Wieder öffnen: setzt „[ ]“ in der Datei (vorher gesichert)" : "Abhaken: setzt „[x]“ in der Datei (vorher gesichert)" });
       box.addEventListener("change", () => {
-        if (box.checked) taskDone(ctx, g, t, box, () => { li.classList.add("done"); if (ctx.refresh) ctx.refresh(); });
+        if (!showDone && box.checked) taskDone(ctx, g, t, box, () => { li.classList.add("done"); if (ctx.refresh) ctx.refresh(); });
+        if (showDone && !box.checked) taskOpen(ctx, g, t, box, () => { li.classList.remove("done"); if (ctx.refresh) ctx.refresh(); });
       });
       li.append(box, el("a", { href: href(g.id, t.text) }, t.text), el("span", { class: "muted" }, "Zeile " + t.line));
       return li;
     };
+    const toggle = el("input", { type: "checkbox", checked: showDone ? true : null });
+    toggle.addEventListener("change", () => tasks(view, ctx, toggle.checked));
     view.replaceChildren(el("div", { class: "panel wide" },
       el("h1", {}, "Aufgaben"),
-      el("p", { class: "lead" }, d.count
-        ? `${fmtNum(d.count)} offene Aufgaben („- [ ]“) in ${fmtNum(d.groups.length)} Notizen.`
-        : "Keine offenen Aufgaben („- [ ]“) im Tresor."),
-      el("p", { class: "help" }, "Kästchen anklicken hakt die Aufgabe ab: In der Datei wird aus „[ ]“ ein „[x]“, sonst bleibt alles gleich. Vorher legt die App eine Sicherung an. Ein Klick auf den Text springt zur Stelle."),
+      el("p", { class: "lead" }, showDone
+        ? (d.count ? `${fmtNum(d.count)} erledigte Aufgaben („- [x]“) in ${fmtNum(d.groups.length)} Notizen.` : "Keine erledigten Aufgaben („- [x]“) im Tresor.")
+        : (d.count ? `${fmtNum(d.count)} offene Aufgaben („- [ ]“) in ${fmtNum(d.groups.length)} Notizen.` : "Keine offenen Aufgaben („- [ ]“) im Tresor.")),
+      el("label", { class: "check" }, toggle, el("span", {}, "Erledigte zeigen")),
+      el("p", { class: "help" }, showDone
+        ? "Häkchen entfernen öffnet die Aufgabe wieder: In der Datei wird aus „[x]“ ein „[ ]“, sonst bleibt alles gleich. Vorher legt die App eine Sicherung an."
+        : "Kästchen anklicken hakt die Aufgabe ab: In der Datei wird aus „[ ]“ ein „[x]“, sonst bleibt alles gleich. Vorher legt die App eine Sicherung an. Ein Klick auf den Text springt zur Stelle."),
       d.groups.map((g) => el("section", { class: "task-group" },
         el("h2", {}, el("a", { href: noteHref(g.id), title: g.id }, g.title),
           g.folder ? el("span", { class: "muted" }, " " + g.folder) : null),

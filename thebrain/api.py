@@ -1444,24 +1444,33 @@ def daily_note(home, vault_id: str, now=None) -> dict:
 
 
 # --- Aufgaben, Verweis-Vorschau, Zuletzt geändert ------------------------------------------
-def tasks_view(home, vault_id: str) -> dict:
+def tasks_view(home, vault_id: str, done: bool = False) -> dict:
+    """Offene Aufgaben je Notiz, mit done=True die erledigten (K1: „Erledigte zeigen“)."""
     from .store import open_tasks
-    _vault(home, vault_id)
+    v = _vault(home, vault_id)
     db = _require_index(home, vault_id)
     groups: dict = {}
-    v = _vault(home, vault_id)
-    for nid, title, line, text in open_tasks(db):
+    for nid, title, line, text in open_tasks(db, done=done):
         g = groups.setdefault(nid, {"id": nid, "title": title, "folder": posixpath.dirname(nid), "tasks": []})
         g["tasks"].append({"line": line, "text": text})
     for g in groups.values():  # Fingerabdruck zum Abhaken
         meta = note_meta(db, g["id"])
         g["fp"] = _note_fp(v, meta["path"]) if meta else ""
     out = sorted(groups.values(), key=lambda g: (sort_key(g["id"]), g["id"]))
-    return {"groups": out, "count": sum(len(g["tasks"]) for g in out)}
+    return {"groups": out, "count": sum(len(g["tasks"]) for g in out), "done": done}
 
 
 def task_done(home, vault_id: str, body, clock=None) -> dict:
     """Body: {"id": Notiz, "line": Zeile ab 1, "text": Aufgabentext, "fp": Fingerabdruck}. Vorher Einzelsicherung."""
+    return _task_set(home, vault_id, body, clock, True)
+
+
+def task_open(home, vault_id: str, body, clock=None) -> dict:
+    """K1: erledigte Aufgabe wieder öffnen („[x]“ → „[ ]“). Gleicher Body, vorher Einzelsicherung."""
+    return _task_set(home, vault_id, body, clock, False)
+
+
+def _task_set(home, vault_id: str, body, clock, done: bool) -> dict:
     from . import backup, vaultwrite
     if (not isinstance(body, dict) or not isinstance(body.get("id"), str) or not isinstance(body.get("text"), str)
             or not isinstance(body.get("fp"), str) or isinstance(body.get("line"), bool)
@@ -1473,10 +1482,46 @@ def task_done(home, vault_id: str, body, clock=None) -> dict:
     p = _disk_path(root, meta["path"])
     if p is None or _note_fp(v, meta["path"]) != body["fp"]:
         raise ApiError(409, "Die Datei wurde inzwischen geändert.")
-    b = _backup_call(backup.create_single, home, v.id, root, meta["path"], "vor Aufgabe erledigt", clock or _clock())
-    fp = _backup_call(vaultwrite.set_task_done, root, meta["path"], body["line"], body["text"], body["fp"])
+    from .note import done_tasks, open_tasks
+    try:
+        body_text = p.read_bytes().decode("utf-8", errors="replace").lstrip("\ufeff")
+    except OSError as e:
+        raise ApiError(500, f"Dateifehler: {e.strerror or e}") from None
+    if (body["line"], " ".join(body["text"].split())) not in (open_tasks(body_text) if done else done_tasks(body_text)):
+        raise ApiError(409, "Die Aufgabe steht nicht mehr in dieser Zeile.")  # vor der Sicherung prüfen
+    reason = "vor Aufgabe erledigt" if done else "vor Aufgabe wieder öffnen"
+    b = _backup_call(backup.create_single, home, v.id, root, meta["path"], reason, clock or _clock())
+    fn = vaultwrite.set_task_done if done else vaultwrite.set_task_open
+    fp = _backup_call(fn, root, meta["path"], body["line"], body["text"], body["fp"])
     reindex(home, vault_id, force=True)
     return {"fp": fp, "line": body["line"], "backup": b["id"], "path": meta["path"]}
+
+
+# --- K7: passende Zielnotiz für eine Notiz im Posteingang (ohne KI) ------------------------------
+SUGGEST_MAX = 3
+SUGGEST_TEXT_MAX = 10_000
+
+
+def suggest_target(home, vault_id: str, note_id: str) -> dict:
+    """Bis zu 3 Notizen außerhalb des Posteingangs mit den meisten gemeinsamen seltenen Wörtern, dazu der Text der
+    Notiz ohne Kopf (höchstens 10.000 Zeichen) zum Vorausfüllen des Eintrags."""
+    from . import check
+    v = _vault(home, vault_id)
+    db, meta, note = _read_note(home, vault_id, note_id)
+    inbox = v.inbox_dir.rstrip("/") + "/"
+    text = (note.body or "").strip()
+    out = {"inbox": meta["path"].startswith(inbox), "text": text[:SUGGEST_TEXT_MAX],
+           "cut": len(text) > SUGGEST_TEXT_MAX, "notes": []}
+    if not out["inbox"]:
+        return out
+    words = check.rarest_words(db, (note.title or "") + " " + text[:SUGGEST_TEXT_MAX])
+    for nid, title in check.similar_notes(db, words, 30):
+        if nid == note.id or (nid + "/").startswith(inbox) or nid.startswith(inbox):
+            continue
+        out["notes"].append({"id": nid, "title": title, "folder": posixpath.dirname(nid)})
+        if len(out["notes"]) >= SUGGEST_MAX:
+            break
+    return out
 
 
 PEEK_CHARS = 300

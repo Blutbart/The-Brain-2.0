@@ -412,6 +412,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.comment_add(home, vid, self._body()))
             elif sub.startswith("comments/k-") and m == "PUT":
                 return self._json(200, api.comment_update(home, vid, sub[len("comments/"):], self._body()))
+            elif sub == "task/open" and m == "POST":
+                return self._json(200, api.task_open(home, vid, self._body()))
             elif sub == "task/done" and m == "POST":
                 return self._json(200, api.task_done(home, vid, self._body()))
             elif sub == "review" and m == "POST":
@@ -466,7 +468,9 @@ class Handler(BaseHTTPRequestHandler):
                 if sub == "care/conflicts":
                     return self._json(200, api.care_conflicts(home, vid))
                 if sub == "tasks":
-                    return self._json(200, api.tasks_view(home, vid))
+                    return self._json(200, api.tasks_view(home, vid, done=q("done") == "1"))
+                if sub == "suggest-target":
+                    return self._json(200, api.suggest_target(home, vid, q("note")))
                 if sub == "peek":
                     return self._json(200, api.peek_view(home, vid, q("id")))
                 if sub == "recent":

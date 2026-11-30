@@ -147,6 +147,31 @@ class HeaderFieldTests(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad):
                 vw.set_task_done(self.root, "n.md", bad[0], bad[1], vw.fingerprint(self.root / "n.md"))
 
+    def test_task_open_one_char(self):
+        src = "\ufeff# A\r\n- [x] eins\r\n  * [ ] offen\r\nEnde".encode("utf-8")
+        fp = self.put(src)
+        new_fp = vw.set_task_open(self.root, "n.md", 2, "eins", fp)
+        out = self.get()
+        self.assertEqual(out, src.replace(b"- [x] eins", b"- [ ] eins"))
+        self.assertEqual(sum(1 for a, b in zip(src, out) if a != b), 1)
+        self.assertEqual(new_fp, vw.fingerprint(self.root / "n.md"))
+
+    def test_task_open_upper_x(self):
+        src = b"# A\n1. [X]   gro\xc3\x9f  geschrieben\n"
+        fp = self.put(src)
+        vw.set_task_open(self.root, "n.md", 2, "gro\u00df geschrieben", fp)
+        self.assertEqual(self.get(), b"# A\n1. [ ]   gro\xc3\x9f  geschrieben\n")
+
+    def test_task_open_conflict(self):
+        src = b"# A\n- [ ] offen\n- [x] fertig\n```\n- [x] Code\n```\n"
+        fp = self.put(src)
+        for line, text in ((2, "offen"), (3, "offen"), (5, "Code"), (3, "fertig!"), (9, "fertig")):
+            with self.assertRaises(vw.WriteConflict, msg=(line, text)):
+                vw.set_task_open(self.root, "n.md", line, text, fp)
+        with self.assertRaises(vw.WriteConflict):
+            vw.set_task_open(self.root, "n.md", 3, "fertig", "1-2-alt")
+        self.assertEqual(self.get(), src)
+
     def test_set_field_adds_header(self):
         fp = self.put(b"# Titel\nText")
         vw.set_header_field(self.root, "n.md", "wiedervorlage", "2030-02-03", fp)

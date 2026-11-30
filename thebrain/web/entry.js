@@ -152,7 +152,12 @@
       status, result);
     return {
       node,
-      open() { node.hidden = false; text.focus(); },
+      // K7: mit Text aus dem Posteingang vorausfüllen (nur wenn das Feld leer ist)
+      open(prefill) {
+        node.hidden = false;
+        if (typeof prefill === "string" && prefill && !text.value.trim()) text.value = prefill;
+        text.focus();
+      },
       toggle() { if (node.hidden) this.open(); else close(); },
       close,
     };

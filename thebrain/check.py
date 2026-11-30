@@ -232,6 +232,38 @@ def rare_words(db, note_id: str, k: int = RARE_WORDS) -> list:
     return [w for _, w in scored[:k]]
 
 
+def rarest_words(db, text: str, k: int = RARE_WORDS, scan: int = 300) -> list:
+    """Die k seltensten Wörter eines Textes (mindestens 2 Notizen haben sie; die ersten `scan` verschiedenen Wörter)."""
+    words = []
+    for w in _WORD.findall(_nfc(text).casefold()):
+        if len(w) >= 4 and not w.isdigit() and "_" not in w and w not in words:
+            words.append(w)
+            if len(words) >= scan:
+                break
+    con = connect(db)
+    if con is None or not words:
+        return []
+    try:
+        scored = [(n, w) for w in words if (n := _fts_count(con, w)) >= 2]
+    finally:
+        con.close()
+    scored.sort()
+    return [w for _, w in scored[:k]]
+
+
+def similar_notes(db, words: list, limit: int = 20, cluster: str = None) -> list:
+    """Notizen mit diesen Wörtern, beste zuerst (bm25): [(id, title)]."""
+    if not words:
+        return []
+    q = " OR ".join(f'"{w}"' for w in words)
+    sql = "SELECT f.id, n.title FROM notes_fts f JOIN notes n ON n.id = f.id WHERE notes_fts MATCH ?"
+    args = [q]
+    if cluster is not None:
+        sql += " AND n.cluster = ?"
+        args.append(cluster)
+    return _rows(db, sql + " ORDER BY bm25(notes_fts), f.id LIMIT ?", (*args, limit))
+
+
 def partners(db, note_id: str, k: int = PARTNERS) -> list:
     """Bis zu k Partner [{id, path, title, why: link|cluster}]. Ohne Notizen über 100 KB und typ: vorplanung.
     (Der Kommentar-Ordner ist schon nicht im Index.)"""
@@ -259,18 +291,10 @@ def partners(db, note_id: str, k: int = PARTNERS) -> list:
                 break
             take(nid, "link")
         words = rare_words(db, note_id) if len(out) < k else []
-        if words:
-            q = " OR ".join(f'"{w}"' for w in words)
-            try:
-                rows = con.execute(
-                    "SELECT f.id FROM notes_fts f JOIN notes n ON n.id = f.id WHERE notes_fts MATCH ? "
-                    "AND n.cluster = ? ORDER BY bm25(notes_fts), f.id LIMIT 50", (q, info[note_id][2])).fetchall()
-            except sqlite3.Error:
-                rows = []
-            for (nid,) in rows:
-                if len(out) >= k:
-                    break
-                take(nid, "cluster")
+        for nid, _ in similar_notes(db, words, 50, info[note_id][2]):
+            if len(out) >= k:
+                break
+            take(nid, "cluster")
     finally:
         con.close()
     return out

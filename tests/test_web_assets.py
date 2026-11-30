@@ -145,6 +145,15 @@ class WebAssetTests(unittest.TestCase):
                               "_Als Kommentar übernommen_\n\n1 Funde ohne Beleg verworfen.\n"
                               "Fehlgeschlagen: wiki/X.md – Zeitüberschreitung\n")
 
+    def test_web_has_task_open_and_fits(self):
+        pages = (WEB / "pages.js").read_text(encoding="utf-8")
+        for part in ('vpath("task/open")', "Erledigte zeigen", '"tasks" + (showDone ? "?done=1" : "")'):
+            self.assertIn(part, pages)
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        self.assertIn('vpath("suggest-target?note="', app)
+        self.assertIn('"Passt zu: "', app)
+        self.assertIn("open(prefill)", (WEB / "entry.js").read_text(encoding="utf-8"))
+
     def test_web_has_revise_panel(self):
         js = (WEB / "comments.js").read_text(encoding="utf-8")
         for part in ('vpath("revise/propose")', 'vpath("revise/accept")', 'vpath("revise/cancel")', 'vpath("revise/handoff")',

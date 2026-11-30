@@ -248,6 +248,7 @@ def set_header_field(root: Path, rel: str, key: str, value, expected: str) -> st
 
 
 _TASK_BOX = re.compile(r"^(\s*(?:[-*+]|\d+[.)])\s+\[) \]")
+_TASK_BOX_DONE = re.compile(r"^(\s*(?:[-*+]|\d+[.)])\s+\[)[xX]\]")
 
 
 def set_task_done(root: Path, rel: str, line: int, text: str, expected: str) -> str:
@@ -255,7 +256,16 @@ def set_task_done(root: Path, rel: str, line: int, text: str, expected: str) -> 
 
     Nur, wenn dort noch genau diese Aufgabe steht (gleicher Text, nicht in einem Code-Block) und der
     Fingerabdruck passt. Liefert den neuen Fingerabdruck."""
-    from .note import open_tasks
+    return _set_task(root, rel, line, text, expected, True)
+
+
+def set_task_open(root: Path, rel: str, line: int, text: str, expected: str) -> str:
+    """Öffnet die erledigte Aufgabe in Zeile `line` wieder (K1): „[x]“ oder „[X]“ wird „[ ]“, ein Zeichen."""
+    return _set_task(root, rel, line, text, expected, False)
+
+
+def _set_task(root: Path, rel: str, line: int, text: str, expected: str, done: bool) -> str:
+    from .note import done_tasks, open_tasks
     if isinstance(line, bool) or not isinstance(line, int) or line < 1:
         raise ValueError("Ungültige Zeile.")
     if not isinstance(text, str) or not text.strip():
@@ -273,14 +283,14 @@ def set_task_done(root: Path, rel: str, line: int, text: str, expected: str) -> 
     except UnicodeDecodeError:
         raise ValueError("Die Notiz ist nicht in UTF-8 gespeichert.") from None
     want = " ".join(text.split())
-    if (line, want) not in open_tasks(body):
+    if (line, want) not in (open_tasks(body) if done else done_tasks(body)):
         raise WriteConflict("Die Aufgabe steht nicht mehr in dieser Zeile.")
     lines = _split_lines(body)
-    m = _TASK_BOX.match(lines[line - 1])
+    m = (_TASK_BOX if done else _TASK_BOX_DONE).match(lines[line - 1])
     if not m:
         raise WriteConflict("Die Aufgabe steht nicht mehr in dieser Zeile.")
     pos = m.end(1)
-    lines[line - 1] = lines[line - 1][:pos] + "x" + lines[line - 1][pos + 1:]
+    lines[line - 1] = lines[line - 1][:pos] + ("x" if done else " ") + lines[line - 1][pos + 1:]
     return replace_file(root, rel, bom + "".join(lines).encode("utf-8"), expected)
 
 

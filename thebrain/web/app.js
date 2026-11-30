@@ -648,6 +648,23 @@
     actions.append(S.comments.addBtn, S.comments.count);
     // Eintrag-Feld (Stufe 6): KI schlägt nur Einfügungen vor, geschrieben wird erst nach „Übernehmen“
     S.entry = window.TBEntry.panel(entryCtx(), n, () => { S.current = null; showNote(n.id); });
+    if (S.prefill && S.prefill.target === n.id) {
+      const pre = S.prefill;
+      S.prefill = null;
+      setTimeout(() => { S.entry.open(pre.text); S.entry.node.scrollIntoView({ block: "nearest" }); }, 0);
+    }
+    // K7: Notiz im Posteingang → bis zu drei passende Zielnotizen, Eintrag dort vorausgefüllt
+    const fits = el("div", { class: "note-fits", hidden: true });
+    const inbox = ((S.vaults.find((x) => x.id === S.active) || {}).inbox_dir || "Posteingang").replace(/\/+$/, "") + "/";
+    if (n.path.startsWith(inbox)) {
+      api("GET", vpath("suggest-target?note=" + encodeURIComponent(n.id))).then((r) => {
+        if (!r.notes.length || !fits.isConnected) return;
+        fits.hidden = false;
+        fits.replaceChildren(el("span", { class: "muted" }, "Passt zu: "), ...r.notes.flatMap((t, i) => [i ? " · " : "",
+          el("a", { href: noteHref(t.id), title: "Öffnet „" + t.title + "“ mit diesem Text im Eintragsfeld" + (r.cut ? " (gekürzt auf 10.000 Zeichen)" : ""),
+            onclick: () => { S.prefill = { target: t.id, text: r.text }; } }, t.title)]));
+      }).catch(() => {});
+    }
     const staleHint = window.TBCare.staleText(n, new Date());
     const meta = el("div", { class: "note-meta" },
       staleHint ? el("span", { class: "chip stale", title: `Feld „${n.updated_field}“: ${window.TBPages.fmtDate(n.updated)}. Frist ${n.stale_months} Monate.` }, staleHint) : null,
@@ -662,7 +679,7 @@
     const back = el("section", { class: "backlinks" },
       el("h2", {}, n.backlinks.length ? "Verweise auf diese Notiz (" + n.backlinks.length + ")" : "Keine Verweise auf diese Notiz"),
       n.backlinks.length ? el("ul", {}, n.backlinks.map((b) => el("li", {}, el("a", { href: noteHref(b.id) }, b.title)))) : null);
-    setView(el("article", { class: "note" }, el("h1", { class: "note-title" }, n.title), actions, checkBox, S.entry.node, S.comments.node, meta, props, content, back));
+    setView(el("article", { class: "note" }, el("h1", { class: "note-title" }, n.title), actions, fits, checkBox, S.entry.node, S.comments.node, meta, props, content, back));
     setOutline(n.headings);
     scrollToAnchor(anchor);
     scrollToLine(line);
