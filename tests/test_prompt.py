@@ -340,6 +340,23 @@ class PromptRouteTests(unittest.TestCase):
         st, _ = self.c.json("POST", url, {"prompt": "Los", "target": "project"})
         self.assertEqual(st, 404)
 
+    def test_handoff_finds_project_with_other_name(self):
+        # Abnahme A12: Projektordner mit anderem Namen als die Planung wird gemerkt
+        base = f"/api/v/{self.v.id}/plan"
+        st, res = self.c.json("POST", f"{base}/project?id=Plan%20A", {"name": "Mein Projekt", "skills": []})
+        self.assertEqual(st, 200, res)
+        st, res = self.c.json("POST", f"{base}/prompt?id=Plan%20A", {"profile": "umsetzung"})
+        self.assertEqual((res["project"], res["project_exists"]), ("Projekte/Mein Projekt", True))
+        self.assertIn({"path": "Projekte/Mein Projekt/STATUS.md", "found": True, "cut": False}, res["sources"])
+        st, res = self.c.json("POST", f"{base}/handoff?id=Plan%20A", {"prompt": "Los", "target": "project"})
+        self.assertEqual(st, 200, res)
+        self.assertEqual(res["folder"], str((self.root / "Projekte" / "Mein Projekt").resolve()))
+        # Ordner weg (z. B. umbenannt): wieder der Name aus dem Titel, kein Fehler
+        (self.root / "Projekte" / "Mein Projekt").rename(self.root / "Projekte" / "Anders")
+        st, res = self.c.json("POST", f"{base}/prompt?id=Plan%20A", {"profile": "umsetzung"})
+        self.assertEqual((res["project"], res["project_exists"]), ("Projekte/Plan A", False))
+        self.assertFalse((self.root / "Projekte" / "Anders" / ".thebrain").exists())  # nichts im Tresor gemerkt
+
     def test_settings_key_and_sharpen(self):
         st, s = self.c.json("GET", "/api/prompt")
         self.assertEqual((st, s["key"], len(s["profiles"])), (200, False, 3))

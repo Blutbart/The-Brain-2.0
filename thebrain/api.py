@@ -760,6 +760,38 @@ def _project_rel(v: config.VaultConfig, title: str) -> str:
     return f"{v.project_dir}/{safe_stem(title)}"
 
 
+# Welcher Projektordner zu welcher Planung gehört (beim Anlegen gemerkt, in den App-Daten, nie im Tresor)
+def _projects_file(home, vault_id: str) -> Path:
+    return Path(home) / "vaults" / vault_id / "projects.json"
+
+
+def _remember_project(home, vault_id: str, plan_id: str, folder: str):
+    f = _projects_file(home, vault_id)
+    data = _load_json(f)
+    data = data if isinstance(data, dict) else {}
+    data[plan_id] = folder
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, f)
+
+
+def _plan_project(home, v: config.VaultConfig, plan_id: str, title: str) -> str:
+    """Projektordner der Planung: der beim Anlegen gemerkte, solange es ihn gibt; sonst der Name aus dem Titel."""
+    from . import vaultwrite as vw
+    data = _load_json(_projects_file(home, v.id))
+    rel = data.get(plan_id) if isinstance(data, dict) else None
+    if isinstance(rel, str):
+        try:
+            vw.check_rel(rel)
+            p = Path(v.path) / rel
+            if p.is_dir() and not p.is_symlink():
+                return rel
+        except ValueError:
+            pass
+    return _project_rel(v, title)
+
+
 def plan_prompt(home, vault_id: str, plan_id: str, body) -> dict:
     from . import plans, prompt
     v = _vault(home, vault_id)
@@ -768,7 +800,7 @@ def plan_prompt(home, vault_id: str, plan_id: str, body) -> dict:
     settings = prompt.load_settings(home)
     pid = body.get("profile") if isinstance(body, dict) else None
     profile = _prompt_call(prompt.find_profile, settings, pid)
-    project = _project_rel(v, plan["title"])
+    project = _plan_project(home, v, plan_id, plan["title"])
     sources = prompt.read_sources(root, profile["sources"], project)
     plan_dir = root / v.plan_dir
     text = prompt.build_prompt(plan["blocks"], profile, sources, plan["title"],
@@ -789,7 +821,7 @@ def plan_handoff(home, vault_id: str, plan_id: str, body, runner=None) -> dict:
     folder = root
     if body.get("target") == "project":
         plan = _plan_call(plans.load_plan, root, v, plan_id)
-        p = root / _project_rel(v, plan["title"])
+        p = root / _plan_project(home, v, plan_id, plan["title"])
         if not p.is_dir() or p.is_symlink():
             raise ApiError(404, "Den Projektordner gibt es noch nicht.")
         folder = p
@@ -850,7 +882,9 @@ def project_create(home, vault_id: str, plan_id: str, body, now=None) -> dict:
     v = _vault(home, vault_id)
     name, skills = _project_args(body)
     try:
-        return _plan_call(project.create, Path(v.path), v, plan_id, name, skills, now or datetime.now())
+        res = _plan_call(project.create, Path(v.path), v, plan_id, name, skills, now or datetime.now())
+        _remember_project(home, vault_id, plan_id, res["folder"])
+        return res
     except ApiError as e:
         if e.status == 400 and "gibt es schon" in e.message:
             raise ApiError(409, e.message) from None
