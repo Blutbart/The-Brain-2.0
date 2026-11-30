@@ -407,6 +407,17 @@ class StateTests(unittest.TestCase):
             for fig in ("ship", "brain", "reaper", "core", "custom"):
                 self.assertEqual(state.save_state(home, {"appearance": {"figure": fig}})["appearance"]["figure"], fig)
 
+    def test_state_profile_clean(self):
+        with tempfile.TemporaryDirectory() as t:
+            home = Path(t)
+            self.assertEqual(state.load_state(home)["profile"], {"name": "", "avatar": False})
+            s = state.save_state(home, {"profile": {"name": "  Sven  ", "avatar": True, "x": 1}})
+            self.assertEqual(s["profile"], {"name": "Sven", "avatar": True})
+            s = state.save_state(home, {"profile": {"name": "x" * 200, "avatar": "ja"}})
+            self.assertEqual((len(s["profile"]["name"]), s["profile"]["avatar"]), (state.PROFILE_NAME_MAX, False))
+            self.assertEqual(state.save_state(home, {"profile": 5})["profile"], {"name": "", "avatar": False})
+            self.assertEqual(state.save_state(home, {"profile": {"name": "a\nb"}})["profile"]["name"], "a b")
+
     def test_state_open_folders_clean(self):
         with tempfile.TemporaryDirectory() as t:
             home = Path(t) / "home"
@@ -441,7 +452,7 @@ class StateTests(unittest.TestCase):
             self.assertEqual(state.load_state(home)["overview_mode"], "list")
             self.assertEqual(state.save_state(home, {"overview_mode": "gitter"})["overview_mode"], "cloud")
             self.assertEqual(set(state.load_state(home)),
-                             {"active_vault", "recent", "favorites", "open_folders", "appearance", "overview_mode"})
+                             {"active_vault", "recent", "favorites", "open_folders", "appearance", "overview_mode", "profile"})
 
     def test_state_drops_unknown_vaults_and_caps(self):
         with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as v:

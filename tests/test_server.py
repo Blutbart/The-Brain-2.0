@@ -210,6 +210,32 @@ class ServerTests(unittest.TestCase):
         r, _ = self.c.req("PUT", "/api/figure", headers={"Content-Type": "image/png", "X-TheBrain": ""}, raw=PNG)
         self.assertEqual(r.status, 403)
 
+    def test_avatar_upload_and_delete(self):
+        jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 40
+        r, _ = self.c.req("GET", "/api/avatar")
+        self.assertEqual(r.status, 404)
+        self.assertFalse(self.c.json("GET", "/api/state")[1]["profile"]["avatar"])
+        for data, ctype, name in ((PNG, "image/png", "avatar.png"), (jpeg, "image/jpeg", "avatar.jpg"),
+                                  (SVG, "image/svg+xml", "avatar.svg")):
+            r, out = self.c.req("PUT", "/api/avatar", headers={"Content-Type": ctype}, raw=data)
+            self.assertEqual(r.status, 200, out)
+            self.assertEqual(sorted(p.name for p in self.home.glob("avatar.*")), [name])
+            r, got = self.c.req("GET", "/api/avatar")
+            self.assertEqual((r.status, got, r.getheader("Content-Type")), (200, data, ctype))
+        self.assertTrue(self.c.json("GET", "/api/state")[1]["profile"]["avatar"])
+        self.assertFalse((self.home / "figure.svg").exists())  # Figur bleibt unberührt
+        # falscher Inhalt oder zu groß
+        r, _ = self.c.req("PUT", "/api/avatar", headers={"Content-Type": "image/jpeg"}, raw=PNG)
+        self.assertEqual(r.status, 400)
+        r, _ = self.c.req("PUT", "/api/avatar", headers={"Content-Type": "image/png"}, raw=PNG + b"\x00" * (2 * 1024 * 1024))
+        self.assertEqual(r.status, 413)
+        r, _ = self.c.req("PUT", "/api/avatar", headers={"Content-Type": "image/png", "X-TheBrain": ""}, raw=PNG)
+        self.assertEqual(r.status, 403)
+        status, _ = self.c.json("DELETE", "/api/avatar")
+        self.assertEqual(status, 200)
+        self.assertEqual(list(self.home.glob("avatar.*")), [])
+        self.assertFalse(self.c.json("GET", "/api/state")[1]["profile"]["avatar"])
+
     def test_figure_delete_resets(self):
         self._put_figure(PNG, "image/png")
         self.c.json("PUT", "/api/state", {"appearance": {"figure": "custom", "theme": "dark"}})

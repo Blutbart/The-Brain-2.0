@@ -481,9 +481,14 @@ FIGURE_TYPES = {"image/png": "figure.png", "image/svg+xml": "figure.svg"}
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
+AVATAR_TYPES = {"image/png": "avatar.png", "image/jpeg": "avatar.jpg", "image/svg+xml": "avatar.svg"}
+
+
 def _figure_kind(data: bytes) -> str:
     if data.startswith(PNG_SIGNATURE):
         return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
     head = data[3:] if data.startswith(b"\xef\xbb\xbf") else data
     head = head.lstrip()
     if head.startswith(b"<svg") or head.startswith(b"<?xml"):
@@ -491,22 +496,37 @@ def _figure_kind(data: bytes) -> str:
     return ""
 
 
-def save_figure(home, content_type: str, data: bytes) -> dict:
-    """Speichert das eigene Bild (PNG oder SVG, höchstens 2 MB) in app_home, nie im Tresor."""
+def _save_image(home, types: dict, content_type: str, data: bytes, wrong: str) -> str:
+    """Speichert ein Bild aus der Oberfläche in app_home (nie im Tresor), höchstens 2 MB, Inhalt muss zum Typ passen."""
     ctype = (content_type or "").split(";")[0].strip().lower()
     if len(data) > FIGURE_MAX:
         raise ApiError(413, "Das Bild ist größer als 2 MB.")
-    if ctype not in FIGURE_TYPES or _figure_kind(data) != ctype:
-        raise ApiError(400, "Bitte ein PNG- oder SVG-Bild wählen.")
+    if ctype not in types or _figure_kind(data) != ctype:
+        raise ApiError(400, wrong)
     home = Path(home)
     home.mkdir(parents=True, exist_ok=True)
-    target = home / FIGURE_TYPES[ctype]
+    target = home / types[ctype]
     tmp = target.with_suffix(".tmp")
     tmp.write_bytes(data)
     os.replace(tmp, target)
-    for name in FIGURE_TYPES.values():
+    for name in types.values():
         if name != target.name:
             (home / name).unlink(missing_ok=True)
+    return ctype
+
+
+def _image_file(home, types: dict, missing: str):
+    """(Pfad, Content-Type) eines gespeicherten Bildes oder 404."""
+    for ctype, name in types.items():
+        p = Path(home) / name
+        if p.is_file() and not p.is_symlink():
+            return p, ctype
+    raise ApiError(404, missing)
+
+
+def save_figure(home, content_type: str, data: bytes) -> dict:
+    """Eigenes Bild als Figur (PNG oder SVG)."""
+    ctype = _save_image(home, FIGURE_TYPES, content_type, data, "Bitte ein PNG- oder SVG-Bild wählen.")
     s = state.load_state(home)
     s["appearance"]["figure"] = "custom"
     state.save_state(home, s)
@@ -514,12 +534,7 @@ def save_figure(home, content_type: str, data: bytes) -> dict:
 
 
 def figure_file(home):
-    """(Pfad, Content-Type) des eigenen Bildes oder 404."""
-    for ctype, name in FIGURE_TYPES.items():
-        p = Path(home) / name
-        if p.is_file() and not p.is_symlink():
-            return p, ctype
-    raise ApiError(404, "Kein eigenes Bild hinterlegt.")
+    return _image_file(home, FIGURE_TYPES, "Kein eigenes Bild hinterlegt.")
 
 
 def delete_figure(home) -> dict:
@@ -528,6 +543,30 @@ def delete_figure(home) -> dict:
     s = state.load_state(home)
     s["appearance"]["figure"] = state.APPEARANCE["figure"][0]
     state.save_state(home, s)
+    return {"ok": True}
+
+
+def _set_avatar_flag(home, on: bool):
+    s = state.load_state(home)
+    s["profile"]["avatar"] = on
+    state.save_state(home, s)
+
+
+def save_avatar(home, content_type: str, data: bytes) -> dict:
+    """Eigenes Profilbild (PNG, JPEG oder SVG)."""
+    ctype = _save_image(home, AVATAR_TYPES, content_type, data, "Bitte ein PNG-, JPEG- oder SVG-Bild wählen.")
+    _set_avatar_flag(home, True)
+    return {"ok": True, "type": ctype}
+
+
+def avatar_file(home):
+    return _image_file(home, AVATAR_TYPES, "Kein Profilbild hinterlegt.")
+
+
+def delete_avatar(home) -> dict:
+    for name in AVATAR_TYPES.values():
+        (Path(home) / name).unlink(missing_ok=True)
+    _set_avatar_flag(home, False)
     return {"ok": True}
 
 

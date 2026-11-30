@@ -170,6 +170,17 @@ class AbnahmeStufe4Tests(unittest.TestCase):
         css = (WEB / "app.css").read_text(encoding="utf-8")
         self.assertRegex(css, r"\.side-menu \{[^}]*background")
 
+    def test_a6_profile_button_replaces_footer(self):
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="tb-profile"', html)
+        self.assertNotIn('id="tb-theme"', html)  # Hell/Dunkel steht jetzt unter „Profil & Darstellung“
+        self.assertNotIn('class="side-foot"', html)
+        app = self.js()
+        self.assertIn("function renderProfile()", app)
+        self.assertIn('"Profil & Darstellung"', app)
+        self.assertIn('"/api/avatar"', app)
+        self.assertIn("image/jpeg", app)
+
 
 if __name__ == "__main__":
     unittest.main()

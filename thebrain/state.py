@@ -16,6 +16,7 @@ MAX_RECENT = 20
 MAX_VAULTS = 50
 MAX_FAVORITES = 500
 MAX_OPEN_FOLDERS = 2000  # aufgeklappte Ordner je Tresor
+PROFILE_NAME_MAX = 40
 # Darstellung (gilt für alle Tresore): erlaubte Werte, der erste ist der Standard
 APPEARANCE = {
     "theme": ("system", "light", "dark"),
@@ -35,6 +36,14 @@ def _appearance(data) -> dict:
     return out
 
 
+def _profile(data) -> dict:
+    """Profil unten in der Seitenleiste: Anzeigename und ob ein eigenes Bild (Avatar) da ist."""
+    data = data if isinstance(data, dict) else {}
+    name = data.get("name") if isinstance(data.get("name"), str) else ""
+    name = " ".join(name.split())[:PROFILE_NAME_MAX]
+    return {"name": name, "avatar": data["avatar"] if isinstance(data.get("avatar"), bool) else False}
+
+
 def _known_vaults(home: Path):
     """Kennungen der eingebundenen Tresore; None, wenn vaults.json fehlerhaft ist (dann nichts verwerfen)."""
     try:
@@ -45,9 +54,10 @@ def _known_vaults(home: Path):
 
 def _clean(data, known=None) -> dict:
     out = {"active_vault": "", "recent": {}, "favorites": {}, "open_folders": {}, "appearance": _appearance(None),
-           "overview_mode": OVERVIEW_MODES[0]}
+           "overview_mode": OVERVIEW_MODES[0], "profile": _profile(None)}
     if not isinstance(data, dict):
         return out
+    out["profile"] = _profile(data.get("profile"))
     out["appearance"] = _appearance(data.get("appearance"))
     if data.get("overview_mode") in OVERVIEW_MODES:
         out["overview_mode"] = data["overview_mode"]

@@ -18,6 +18,7 @@
     overview: null,      // laufender Überblick (Wolke/Schichten/Liste)
     pendingSetup: null,  // Pfad für die Einrichtung (Ordner gewählt oder hineingezogen)
     figureVersion: 0,
+    avatarVersion: 0,
     sideOpen: { fav: true, recent: false },
     gen: {},             // Tresor -> zuletzt gesehener Einlese-Lauf (für automatisches Neu-Einlesen)
     busy: false,         // true, solange eine Planung bearbeitet wird: dann nichts von außen neu zeichnen
@@ -127,16 +128,15 @@
     return appearance().motion && !mqReduce.matches;
   }
   const figureUrl = () => "/api/figure?v=" + S.figureVersion;
-  let themeSeg = null;
   function applyAppearance() {
     const a = appearance();
     const root = document.documentElement;
     root.dataset.theme = a.theme;
     root.dataset.glow = a.glow;
-    if (themeSeg) themeSeg.set(a.theme);
     if (shell) shell.postMessage({ cmd: "setAppearance", theme: a.theme });
     if (S.overview) S.overview.appearanceChanged();
     drawEmblem();
+    renderProfile();
   }
   // Die Figur ist Schmuck: ruhig oben in der Seitenleiste (nicht in der Wolke; die Mitte gehört dem Tresor)
   function drawEmblem() {
@@ -168,6 +168,27 @@
     drawEmblem();
     if (S.overview) S.overview.appearanceChanged();
     if (S.previews) S.previews();
+  }
+  // Profil unten links: eigenes Bild (Avatar) oder Anfangsbuchstabe, Klick öffnet „Profil & Darstellung“
+  const avatarUrl = () => "/api/avatar?v=" + S.avatarVersion;
+  function avatarNode(cls) {
+    const p = S.ui.profile || {};
+    const letter = el("span", { class: cls + " avatar-letter", "aria-hidden": "true" },
+      (p.name || "").trim().charAt(0).toUpperCase() || "◎");
+    if (!p.avatar) return letter;
+    const im = el("img", { class: cls, alt: "" });
+    im.addEventListener("error", () => im.replaceWith(letter));
+    im.src = avatarUrl();
+    return im;
+  }
+  function renderProfile() {
+    const btn = $("tb-profile");
+    if (!btn) return;
+    const p = S.ui.profile || {};
+    btn.replaceChildren(avatarNode("profile-avatar"),
+      el("span", { class: "profile-text" }, el("b", {}, p.name || "Profil"), el("small", {}, "Profil & Darstellung")));
+    const gear = $("tb-gear");
+    if (gear && !gear.firstChild) gear.append(sideIcon("gear"));
   }
   function setAppearance(changes) {
     S.ui.appearance = Object.assign(appearance(), changes);
@@ -393,8 +414,8 @@
     renderQuick();
     setOutline([]);
     document.querySelectorAll(".side-link").forEach((a) => {
-      a.classList.toggle("active", (a.getAttribute("href") === "#/" && r.view === "home") ||
-        (a.getAttribute("href") === "#/einstellungen" && (r.view === "settings" || r.view === "appearance" || r.view === "promptSettings")));
+      a.classList.toggle("active", (a.id === "tb-profile" && r.view === "appearance") ||
+        (a.id === "tb-gear" && (r.view === "settings" || r.view === "promptSettings")));
     });
     if (r.view !== "home") stopOverview();
     S.onFolderPicked = null;
@@ -815,7 +836,7 @@
   function settingsTabs(active) {
     return el("nav", { class: "tabs", "aria-label": "Einstellungen" },
       el("a", { href: "#/einstellungen", class: active === "vault" ? "active" : null, "aria-current": active === "vault" ? "page" : null }, "Tresor"),
-      el("a", { href: "#/einstellungen/darstellung", class: active === "appearance" ? "active" : null, "aria-current": active === "appearance" ? "page" : null }, "Darstellung"),
+      el("a", { href: "#/einstellungen/darstellung", class: active === "appearance" ? "active" : null, "aria-current": active === "appearance" ? "page" : null }, "Profil & Darstellung"),
       el("a", { href: "#/einstellungen/prompt", class: active === "prompt" ? "active" : null, "aria-current": active === "prompt" ? "page" : null }, "Prompt-Profile"));
   }
 
@@ -950,11 +971,66 @@
   const FIGURES = [["brain", "Gehirn"], ["ship", "Raumschiff"], ["reaper", "Reaper"], ["core", "Atomkern"]];
 
   function showAppearance() {
-    document.title = "Darstellung – The Brain 2.0";
-    setCrumbs(["Einstellungen", "Darstellung"]);
+    document.title = "Profil & Darstellung – The Brain 2.0";
+    setCrumbs(["Einstellungen", "Profil & Darstellung"]);
     const a = appearance();
     const status = el("div", { class: "status", role: "status" });
     const figCards = [];
+
+    // Profil: Anzeigename und eigenes Bild (PNG, JPEG oder SVG, höchstens 2 MB, nur in den App-Daten)
+    const prof = S.ui.profile || {};
+    const pStatus = el("div", { class: "status", role: "status" });
+    const avatarBox = el("div", { class: "avatar-preview" });
+    const drawAvatar = () => { avatarBox.replaceChildren(avatarNode("avatar-big")); avDel.hidden = !(S.ui.profile || {}).avatar; };
+    const pName = el("input", { type: "text", class: "input", maxlength: "40", value: prof.name || "",
+      placeholder: "z. B. Sven", "aria-label": "Anzeigename" });
+    let nameTimer = 0;
+    pName.addEventListener("input", () => {
+      clearTimeout(nameTimer);
+      nameTimer = setTimeout(() => {
+        S.ui.profile = Object.assign({}, S.ui.profile, { name: pName.value });
+        saveUi();
+        renderProfile();
+        drawAvatar();
+      }, 300);
+    });
+    const avFile = el("input", { type: "file", accept: "image/png,image/jpeg,image/svg+xml,.png,.jpg,.jpeg,.svg", class: "visually-hidden", tabindex: "-1" });
+    avFile.addEventListener("change", async () => {
+      const f = avFile.files && avFile.files[0];
+      avFile.value = "";
+      if (!f) return;
+      const low = f.name.toLowerCase();
+      const type = f.type || (low.endsWith(".svg") ? "image/svg+xml" : low.endsWith(".png") ? "image/png" : "image/jpeg");
+      if (f.size > 2 * 1024 * 1024) { pStatus.textContent = "Das Bild ist größer als 2 MB."; return; }
+      pStatus.textContent = "Wird hochgeladen …";
+      try {
+        const res = await fetch("/api/avatar", { method: "PUT", headers: { "X-TheBrain": "1", "Content-Type": type }, body: f });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Das Bild konnte nicht gespeichert werden.");
+        S.avatarVersion++;
+        S.ui = await api("GET", "/api/state");
+        renderProfile();
+        drawAvatar();
+        pStatus.textContent = "Profilbild gespeichert.";
+      } catch (e) { pStatus.textContent = e.message; }
+    });
+    const avPick = el("button", { type: "button", class: "btn", onclick: () => avFile.click() }, "Bild wählen …");
+    const avDel = el("button", { type: "button", class: "btn danger", onclick: async () => {
+      try {
+        await api("DELETE", "/api/avatar");
+        S.avatarVersion++;
+        S.ui = await api("GET", "/api/state");
+        renderProfile();
+        drawAvatar();
+        pStatus.textContent = "Profilbild entfernt.";
+      } catch (e) { pStatus.textContent = e.message; }
+    } }, "Entfernen");
+    const profileField = el("div", { class: "field profile-field" }, el("span", {}, "Profil"),
+      el("div", { class: "profile-edit" }, avatarBox,
+        el("div", { class: "profile-inputs" }, pName, el("div", { class: "row" }, avPick, avDel, avFile))),
+      el("small", {}, "Name und Bild stehen unten links in der Seitenleiste. Bild: PNG, JPEG oder SVG, höchstens 2 MB. Es bleibt in den App-Daten, nie im Tresor."),
+      pStatus);
+    drawAvatar();
     function drawPreviews() {
       const cur = appearance();
       const D = isDark();
@@ -1038,8 +1114,9 @@
       el("h1", {}, "Einstellungen"),
       settingsTabs("appearance"),
       el("p", { class: "lead" }, "Gilt für alle Tresore."),
+      profileField,
       el("div", { class: "field" }, el("span", {}, "Erscheinung"), themeS.node,
-        el("small", {}, "„System“ folgt der Einstellung von macOS. Der Schalter steht auch unten in der Seitenleiste.")),
+        el("small", {}, "„System“ folgt der Einstellung von macOS.")),
       el("div", { class: "field" }, el("span", {}, "Figur (Schmuck in der Seitenleiste und bei den Schichten)"),
         el("div", { class: "fig-grid" }, figCards.map((c) => c.card)),
         el("div", { class: "row" }, choose, remove, file),
@@ -1294,9 +1371,6 @@
       else if (e.key === "Escape") { closeSearch(); $("tb-lightbox").hidden = true; }
     });
     document.addEventListener("visibilitychange", () => { if (!document.hidden) maybeReindex(); });
-    themeSeg = segmented([["system", "System"], ["light", "Hell"], ["dark", "Dunkel"]], appearance().theme,
-      (v) => setAppearance({ theme: v }), "theme-seg", "Erscheinung");
-    $("tb-theme").replaceChildren(themeSeg.node);
     mqDark.addEventListener("change", schemeChanged);
     window.addEventListener("hashchange", route);
   }

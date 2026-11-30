@@ -117,7 +117,7 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return
         path = urlsplit(self.path).path
-        limit = (api.FIGURE_MAX if path == "/api/figure" else
+        limit = (api.FIGURE_MAX if path in ("/api/figure", "/api/avatar") else
                  api.CAPTURE_MAX_BODY if path.endswith("/capture") or path.endswith("/plan/image") else
                  PROMPT_BODY if path.endswith("/plan/handoff") or path == "/api/claude/sharpen" else MAX_BODY)
         if n > limit:
@@ -204,17 +204,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, state.load_state(home))
             if m == "PUT":
                 return self._json(200, state.save_state(home, self._body()))
-        if path == "/api/figure":
+        if path in ("/api/figure", "/api/avatar"):
+            fig = path == "/api/figure"
             if m in ("GET", "HEAD"):
-                return self._figure()
+                return self._image(*(api.figure_file(home) if fig else api.avatar_file(home)))
             if m == "PUT":
                 if self._raw_error:
                     if self._raw_error.status == 413:
                         raise api.ApiError(413, "Das Bild ist größer als 2 MB.")
                     raise self._raw_error
-                return self._json(200, api.save_figure(home, self.headers.get("Content-Type", ""), self._raw))
+                save = api.save_figure if fig else api.save_avatar
+                return self._json(200, save(home, self.headers.get("Content-Type", ""), self._raw))
             if m == "DELETE":
-                return self._json(200, api.delete_figure(home))
+                return self._json(200, api.delete_figure(home) if fig else api.delete_avatar(home))
         if path == "/api/prompt":
             if m == "GET":
                 return self._json(200, api.prompt_settings(home, self.server.runner))
@@ -340,8 +342,7 @@ class Handler(BaseHTTPRequestHandler):
         ctype = STATIC_TYPES.get(p.suffix.lower(), "application/octet-stream")
         self._send(200, p.read_bytes(), ctype, {"Cache-Control": "no-cache"})
 
-    def _figure(self):
-        p, ctype = api.figure_file(self.server.home)
+    def _image(self, p, ctype):
         data = p.read_bytes()
         csp = SVG_CSP if ctype == "image/svg+xml" else CSP
         self._headers(200, ctype, len(data), {"Cache-Control": "no-cache"}, csp=csp)
