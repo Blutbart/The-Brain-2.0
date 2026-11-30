@@ -50,7 +50,7 @@ class WebAssetTests(unittest.TestCase):
             text = p.read_text(encoding="utf-8")
             self.assertNotIn("style=", text, p.name)
             self.assertNotRegex(text, r"\bon[a-z]+=\"", p.name)
-        for name in ("app.js", "overview.js", "figures.js", "planner.js", "setup.js", "pages.js"):
+        for name in ("app.js", "overview.js", "figures.js", "planner.js", "setup.js", "pages.js", "entry.js"):
             js = (WEB / name).read_text(encoding="utf-8")
             self.assertNotIn("eval(", js, name)
             self.assertNotIn("confirm(", js, name)
@@ -59,7 +59,7 @@ class WebAssetTests(unittest.TestCase):
 
     def test_no_innerhtml_with_titles(self):
         # Titel und Namen nur über textContent/fillText. Ausnahmen in app.js: HTML, das der Kern erzeugt und bereinigt.
-        for name in ("overview.js", "figures.js", "planner.js", "setup.js", "pages.js"):
+        for name in ("overview.js", "figures.js", "planner.js", "setup.js", "pages.js", "entry.js"):
             text = (WEB / name).read_text(encoding="utf-8")
             self.assertNotIn("innerHTML", text, name)
             self.assertNotIn("insertAdjacentHTML", text, name)
@@ -90,6 +90,24 @@ class WebAssetTests(unittest.TestCase):
             self.assertIn(name, pages)
         # Markieren beim Suchen nur über DOM-Knoten, nie über HTML-Text
         self.assertIn("splitText", app)
+
+    def test_web_has_entry_panel(self):
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        refs = re.findall(r'src="([^"]+)"', html)
+        self.assertLess(refs.index("/static/entry.js"), refs.index("/static/app.js"))
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        js = (WEB / "entry.js").read_text(encoding="utf-8")
+        self.assertIn("TBEntry.panel", app)
+        self.assertIn("openEntry", app)
+        self.assertIn('"#/einstellungen/claude"', app)
+        for part in ("Mit KI einarbeiten", "Unten anhängen", "Uhrzeit voranstellen", "Übernehmen", "Nochmal",
+                     "Verwerfen", "Abbrechen", '"/api/entry/cancel"', 'entry/propose', 'entry/accept', 'entry/append',
+                     "Mit Claude-API einarbeiten", "e.metaKey"):
+            self.assertIn(part, js)
+        # Übernehmen schickt nur Kennung und Fingerabdruck, nie den Text des Vorschlags
+        accept = js.split("async function accept()")[1].split("async function append()")[0]
+        self.assertIn('vpath("entry/accept?id=" + enc(n.id)), current)', accept)
+        self.assertIn("current = { id: r.id, expected: r.expected };", js)
 
     def test_shell_api_exposed(self):
         js = (WEB / "app.js").read_text(encoding="utf-8")

@@ -24,6 +24,7 @@
     busy: false,         // true, solange eine Planung bearbeitet wird: dann nichts von außen neu zeichnen
     counts: { review: 0, inbox: 0 }, // Zahlen im Menü der Seitenleiste
     update: null,        // Hinweis auf neue Version (GitHub), vom Kern höchstens einmal am Tag geprüft
+    entry: null,         // Eintrag-Feld der offenen Notiz (entry.js)
   };
   const APPEARANCE_DEFAULT = { theme: "system", figure: "brain", glow: "orange", style: "nebula", motion: true, counts: false, random: false, reading: "medium", hidden: [] };
   const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -398,6 +399,7 @@
     }
     if (h.startsWith("#/einstellungen/darstellung")) return { view: "appearance" };
     if (h.startsWith("#/einstellungen/prompt")) return { view: "promptSettings" };
+    if (h.startsWith("#/einstellungen/claude")) return { view: "claudeSettings" };
     if (h.startsWith("#/einstellungen")) return { view: "settings" };
     if (h.startsWith("#/einrichtung/assistent")) return { view: "wizard" };
     if (h.startsWith("#/einrichtung")) return { view: "setup" };
@@ -432,6 +434,7 @@
 
   async function route() {
     const r = parseHash();
+    if (S.entry && !(r.view === "note" && S.current && S.current.id === r.id)) { S.entry.close(); S.entry = null; }
     pageCleanup.forEach((f) => f());
     pageCleanup = [];
     S.busy = false;
@@ -441,7 +444,7 @@
     setOutline([]);
     document.querySelectorAll(".side-link").forEach((a) => {
       a.classList.toggle("active", (a.id === "tb-profile" && r.view === "appearance") ||
-        (a.id === "tb-gear" && (r.view === "settings" || r.view === "promptSettings")));
+        (a.id === "tb-gear" && (r.view === "settings" || r.view === "promptSettings" || r.view === "claudeSettings" || r.view === "paperlessSettings")));
     });
     if (r.view !== "home") stopOverview();
     S.onFolderPicked = null;
@@ -463,6 +466,7 @@
     if (r.view === "settings") return showSettings();
     if (r.view === "appearance") return showAppearance();
     if (r.view === "promptSettings") return showPlanner(r);
+    if (r.view === "claudeSettings") { setView(el("p", { class: "help" }, "Wird geladen …")); return window.TBEntry.settings($("tb-view"), entryCtx()); }
     if (r.view === "setup") return showSetup();
     if (r.view === "wizard") return showWizard();
     return showHome();
@@ -527,7 +531,10 @@
       el("button", { type: "button", class: "note-act", onclick: async () => {
         try { await api("POST", vpath("reveal?id=" + encodeURIComponent(n.id))); } catch (e) { toast(e.message); }
       } }, "Im Finder zeigen"),
-      el("button", { type: "button", class: "note-act", title: "Im Standardprogramm für Markdown öffnen (⌥⌘E)", onclick: openInEditor }, "Im Editor öffnen"));
+      el("button", { type: "button", class: "note-act", title: "Im Standardprogramm für Markdown öffnen (⌥⌘E)", onclick: openInEditor }, "Im Editor öffnen"),
+      el("button", { type: "button", class: "note-act entry-btn", title: "Eintrag schreiben und mit KI einarbeiten oder unten anhängen (⇧⌘E)", onclick: () => openEntry() }, "＋ Eintrag"));
+    // Eintrag-Feld (Stufe 6): KI schlägt nur Einfügungen vor, geschrieben wird erst nach „Übernehmen“
+    S.entry = window.TBEntry.panel(entryCtx(), n, () => { S.current = null; showNote(n.id); });
     const meta = el("div", { class: "note-meta" }, n.tags.map((t) => el("span", { class: "chip" }, "#" + t)));
     const props = n.properties.length ? el("details", { class: "props" },
       el("summary", {}, "Eigenschaften (" + n.properties.length + ")"),
@@ -539,7 +546,7 @@
     const back = el("section", { class: "backlinks" },
       el("h2", {}, n.backlinks.length ? "Verweise auf diese Notiz (" + n.backlinks.length + ")" : "Keine Verweise auf diese Notiz"),
       n.backlinks.length ? el("ul", {}, n.backlinks.map((b) => el("li", {}, el("a", { href: noteHref(b.id) }, b.title)))) : null);
-    setView(el("article", { class: "note" }, el("h1", { class: "note-title" }, n.title), actions, meta, props, content, back));
+    setView(el("article", { class: "note" }, el("h1", { class: "note-title" }, n.title), actions, S.entry.node, meta, props, content, back));
     setOutline(n.headings);
     scrollToAnchor(anchor);
     remember(n.id);
@@ -662,6 +669,15 @@
       if (r.created) toast("Tagesnotiz angelegt.");
       location.hash = noteHref(r.id);
     } catch (e) { toast(e.message); }
+  }
+  // Stufe 6: Eintrag schreiben (⇧⌘E)
+  function entryCtx() {
+    return { el, api, vpath, toast, segmented, setCrumbs, errorBox, settingsTabs, onPage };
+  }
+  function openEntry() {
+    if (!S.current || !S.entry) { toast("Erst eine Notiz öffnen."); return; }
+    S.entry.open();
+    S.entry.node.scrollIntoView({ block: "nearest" });
   }
   // K8: Notiz im Standardprogramm für Markdown öffnen (⌥⌘E)
   async function openInEditor() {
@@ -1068,7 +1084,8 @@
     return el("nav", { class: "tabs", "aria-label": "Einstellungen" },
       el("a", { href: "#/einstellungen", class: active === "vault" ? "active" : null, "aria-current": active === "vault" ? "page" : null }, "Tresor"),
       el("a", { href: "#/einstellungen/darstellung", class: active === "appearance" ? "active" : null, "aria-current": active === "appearance" ? "page" : null }, "Profil & Darstellung"),
-      el("a", { href: "#/einstellungen/prompt", class: active === "prompt" ? "active" : null, "aria-current": active === "prompt" ? "page" : null }, "Prompt-Profile"));
+      el("a", { href: "#/einstellungen/prompt", class: active === "prompt" ? "active" : null, "aria-current": active === "prompt" ? "page" : null }, "Prompt-Profile"),
+      el("a", { href: "#/einstellungen/claude", class: active === "claude" ? "active" : null, "aria-current": active === "claude" ? "page" : null }, "Claude Code"));
   }
 
   async function showSettings() {
@@ -1691,6 +1708,7 @@
       else if (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "d" && !shell) { e.preventDefault(); dailyNote(); }
       else if (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && !shell && S.current) { e.preventDefault(); openFind(); }
       else if (e.metaKey && e.altKey && (e.code === "KeyE") && !shell) { e.preventDefault(); openInEditor(); }
+      else if (e.metaKey && e.shiftKey && !e.altKey && e.code === "KeyE" && !shell && S.current) { e.preventDefault(); openEntry(); }
       else if (e.metaKey && ["1", "2", "3"].includes(e.key) && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         showOverview(window.TBOverview.MODES[Number(e.key) - 1][0]);
@@ -1756,6 +1774,7 @@
     newPlan() { location.hash = "#/vorplanung"; },
     dailyNote,
     openInEditor,
+    openEntry,
     findInNote: () => openFind(),
     go(hash) { if (/^#\/[a-z]+$/.test(hash)) location.hash = hash; },
     focusCapture() { const t = document.querySelector(".capture-text"); if (t) t.focus(); },

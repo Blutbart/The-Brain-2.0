@@ -883,3 +883,15 @@ mark.find-hit.current { background: var(--c-orange); color: #fff; }
 .review-group .pop-menu { left: auto; right: 0; }
 .steps { padding-left: 20px; margin: 0 0 14px; }
 .steps li { margin-bottom: 4px; }
+
+/* --- Stufe 6: Eintrag einarbeiten ------------------------------------------------ */
+.entry-panel { margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); font: 14px var(--ui); }
+.entry-text { width: 100%; box-sizing: border-box; font: 14px/1.5 var(--ui); color: var(--ink); background: var(--paper);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; min-height: 64px; }
+.entry-text:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+.entry-tools { margin-top: 8px; }
+.entry-time { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; color: var(--muted); }
+.entry-result h3 { font: 600 14px var(--ui); margin: 14px 0 4px; }
+.entry-diff pre { max-height: 360px; overflow: auto; }
+.entry-hint { color: var(--muted); font-style: italic; margin: 0 0 10px; }
+.note-act.entry-btn { color: var(--accent); }
