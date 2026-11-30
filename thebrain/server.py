@@ -281,6 +281,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, res)
             elif sub == "reveal" and m == "POST":
                 return self._reveal(vid, q("id"))
+            elif sub == "backups" and m == "POST":
+                return self._json(200, api.backup_now(home, vid, self._body()))
+            elif sub == "backups/reveal" and m == "POST":
+                return self._reveal_path(api.backups_folder(home, vid))
+            elif sub.startswith("backups/") and sub.endswith("/restore") and m == "POST":
+                bid = unquote(sub[len("backups/"):-len("/restore")])
+                res = api.backup_restore(home, vid, bid, self._body())
+                self._reindex_later(vid)
+                return self._json(200, res)
             elif m in ("GET", "HEAD"):
                 if sub == "home":
                     return self._json(200, api.home_view(home, vid))
@@ -307,6 +316,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, api.search_view(home, vid, q("q")))
                 if sub == "note":
                     return self._json(200, api.note_view(home, vid, q("id")))
+                if sub == "backups":
+                    return self._json(200, api.backups_view(home, vid))
+                if sub.startswith("backups/") and sub.endswith("/diff"):
+                    return self._json(200, api.backup_diff(home, vid, unquote(sub[len("backups/"):-len("/diff")]),
+                                                           q("path")))
+                if sub.startswith("backups/") and "/" not in sub[len("backups/"):]:
+                    return self._json(200, api.backup_view(home, vid, unquote(sub[len("backups/"):])))
                 if sub.startswith("file/"):
                     return self._file(vid, unquote(sub[len("file/"):]))
         raise api.ApiError(404, "Nicht gefunden.")
@@ -366,6 +382,14 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, subprocess.SubprocessError) as e:
             log.error("Im Finder zeigen fehlgeschlagen: %s", e)
             raise api.ApiError(500, "Der Finder konnte die Datei nicht zeigen.") from None
+        return self._json(200, {"ok": True})
+
+    def _reveal_path(self, p: Path):
+        try:
+            self.server.revealer(str(Path(p).absolute()))
+        except (OSError, subprocess.SubprocessError) as e:
+            log.error("Im Finder zeigen fehlgeschlagen: %s", e)
+            raise api.ApiError(500, "Der Finder konnte den Ordner nicht zeigen.") from None
         return self._json(200, {"ok": True})
 
     def _file(self, vid: str, rel: str):

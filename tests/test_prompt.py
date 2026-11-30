@@ -188,6 +188,23 @@ class HandoffTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 prompt.handoff(home, folder, "  ", calls.append)
 
+    def test_handoff_backs_up_before_terminal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home, folder = Path(tmp) / "home", Path(tmp) / "Ordner"
+            folder.mkdir()
+            order = []
+            prompt.handoff(home, folder, "Los", lambda a: order.append("terminal"),
+                           before=lambda: order.append("sicherung"))
+            self.assertEqual(order, ["sicherung", "terminal"])
+            # schlägt die Sicherung fehl, öffnet sich kein Terminal
+            order.clear()
+
+            def boom():
+                raise RuntimeError("x")
+            with self.assertRaises(RuntimeError):
+                prompt.handoff(home, folder, "Los", lambda a: order.append("terminal"), before=boom)
+            self.assertEqual(order, [])
+
     @unittest.skipUnless(Path("/bin/sh").exists(), "keine Shell")
     def test_handoff_command_runs_in_shell(self):
         """Mit einem Ersatz-„claude“ prüfen, dass Ordner und Prompt unverändert ankommen."""
@@ -339,6 +356,42 @@ class PromptRouteTests(unittest.TestCase):
         self.assertEqual(len(opened), 1)
         st, _ = self.c.json("POST", url, {"prompt": "Los", "target": "project"})
         self.assertEqual(st, 404)
+
+    def test_handoff_route_creates_backup(self):
+        from thebrain import backup
+        url = f"/api/v/{self.v.id}/plan/handoff?id=Plan%20A"
+        st, res = self.c.json("POST", url, {"prompt": "Los", "target": "vault"})
+        self.assertEqual(st, 200, res)
+        bs = backup.list_backups(self.home, self.v.id)
+        self.assertEqual(len(bs), 1)
+        self.assertIn("vor Übergabe", bs[0]["reason"])
+        self.assertIn("Plan A", bs[0]["reason"])
+        self.assertEqual(res["backup"], bs[0]["id"])
+
+    def test_handoff_too_large_asks(self):
+        from thebrain import api, backup
+        old = backup.LIMITS
+        backup.LIMITS = (1, 1)
+        self.addCleanup(setattr, backup, "LIMITS", old)
+        url = f"/api/v/{self.v.id}/plan/handoff?id=Plan%20A"
+        st, res = self.c.json("POST", url, {"prompt": "Los", "target": "vault"})
+        self.assertEqual(st, 200)
+        self.assertEqual(res["ask"], "too_large")
+        self.assertGreaterEqual(res["count"], 2)
+        self.assertEqual([a for a, _ in self.sec.calls if a[0] == "/usr/bin/open"], [])  # kein Terminal
+        self.assertEqual(backup.list_backups(self.home, self.v.id), [])
+
+    def test_handoff_skip_backup(self):
+        from thebrain import backup
+        url = f"/api/v/{self.v.id}/plan/handoff?id=Plan%20A"
+        st, res = self.c.json("POST", url, {"prompt": "Los", "target": "vault", "skip_backup": True})
+        self.assertEqual(st, 200)
+        self.assertNotIn("backup", res)
+        self.assertEqual(backup.list_backups(self.home, self.v.id), [])
+        # Sicherung in den Einstellungen aus: auch keine
+        config.update_vault(self.home, self.v.id, backup=False)
+        st, res = self.c.json("POST", url, {"prompt": "Los", "target": "vault"})
+        self.assertEqual(backup.list_backups(self.home, self.v.id), [])
 
     def test_handoff_finds_project_with_other_name(self):
         # Abnahme A12: Projektordner mit anderem Namen als die Planung wird gemerkt

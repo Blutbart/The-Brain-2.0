@@ -820,19 +820,32 @@ def plan_handoff(home, vault_id: str, plan_id: str, body, runner=None) -> dict:
     root = Path(v.path)
     if not isinstance(body, dict):
         raise ApiError(400, "Ungültige Anfrage.")
-    folder = root
+    folder, folder_rel = root, ""
+    plan = _plan_call(plans.load_plan, root, v, plan_id)
     if body.get("target") == "project":
-        plan = _plan_call(plans.load_plan, root, v, plan_id)
-        p = root / _plan_project(home, v, plan_id, plan["title"])
+        folder_rel = _plan_project(home, v, plan_id, plan["title"])
+        p = root / folder_rel
         if not p.is_dir() or p.is_symlink():
             raise ApiError(404, "Den Projektordner gibt es noch nicht.")
         folder = p
+    before = None
+    if v.backup and not body.get("skip_backup"):
+        def before():
+            from . import backup
+            b = _backup_call(backup.create, home, vault_id, root, folder_rel, f"vor Übergabe: {plan['title']}",
+                             _clock(), exclude=v.exclude, limits=backup.LIMITS, keep=v.backup_keep,
+                             skip_files=[v.catalog_path or ""])
+            return {"backup": b["id"]}
 
     def default_runner(args):
         code, _ = keychain.run(args)
         if code != 0:
             raise prompt.HandoffError("Das Terminal konnte nicht geöffnet werden.")
-    return _prompt_call(prompt.handoff, home, folder, body.get("prompt"), runner or default_runner)
+    from . import backup
+    try:
+        return _prompt_call(prompt.handoff, home, folder, body.get("prompt"), runner or default_runner, before)
+    except backup.BackupTooLarge as e:
+        return {"ask": "too_large", "size": e.size, "count": e.count}
 
 
 def claude_key_set(home, body, runner=None) -> dict:
@@ -930,3 +943,82 @@ def setup_apply(home, body) -> dict:
     out = _vault_dict(home, _vault(home, res["vault_id"]))
     out.update({"created": res["created"], "kept": res["kept"]})
     return out
+
+
+# --- Sicherungen --------------------------------------------------------------------------
+def _clock():
+    from datetime import datetime
+    return datetime.now
+
+
+def _backup_call(fn, *args, **kw):
+    from . import backup, vaultwrite
+    try:
+        return fn(*args, **kw)
+    except backup.BackupTooLarge:
+        raise
+    except KeyError as e:
+        raise ApiError(404, e.args[0] if e.args else "Nicht gefunden.") from None
+    except FileNotFoundError as e:
+        raise ApiError(404, str(e) or "Nicht gefunden.") from None
+    except vaultwrite.WriteConflict as e:
+        raise ApiError(409, str(e)) from None
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    except OSError as e:
+        raise ApiError(500, f"Dateifehler: {e.strerror or e}") from None
+
+
+def backups_view(home, vault_id: str) -> dict:
+    from . import backup
+    v = _vault(home, vault_id)
+    return {"enabled": v.backup, "keep": v.backup_keep, "dir": str(backup.base_dir(home, v.id)),
+            "backups": _backup_call(backup.list_backups, home, v.id)}
+
+
+def backup_view(home, vault_id: str, backup_id: str) -> dict:
+    from . import backup
+    v = _vault(home, vault_id)
+    return _backup_call(backup.compare, home, v.id, backup_id, Path(v.path), exclude=v.exclude,
+                        skip_files=[v.catalog_path or ""])
+
+
+def backup_diff(home, vault_id: str, backup_id: str, rel: str) -> dict:
+    from . import backup
+    v = _vault(home, vault_id)
+    return _backup_call(backup.diff, home, v.id, backup_id, Path(v.path), rel or "")
+
+
+def backup_now(home, vault_id: str, body, clock=None) -> dict:
+    """Knopf „Jetzt sichern“: ganzer Tresor. Zu groß → {"ask": "too_large"}, mit force trotzdem."""
+    from . import backup
+    v = _vault(home, vault_id)
+    force = isinstance(body, dict) and body.get("force") is True
+    limits = (float("inf"), float("inf")) if force else backup.LIMITS
+    try:
+        return _backup_call(backup.create, home, v.id, Path(v.path), "", "von Hand", clock or _clock(),
+                            exclude=v.exclude, limits=limits, keep=v.backup_keep,
+                            skip_files=[v.catalog_path or ""])
+    except backup.BackupTooLarge as e:
+        return {"ask": "too_large", "size": e.size, "count": e.count}
+
+
+def backup_restore(home, vault_id: str, backup_id: str, body, clock=None) -> dict:
+    """Body: {"files": {Pfad: Fingerabdruck beim Anzeigen oder null, wenn die Datei fehlte}}."""
+    from . import backup
+    v = _vault(home, vault_id)
+    files = body.get("files") if isinstance(body, dict) else None
+    if not isinstance(files, dict) or not files:
+        raise ApiError(400, "Bitte Dateien zum Zurückholen wählen.")
+    if not all(isinstance(k, str) and (x is None or isinstance(x, str)) for k, x in files.items()):
+        raise ApiError(400, "Ungültige Anfrage.")
+    return _backup_call(backup.restore, home, v.id, backup_id, Path(v.path), files, clock or _clock())
+
+
+def backups_folder(home, vault_id: str) -> Path:
+    from . import backup
+    v = _vault(home, vault_id)
+    d = backup.base_dir(home, v.id)
+    d.mkdir(parents=True, exist_ok=True)
+    os.chmod(d, 0o700)
+    return d

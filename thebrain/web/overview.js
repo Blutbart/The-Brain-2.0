@@ -57,6 +57,13 @@
     gear: [["circle", { cx: 12, cy: 12, r: 3 }], ["path", { d: "M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" }]],
     check: [["circle", { cx: 12, cy: 12, r: 9 }], ["path", { d: "M7.5 12.5l3 3 6-6.5" }]],
     dot: [["circle", { cx: 12, cy: 12, r: 8 }]],
+    // Stufe 5
+    shield: [["path", { d: "M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z" }], ["path", { d: "M8.5 12l2.5 2.5 4.5-5" }]],
+    bell: [["path", { d: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4z" }], ["path", { d: "M10 20a2 2 0 0 0 4 0" }]],
+    task: [["rect", { x: 4, y: 4, width: 16, height: 16, rx: 3 }], ["path", { d: "M8 12l3 3 5-6" }]],
+    history: [["path", { d: "M4 12a8 8 0 1 0 2.3-5.6L4 8.7" }], ["path", { d: "M4 4v4.7h4.7M12 8v4l3 2" }]],
+    day: [["rect", { x: 3.5, y: 5, width: 17, height: 15, rx: 2 }], ["path", { d: "M3.5 10h17M8 3v4M16 3v4" }]],
+    pdf: [["path", { d: "M6 2h9l5 5v15H6z" }], ["path", { d: "M14 2v6h6" }], ["path", { d: "M9 17v-4h1.5a1.3 1.3 0 0 1 0 2.6H9" }]],
   };
   function icon(name) {
     const s = document.createElementNS(svgNS, "svg");

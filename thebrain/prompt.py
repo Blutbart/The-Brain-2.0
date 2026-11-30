@@ -278,13 +278,17 @@ def _cleanup(folder: Path, keep: int = HANDOFF_KEEP) -> None:
             pass
 
 
-def handoff(home, folder: Path, prompt: str, runner) -> dict:
-    """Schreibt Prompt und .command-Datei in die App-Daten und lässt das Terminal sie ausführen."""
+def handoff(home, folder: Path, prompt: str, runner, before=None) -> dict:
+    """Schreibt Prompt und .command-Datei in die App-Daten und lässt das Terminal sie ausführen.
+
+    before(): läuft vor allem anderen (Sicherung); wirft es, öffnet sich kein Terminal.
+    """
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > PROMPT_MAX + 100:
         raise ValueError("Der Prompt ist leer oder zu lang.")
     folder = Path(folder)
     if not folder.is_dir():
         raise FileNotFoundError("Ordner nicht gefunden.")
+    extra = before() if before else None
     out = Path(home) / "uebergabe"
     out.mkdir(parents=True, exist_ok=True)
     os.chmod(out, 0o700)
@@ -297,4 +301,7 @@ def handoff(home, folder: Path, prompt: str, runner) -> dict:
     os.chmod(cf, 0o700)
     runner(["/usr/bin/open", "-a", "Terminal", str(cf.absolute())])
     _cleanup(out)
-    return {"ok": True, "folder": str(folder.absolute())}
+    res = {"ok": True, "folder": str(folder.absolute())}
+    if isinstance(extra, dict):
+        res.update(extra)
+    return res

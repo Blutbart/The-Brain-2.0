@@ -66,6 +66,8 @@ class BackupTests(unittest.TestCase):
         self.assertNotIn(".obsidian/x.md", paths)
         self.assertNotIn("Archiv/alt.md", paths)
         self.assertFalse(any("geheim" in p or p == "link.md" for p in paths))
+        b = self.make(skip_files=["a.md"])  # z. B. der abgeleitete Katalog
+        self.assertNotIn("a.md", [f["path"] for f in b["files"]])
 
     def test_backup_keeps_n(self):
         ids = [self.make(keep=3)["id"] for _ in range(5)]

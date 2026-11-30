@@ -264,6 +264,7 @@
       btn("plus", "Erfassen", "Text oder Screenshot in den Posteingang (⌥⌘J)", () => { location.hash = "#/erfassen"; }, r.view === "capture"),
       btn("plan", "Vorplanung", "Vorhaben planen und Prompt erzeugen (⇧⌘P)", () => { location.hash = "#/vorplanung"; }, r.view === "plans" || r.view === "plan" || r.view === "prompt"),
       btn("orphan", "Waisen", "Notizen ohne Verweis darauf", () => { location.hash = "#/waisen"; }, r.view === "orphans"),
+      btn("shield", "Sicherungen", "Stände vor Änderungen durch Claude Code, Vorher/Nachher", () => { location.hash = "#/sicherungen"; }, r.view === "backups"),
       appearance().random ? btn("dice", "Zufällig", "Zufällige Notiz öffnen (⇧⌘R)", randomNote) : null,
     ].filter(Boolean));
   }
@@ -386,6 +387,12 @@
     if (h.startsWith("#/einrichtung/assistent")) return { view: "wizard" };
     if (h.startsWith("#/einrichtung")) return { view: "setup" };
     if (h.startsWith("#/waisen")) return { view: "orphans" };
+    if (h.startsWith("#/sicherungen")) {
+      const rest = h.slice("#/sicherungen".length).replace(/^\//, "");
+      let id = "";
+      try { id = decodeURIComponent(rest); } catch (e) { id = rest; }
+      return { view: "backups", id };
+    }
     if (h.startsWith("#/erfassen")) return { view: "capture", mini: h.includes("klein") };
     if (h.startsWith("#/vorplanung/")) {
       const parts = h.slice("#/vorplanung/".length).split("/");
@@ -429,6 +436,7 @@
     S.current = null;
     renderTree();
     if (r.view === "orphans") return showOrphans();
+    if (r.view === "backups") return showPage("backups", r.id);
     if (r.view === "capture") return showCapture(r.mini);
     if (r.view === "plans" || r.view === "plan" || r.view === "prompt" || r.view === "project") return showPlanner(r);
     if (r.view === "settings") return showSettings();
@@ -741,6 +749,24 @@
     setView(errorBox("Diese Seite gibt es noch nicht.", false));
   }
 
+  // --- Seiten der Stufe 5 (pages.js) ----------------------------------------------
+  function pagesCtx() {
+    return {
+      el, api, vpath, toast, errorBox, segmented, setCrumbs, copyText, shell, noteHref,
+      vault: () => S.vaults.find((x) => x.id === S.active) || {},
+      vaultId: S.active,
+      refresh: () => refreshCounts(),
+    };
+  }
+  async function showPage(name, arg) {
+    const view = $("tb-view");
+    setView(el("p", { class: "help" }, "Wird geladen …"));
+    const fn = window.TBPages && window.TBPages[name];
+    if (!fn) { setView(errorBox("Diese Seite gibt es noch nicht.", false)); return; }
+    return fn(view, pagesCtx(), arg);
+  }
+  function refreshCounts() {}
+
   // --- Waisen: Notizen ohne Verweis darauf -----------------------------------------
   async function showOrphans() {
     document.title = "Waisen – The Brain 2.0";
@@ -875,6 +901,11 @@
     const minSize = el("input", { type: "number", min: "1", max: "1000", value: String(v.cluster_min_size) });
     const cat = el("input", { type: "checkbox", checked: v.catalog });
     const watchBox = el("input", { type: "checkbox", checked: v.watch !== false });
+    const backupBox = el("input", { type: "checkbox", checked: v.backup !== false });
+    const backupKeep = el("input", { type: "number", min: "3", max: "50", value: String(v.backup_keep || 10) });
+    const pdfBox = el("input", { type: "checkbox", checked: v.pdf_search !== false });
+    const reviewField = el("input", { type: "text", value: v.review_field || "wiedervorlage" });
+    const dailyDir = el("input", { type: "text", value: v.daily_dir || "", placeholder: v.inbox_dir || "Posteingang" });
     const FOLDERS = [["inbox_dir", "Posteingang", "Hier landet die Schnellerfassung."],
       ["plan_dir", "Vorplanung", "Hier liegen deine Planungen, je eine Markdown-Datei mit Bilderordner."],
       ["project_dir", "Projekte", "Hier entstehen neue Projektordner aus einer Planung."],
@@ -910,7 +941,8 @@
         await api("PATCH", "/api/v/" + encodeURIComponent(v.id), {
           name: name.value, exclude: rules, cluster_depth: parseInt(depth.value, 10),
           cluster_min_size: parseInt(minSize.value, 10), catalog: cat.checked, cluster_mode: clusterMode,
-          watch: watchBox.checked,
+          watch: watchBox.checked, backup: backupBox.checked, backup_keep: parseInt(backupKeep.value, 10),
+          pdf_search: pdfBox.checked, review_field: reviewField.value, daily_dir: dailyDir.value,
           ...Object.fromEntries(FOLDERS.map(([k]) => [k, folderInputs[k].value])),
         });
         status.textContent = "Gespeichert. Wird neu eingelesen …";
@@ -973,7 +1005,31 @@
       el("h2", {}, "Ordner für die App"),
       el("p", { class: "help" }, "In diese Ordner schreibt die App, aber nur nach einem Klick von dir. Sie legt nur neue Dateien an und löscht nie etwas. Fehlt ein Ordner, wird er beim ersten Mal angelegt. Pfade gelten relativ zum Tresor, z. B. „00 Posteingang“."),
       el("div", { class: "folder-grid" }, FOLDERS.map(([k, label, help]) => el("label", { class: "field" },
-        el("span", {}, label), folderInputs[k], el("small", {}, help)))),
+        el("span", {}, label), folderInputs[k], el("small", {}, help))),
+        el("label", { class: "field" }, el("span", {}, "Tagesnotizen"), dailyDir,
+          el("small", {}, "Hier legt ⌘D die Tagesnotiz an (JJJJ-MM-TT.md). Leer = Posteingang. Vorlage: „Tagesnotiz.md“ im Vorlagen-Ordner."))),
+      el("h2", {}, "Sicherung"),
+      el("label", { class: "check" }, backupBox, el("span", {}, "Vor „An Claude Code übergeben“ sichern",
+        el("br"), el("small", { class: "help" }, "Kopiert die Markdown-Dateien des Ordners, in dem Claude Code startet, in die App-Daten (nie in den Tresor)."))),
+      el("label", { class: "field" }, el("span", {}, "So viele Stände behalten"), backupKeep,
+        el("small", {}, "3 bis 50. Der älteste fällt weg.")),
+      el("div", { class: "row" },
+        el("a", { class: "btn", href: "#/sicherungen" }, "Sicherungen ansehen"),
+        el("button", { type: "button", class: "btn", onclick: async () => {
+          status.textContent = "Wird gesichert …";
+          try {
+            const r = await api("POST", vpath("backups"), {});
+            status.textContent = r.ask === "too_large" ? "Sehr groß: bitte unter „Sicherungen ansehen“ bestätigen." : `Gesichert: ${r.files.length} Dateien.`;
+          } catch (e) { status.textContent = e.message; }
+        } }, "Jetzt sichern"),
+        el("button", { type: "button", class: "btn", onclick: async () => {
+          try { await api("POST", vpath("backups/reveal")); } catch (e) { status.textContent = e.message; }
+        } }, "Ordner im Finder zeigen")),
+      el("h2", {}, "Wiedervorlage und PDFs"),
+      el("label", { class: "field" }, el("span", {}, "Feld der Wiedervorlage im Kopf der Notiz"), reviewField,
+        el("small", {}, "Standard „wiedervorlage“. Die App liest das Feld auch, wenn du oder Claude es von Hand eintragen.")),
+      el("label", { class: "check" }, pdfBox, el("span", {}, "PDFs durchsuchen",
+        el("br"), el("small", { class: "help" }, "Nur PDFs mit Textebene. Der Text bleibt in den App-Daten. Gescannte PDFs ohne Text werden übergangen."))),
       el("div", { class: "row" },
         el("button", { type: "button", class: "btn primary", onclick: save }, "Speichern und neu einlesen"),
         el("button", { type: "button", class: "btn", onclick: async () => {

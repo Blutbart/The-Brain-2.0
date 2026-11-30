@@ -81,9 +81,10 @@ def _new_dir(home, vault_id: str, now: datetime) -> Path:
     raise OSError("Kein freier Name für die Sicherung.")
 
 
-def _md_files(root: Path, folder: str, exclude) -> list:
-    """[(Pfad NFC, Pfad auf der Platte)] aller .md unter folder, ohne Ausgeschlossenes und Verknüpfungen."""
-    scan = scan_vault(root, exclude or ())
+def _md_files(root: Path, folder: str, exclude, skip_files=()) -> list:
+    """[(Pfad NFC, Pfad auf der Platte)] aller .md unter folder, ohne Ausgeschlossenes und Verknüpfungen.
+    skip_files: einzelne Pfade, die nie gesichert werden (z. B. der abgeleitete Katalog INDEX.md)."""
+    scan = scan_vault(root, exclude or (), extra_exclude_files=[f for f in skip_files if f])
     prefix = folder.rstrip("/") + "/" if folder else ""
     out = []
     for rel in scan.notes:
@@ -155,12 +156,12 @@ def _prune(home, vault_id: str, keep: int, single: bool) -> None:
 
 
 def create(home, vault_id: str, root, folder_rel: str, reason: str, clock, *, exclude=(), limits=LIMITS,
-           keep: int = 10) -> dict:
+           keep: int = 10, skip_files=()) -> dict:
     """Sichert alle .md unter folder_rel ('' = ganzer Tresor). Über limits kommt BackupTooLarge."""
     root = Path(root)
     _check_outside(home, root)
     folder = vw.check_folder(folder_rel) if folder_rel else ""
-    files = _md_files(root, folder, exclude)
+    files = _md_files(root, folder, exclude, skip_files)
     size = 0
     for _, disk in files:
         try:
@@ -252,7 +253,7 @@ def _sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def compare(home, vault_id: str, backup_id: str, root, exclude=()) -> dict:
+def compare(home, vault_id: str, backup_id: str, root, exclude=(), skip_files=()) -> dict:
     """Vergleicht einen Stand mit dem Tresor: geändert (mit Fingerabdruck), neu, fehlend, gleich."""
     root = Path(root)
     data = info(home, vault_id, backup_id)
@@ -271,7 +272,7 @@ def compare(home, vault_id: str, backup_id: str, root, exclude=()) -> dict:
             changed.append({"path": rel, "fp": vw.fingerprint(p)})
     new = []
     if not data.get("single"):
-        new = [rel for rel, _ in _md_files(root, data.get("folder", ""), exclude) if rel not in saved]
+        new = [rel for rel, _ in _md_files(root, data.get("folder", ""), exclude, skip_files) if rel not in saved]
     return {"id": data["id"], "created": data.get("created", ""), "reason": data.get("reason", ""),
             "folder": data.get("folder", ""), "single": bool(data.get("single")),
             "changed": changed, "new": sorted(new), "missing": sorted(missing), "same": same}

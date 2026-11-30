@@ -328,11 +328,26 @@
     }
     profileSel.addEventListener("change", build);
 
-    async function handoff() {
-      status.textContent = "Terminal wird geöffnet …";
+    const askBox = el("div", { class: "confirm", hidden: true });
+    async function handoff(skipBackup) {
+      askBox.hidden = true;
+      status.textContent = skipBackup ? "Terminal wird geöffnet …" : "Sicherung und Terminal …";
       try {
-        const r = await api("POST", vpath("plan/handoff?id=" + encodeURIComponent(plan.id)), { prompt: out.value, target: targetSel.value });
-        status.textContent = "Claude Code startet im Terminal in „" + r.folder + "“.";
+        const r = await api("POST", vpath("plan/handoff?id=" + encodeURIComponent(plan.id)),
+          { prompt: out.value, target: targetSel.value, skip_backup: skipBackup === true });
+        if (r.ask === "too_large") {
+          status.textContent = "";
+          const mb = (r.size / 1024 / 1024).toLocaleString("de-DE", { maximumFractionDigits: 0 });
+          askBox.replaceChildren(
+            el("p", {}, `Die Sicherung wäre sehr groß (${mb} MB, ${r.count.toLocaleString("de-DE")} Dateien). Ohne Sicherung übergeben?`),
+            el("div", { class: "row" },
+              el("button", { type: "button", class: "btn danger", onclick: () => handoff(true) }, "Ohne Sicherung übergeben"),
+              el("button", { type: "button", class: "btn", onclick: () => { askBox.hidden = true; } }, "Abbrechen")));
+          askBox.hidden = false;
+          return;
+        }
+        status.textContent = "Claude Code startet im Terminal in „" + r.folder + "“." +
+          (r.backup ? " Vorher gesichert (Sicherungen)." : "");
       } catch (e) { status.textContent = e.message; }
     }
     async function sharpen() {
@@ -357,10 +372,10 @@
       out, info, sources,
       el("div", { class: "row" },
         el("button", { type: "button", class: "btn primary", onclick: () => copyText(out.value, "Prompt") }, "Kopieren"),
-        el("button", { type: "button", class: "btn", onclick: handoff }, "An Claude Code übergeben"), targetSel,
+        el("button", { type: "button", class: "btn", onclick: () => handoff(false) }, "An Claude Code übergeben"), targetSel,
         sharpenBtn),
       settings.key ? null : el("p", { class: "help" }, "„Mit Claude schärfen“ braucht einen API-Schlüssel (Einstellungen → Prompt-Profile). Kopieren und Übergeben gehen ohne."),
-      status, sharpenBox));
+      askBox, status, sharpenBox));
     build();
   }
 

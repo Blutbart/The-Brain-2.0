@@ -25,6 +25,7 @@ class WebAssetTests(unittest.TestCase):
         self.assertIn("/static/planner.js", refs)
         self.assertLess(refs.index("/static/planner.js"), refs.index("/static/app.js"))
         self.assertLess(refs.index("/static/setup.js"), refs.index("/static/app.js"))
+        self.assertLess(refs.index("/static/pages.js"), refs.index("/static/app.js"))
         # Reihenfolge: Figuren und Überblick vor app.js (alle mit defer)
         self.assertLess(refs.index("/static/figures.js"), refs.index("/static/app.js"))
         self.assertLess(refs.index("/static/overview.js"), refs.index("/static/app.js"))
@@ -49,7 +50,7 @@ class WebAssetTests(unittest.TestCase):
             text = p.read_text(encoding="utf-8")
             self.assertNotIn("style=", text, p.name)
             self.assertNotRegex(text, r"\bon[a-z]+=\"", p.name)
-        for name in ("app.js", "overview.js", "figures.js", "planner.js", "setup.js"):
+        for name in ("app.js", "overview.js", "figures.js", "planner.js", "setup.js", "pages.js"):
             js = (WEB / name).read_text(encoding="utf-8")
             self.assertNotIn("eval(", js, name)
             self.assertNotIn("confirm(", js, name)
@@ -58,7 +59,7 @@ class WebAssetTests(unittest.TestCase):
 
     def test_no_innerhtml_with_titles(self):
         # Titel und Namen nur über textContent/fillText. Ausnahmen in app.js: HTML, das der Kern erzeugt und bereinigt.
-        for name in ("overview.js", "figures.js", "planner.js", "setup.js"):
+        for name in ("overview.js", "figures.js", "planner.js", "setup.js", "pages.js"):
             text = (WEB / name).read_text(encoding="utf-8")
             self.assertNotIn("innerHTML", text, name)
             self.assertNotIn("insertAdjacentHTML", text, name)

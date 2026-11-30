@@ -282,6 +282,54 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(r.status, 404)
         self.assertEqual(self.revealed, [])
 
+    def test_backups_api_list_compare_diff(self):
+        base = f"/api/v/{self.vid}/backups"
+        st, res = self.c.json("GET", base)
+        self.assertEqual(st, 200)
+        self.assertEqual((res["backups"], res["enabled"], res["keep"]), ([], True, 10))
+        st, b = self.c.json("POST", base, {})
+        self.assertEqual(st, 200, b)
+        self.assertIn("von Hand", b["reason"])
+        (self.root / "Haus.md").write_text("# Haus\nneu")
+        st, c = self.c.json("GET", f"{base}/{b['id'].replace(' ', '%20')}")
+        self.assertEqual(st, 200, c)
+        self.assertEqual([x["path"] for x in c["changed"]], ["Haus.md"])
+        st, d = self.c.json("GET", f"{base}/{b['id'].replace(' ', '%20')}/diff?path=Haus.md")
+        self.assertEqual(st, 200, d)
+        self.assertIn(["+", "neu"], d["lines"])
+        st, res = self.c.json("GET", base)
+        self.assertEqual(len(res["backups"]), 1)
+        # Ordner im Finder zeigen: nur der Sicherungsordner in den App-Daten
+        st, _ = self.c.json("POST", f"{base}/reveal")
+        self.assertEqual(st, 200)
+        self.assertTrue(self.revealed[-1].startswith(str(self.home)))
+
+    def test_restore_api_requires_expected(self):
+        base = f"/api/v/{self.vid}/backups"
+        st, b = self.c.json("POST", base, {})
+        bid = b["id"].replace(" ", "%20")
+        (self.root / "Haus.md").write_text("anders")
+        for body in ({}, {"files": []}, {"files": {}}, {"files": {"Haus.md": 5}}):
+            st, res = self.c.json("POST", f"{base}/{bid}/restore", body)
+            self.assertEqual(st, 400, body)
+        self.assertEqual((self.root / "Haus.md").read_text(), "anders")
+        st, c = self.c.json("GET", f"{base}/{bid}")
+        fp = c["changed"][0]["fp"]
+        st, res = self.c.json("POST", f"{base}/{bid}/restore", {"files": {"Haus.md": fp}})
+        self.assertEqual(st, 200, res)
+        self.assertEqual(res["results"][0]["status"], "ok")
+        self.assertIn("[[Garten]]", (self.root / "Haus.md").read_text())
+
+    def test_diff_path_checked(self):
+        base = f"/api/v/{self.vid}/backups"
+        st, b = self.c.json("POST", base, {})
+        bid = b["id"].replace(" ", "%20")
+        for path in ("../geheim.png", "/etc/passwd", "bild.png", "fehlt.md"):
+            st, _ = self.c.json("GET", f"{base}/{bid}/diff?path={path}")
+            self.assertEqual(st, 404, path)
+        st, _ = self.c.json("GET", f"{base}/..%2F..%2Fx")
+        self.assertIn(st, (400, 404))
+
     def test_capture_route(self):
         import base64
         status, d = self.c.json("POST", f"/api/v/{self.vid}/capture",
