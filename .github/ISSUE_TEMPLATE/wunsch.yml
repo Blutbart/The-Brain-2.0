@@ -1,0 +1,35 @@
+name: Wunsch oder Idee / Feature request
+description: Vorschlag für eine neue Funktion oder Verbesserung. / Suggest a new feature or improvement.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Lose Ideen und Fragen passen besser in **Discussions → Ideen**. Hier bitte konkrete Vorschläge.
+        Loose ideas and questions fit better in **Discussions → Ideas**. Please use this form for concrete proposals.
+
+        Gut zu wissen / Good to know: Markdown-Dateien bleiben die einzige Wahrheit, die App läuft lokal ohne Cloud, externe Dienste werden nur gelesen, nur macOS 14+ mit Apple-Chip. / Markdown files stay the single source of truth, the app runs locally without cloud, external services are read-only, macOS 14+ on Apple silicon only.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Worum geht es? / What problem does it solve?
+      description: Was möchtest du erreichen, und was hindert dich heute daran? / What do you want to achieve, and what stops you today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Vorschlag / Proposal
+      description: Wie könnte es in der App aussehen? / How could it look in the app?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativen / Alternatives
+      description: Wie löst du es bisher? / How do you solve it today?
+  - type: input
+    id: app_version
+    attributes:
+      label: App-Version / App version
+      placeholder: z. B. / e.g. 0.7.1

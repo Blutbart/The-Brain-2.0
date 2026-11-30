@@ -1,5 +1,7 @@
 # The Brain 2.0
 
+**Deutsch** · [English](README.en.md)
+
 Lokale Second-Brain-App für Markdown-Tresore auf dem Mac. Sie liest einen Ordner mit Notizen ein, zeigt sie mit Tabellen, Bildern, Verweisen und Rückverweisen an und findet sie über eine Stichwortsuche (⌥⌘K von überall, ⌘K im Fenster) – ohne Cloud und ohne Netz. Dazu kommen Schnellerfassung, Vorplanung und ein Prompt-Generator für Claude. Die Notizen bleiben gewöhnliche Markdown-Dateien. Die App schreibt nur nach einem Klick, legt dabei nur neue Dateien an (Ausnahmen: ihre eigenen Planungen, das Zurückholen aus einer Sicherung, die Zeile der Wiedervorlage, das Abhaken von Aufgaben und eingearbeitete Einträge; vorher sichert sie jeweils) und löscht nie etwas.
 
 Voraussetzung: Mac mit Apple-Chip (M1 oder neuer), macOS 14 oder neuer.
@@ -209,6 +211,10 @@ Regeln mit `..` oder `\` werden abgelehnt.
 Nur Python-Standardbibliothek, Oberfläche ohne Fremdbibliotheken und ohne Build-Schritt (`thebrain/web/`), Hülle in einer Swift-Datei (`mac/Sources/main.swift`).
 
 Tests: `python3 -m unittest discover -s tests -v`
+
+## Mitmachen
+
+Fehler und Wünsche bitte über die Vorlagen unter **Issues** melden, Fragen und Ideen in den **Discussions**. Wie du mithelfen kannst und welche Grundsätze gelten, steht in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Lizenz
 

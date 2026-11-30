@@ -203,3 +203,42 @@ class LicenseTests(unittest.TestCase):
         self.assertGreaterEqual(len(imgs), 5)
         for rel in imgs:
             self.assertTrue((self.ROOT / rel).is_file(), rel)
+
+
+class CommunityFilesTests(unittest.TestCase):
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def _read(self, rel):
+        return (self.ROOT / rel).read_text(encoding="utf-8")
+
+    def test_readmes_link_each_other(self):
+        self.assertIn("(README.en.md)", self._read("README.md"))
+        self.assertIn("(README.md)", self._read("README.en.md"))
+        self.assertIn("MIT License", self._read("README.en.md"))
+        for rel in re.findall(r"!\[[^\]]*\]\(([^)]+)\)", self._read("README.en.md")):
+            self.assertTrue((self.ROOT / rel).is_file(), rel)
+
+    def test_issue_templates_and_contributing(self):
+        tpl = self.ROOT / ".github" / "ISSUE_TEMPLATE"
+        bug = self._read(".github/ISSUE_TEMPLATE/fehler.yml")
+        for field in ("id: app_version", "id: macos", "id: steps", "id: message"):
+            self.assertIn(field, bug)
+        self.assertIn("Zugangsdaten", bug)
+        self.assertTrue((tpl / "wunsch.yml").is_file())
+        self.assertIn("blank_issues_enabled: false", self._read(".github/ISSUE_TEMPLATE/config.yml"))
+        contributing = self._read("CONTRIBUTING.md")
+        self.assertIn("Externe Dienste nur lesen", contributing)
+        self.assertIn("(CONTRIBUTING.md)", self._read("README.md"))
+
+    def test_release_text_used_by_workflow(self):
+        text = self._read(".github/release-text.md")
+        self.assertIn("Trotzdem öffnen", text)
+        self.assertIn("Open Anyway", text)
+        self.assertIn("--notes-file .github/release-text.md --generate-notes",
+                      self._read(".github/workflows/release.yml"))
+
+    def test_no_personal_data_in_community_files(self):
+        for rel in ("README.en.md", "CONTRIBUTING.md", ".github/release-text.md",
+                    ".github/ISSUE_TEMPLATE/fehler.yml", ".github/ISSUE_TEMPLATE/wunsch.yml",
+                    ".github/ISSUE_TEMPLATE/config.yml"):
+            self.assertNotIn("@", self._read(rel), rel)
