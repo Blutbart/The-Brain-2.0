@@ -22,7 +22,8 @@ class SetupTests(unittest.TestCase):
         ids = [t["id"] for t in setup.list_templates()]
         self.assertEqual(ids, ["second-brain", "einfach", "leer"])
         sb = setup.list_templates()[0]
-        self.assertIn("Wissen/Quellen", sb["folders"])
+        self.assertEqual(sb["folders"], ["00 Posteingang", "05 Vorplanung", "10 Projekte", "20 Wissen/Quellen",
+                                        "20 Wissen/Wiki", "80 Archiv", "90 Vorlagen"])
         self.assertIn("{{name}}", sb["claude_md"])
 
     def test_preview_new_folder(self):
@@ -30,9 +31,9 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(pv["root"], str(self.desk / "Mein Wissen"))
         self.assertTrue(pv["new_root"])
         paths = [i["path"] for i in pv["items"]]
-        self.assertIn("Posteingang", paths)
+        self.assertIn("00 Posteingang", paths)
         self.assertIn("CLAUDE.md", paths)
-        self.assertIn("Vorlagen/Projekt-CLAUDE.md", paths)
+        self.assertIn("90 Vorlagen/Projekt-CLAUDE.md", paths)
         self.assertFalse(any(i["exists"] for i in pv["items"]))
         self.assertTrue(pv["claude_md"].startswith("# Mein Wissen"))
         self.assertFalse((self.desk / "Mein Wissen").exists())  # Vorschau schreibt nichts
@@ -40,13 +41,16 @@ class SetupTests(unittest.TestCase):
     def test_apply_creates_and_registers(self):
         res = setup.apply(self.home, "new", str(self.desk), "Mein Wissen", "second-brain", "# Eigene Regeln\n")
         root = self.desk / "Mein Wissen"
-        for f in ("Posteingang", "Vorplanung", "Projekte", "Wissen/Quellen", "Wissen/Wiki", "Archiv", "Vorlagen"):
+        for f in ("00 Posteingang", "05 Vorplanung", "10 Projekte", "20 Wissen/Quellen", "20 Wissen/Wiki", "80 Archiv",
+                  "90 Vorlagen"):
             self.assertTrue((root / f).is_dir(), f)
         self.assertEqual((root / "CLAUDE.md").read_text(encoding="utf-8"), "# Eigene Regeln\n")
         v = config.get_vault(self.home, res["vault_id"])
         self.assertEqual(v.name, "Mein Wissen")
         self.assertEqual(Path(v.path), root.resolve())
-        self.assertEqual((v.inbox_dir, v.project_dir), ("Posteingang", "Projekte"))
+        self.assertEqual((v.inbox_dir, v.plan_dir, v.project_dir, v.template_dir),
+                         ("00 Posteingang", "05 Vorplanung", "10 Projekte", "90 Vorlagen"))
+        self.assertIn("**20 Wissen/Quellen**", setup.TEMPLATES["second-brain"]["claude_md"])
         with self.assertRaises(ValueError):  # zweites Mal: schon eingebunden oder Name vergeben
             setup.apply(self.home, "existing", str(root), None, "leer")
 

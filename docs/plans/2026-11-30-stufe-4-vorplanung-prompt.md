@@ -47,7 +47,7 @@
 | V13 | Kleinigkeiten | Favoriten: Stern in der Notiz, Liste in der Seitenleiste. Zuletzt geöffnet: Liste in der Seitenleiste (bisher nur in der Suche). Zufällige Notiz: Knopf und Menü (⇧⌘R). Kopieren: „Pfad kopieren“ (voller Pfad) und „Verweis kopieren“ (`[[Name]]`). Im Finder zeigen. Lesezeit: Wortzahl / 200, aufgerundet. Waisen: eigene Seite „Waisen“ mit Notizen ohne Verweis darauf, Schalter „nur ganz ohne Verbindung“. | |
 | V14 | Version | 0.4.0. Den Tag pushst du selbst. | wie bisher |
 
-**Von Sven bestätigt (30.11.2026):** V8 mit Standardmodell `claude-opus-5-5` (statt `claude-sonnet-5-5`, in den Einstellungen änderbar). V12 mit Prüfung alle 4 s (statt 3 s).
+**Von Sven bestätigt (30.11.2026):** V8 mit Standardmodell `claude-opus-5-5` (statt `claude-sonnet-5-5`, in den Einstellungen änderbar). V12 mit Prüfung alle 4 s (statt 3 s). Alle übrigen Vorschläge V1–V14 am 30.11. angesehen und bestätigt. Second-Brain-Vorlage mit Nummern vor den Ordnern (00 Posteingang, 05 Vorplanung, 10 Projekte, 20 Wissen, 80 Archiv, 90 Vorlagen).
 
 ## Globale Vorgaben
 

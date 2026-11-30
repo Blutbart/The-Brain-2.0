@@ -19,13 +19,13 @@ _SECOND_BRAIN_CLAUDE = """# {{name}}
 Dieser Ordner ist ein Second Brain: Notizen in Markdown, verknüpft mit [[Wikilinks]].
 
 ## Aufbau
-- **Posteingang**: Schnell Erfasstes. Regelmäßig sichten und einsortieren.
-- **Vorplanung**: Planungen für Vorhaben, je eine Datei mit Bilderordner daneben.
-- **Projekte**: Ein Ordner je Projekt mit CLAUDE.md und STATUS.md.
-- **Wissen/Quellen**: Rohmaterial (Artikel, Mitschriften, Auszüge). Nicht verändern.
-- **Wissen/Wiki**: Aufbereitetes Wissen, eine Notiz je Begriff, mit Verweisen auf die Quellen.
-- **Archiv**: Erledigtes.
-- **Vorlagen**: Vorlagen für neue Notizen und Projekte.
+- **00 Posteingang**: Schnell Erfasstes. Regelmäßig sichten und einsortieren.
+- **05 Vorplanung**: Planungen für Vorhaben, je eine Datei mit Bilderordner daneben.
+- **10 Projekte**: Ein Ordner je Projekt mit CLAUDE.md und STATUS.md.
+- **20 Wissen/Quellen**: Rohmaterial (Artikel, Mitschriften, Auszüge). Nicht verändern.
+- **20 Wissen/Wiki**: Aufbereitetes Wissen, eine Notiz je Begriff, mit Verweisen auf die Quellen.
+- **80 Archiv**: Erledigtes.
+- **90 Vorlagen**: Vorlagen für neue Notizen und Projekte.
 
 ## Regeln für Claude
 - Quellen nur lesen, nie ändern. Wissen entsteht im Wiki und verweist auf die Quellen.
@@ -57,13 +57,15 @@ Hier stehen die Regeln für Claude in diesem Ordner.
 TEMPLATES = {
     "second-brain": {
         "title": "Second Brain",
-        "desc": "Posteingang, Vorplanung, Projekte, Wissen mit Quellen und Wiki, Archiv und Vorlagen. "
+        "desc": "Nummerierte Ordner: Posteingang, Vorplanung, Projekte, Wissen mit Quellen und Wiki, Archiv, Vorlagen. "
                 "Passt zum Prinzip „Claude pflegt ein Wiki aus deinen Quellen“.",
-        "folders": ["Posteingang", "Vorplanung", "Projekte", "Wissen/Quellen", "Wissen/Wiki", "Archiv", "Vorlagen"],
-        "files": {"Vorlagen/Projekt-CLAUDE.md": project.BUILTIN_CLAUDE,
-                  "Vorlagen/Projekt-STATUS.md": project.BUILTIN_STATUS},
-        "settings": {"inbox_dir": "Posteingang", "plan_dir": "Vorplanung", "project_dir": "Projekte",
-                     "template_dir": "Vorlagen"},
+        # Nummern davor halten die Reihenfolge im Finder fest (von Sven gewünscht, 30.11.)
+        "folders": ["00 Posteingang", "05 Vorplanung", "10 Projekte", "20 Wissen/Quellen", "20 Wissen/Wiki",
+                    "80 Archiv", "90 Vorlagen"],
+        "files": {"90 Vorlagen/Projekt-CLAUDE.md": project.BUILTIN_CLAUDE,
+                  "90 Vorlagen/Projekt-STATUS.md": project.BUILTIN_STATUS},
+        "settings": {"inbox_dir": "00 Posteingang", "plan_dir": "05 Vorplanung", "project_dir": "10 Projekte",
+                     "template_dir": "90 Vorlagen"},
         "claude_md": _SECOND_BRAIN_CLAUDE,
     },
     "einfach": {
