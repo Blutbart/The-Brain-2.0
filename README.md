@@ -1,6 +1,6 @@
 # The Brain 2.0
 
-Lokale Second-Brain-App für Markdown-Tresore auf dem Mac. Sie liest einen Ordner mit Notizen ein, zeigt sie mit Tabellen, Bildern, Verweisen und Rückverweisen an und findet sie über eine Stichwortsuche (⌥⌘K von überall, ⌘K im Fenster) – ohne Cloud und ohne Netz. Dazu kommen Schnellerfassung, Vorplanung und ein Prompt-Generator für Claude. Die Notizen bleiben gewöhnliche Markdown-Dateien. Die App schreibt nur nach einem Klick, legt dabei nur neue Dateien an (Ausnahmen: ihre eigenen Planungen, das Zurückholen aus einer Sicherung und die Zeile der Wiedervorlage) und löscht nie etwas.
+Lokale Second-Brain-App für Markdown-Tresore auf dem Mac. Sie liest einen Ordner mit Notizen ein, zeigt sie mit Tabellen, Bildern, Verweisen und Rückverweisen an und findet sie über eine Stichwortsuche (⌥⌘K von überall, ⌘K im Fenster) – ohne Cloud und ohne Netz. Dazu kommen Schnellerfassung, Vorplanung und ein Prompt-Generator für Claude. Die Notizen bleiben gewöhnliche Markdown-Dateien. Die App schreibt nur nach einem Klick, legt dabei nur neue Dateien an (Ausnahmen: ihre eigenen Planungen, das Zurückholen aus einer Sicherung, die Zeile der Wiedervorlage, das Abhaken von Aufgaben und eingearbeitete Einträge; vorher sichert sie jeweils) und löscht nie etwas.
 
 Voraussetzung: Mac mit Apple-Chip (M1 oder neuer), macOS 14 oder neuer.
 
@@ -24,10 +24,11 @@ Danach öffnet die App normal per Doppelklick. Über das App-Menü lässt sie si
 | ⌘N | neue Planung |
 | ⇧⌘P | Vorplanung |
 | ⇧⌘R | zufällige Notiz |
-| ⌘K | Suche im Fenster (Notizen und PDFs) |
+| ⌘K | Suche im Fenster (Notizen, PDFs, Bilder, Paperless) |
 | ⌘F | in der geöffneten Notiz suchen (↩ / ⇧↩ springen) |
 | ⌘D | Tagesnotiz anlegen oder öffnen |
 | ⌥⌘E | Notiz im Standardprogramm für Markdown öffnen |
+| ⇧⌘E | Eintrag in die geöffnete Notiz schreiben (mit KI einarbeiten oder unten anhängen) |
 | ⌘R | Tresor neu einlesen |
 | ⌘[ / ⌘] | zurück / vor (auch die Seitentasten der Maus) |
 | ⌘+ / ⌘− / ⌘0 | ganze Ansicht größer / kleiner / Originalgröße (wird gemerkt) |
@@ -45,6 +46,7 @@ Unter **Einstellungen → Tresor → Ordner für die App** legst du fest, wohin 
 - geschrieben wird nur nach einem Klick (Ablegen, Anlegen, automatisches Speichern einer offenen Planung);
 - nur neue Dateien; eine vorhandene Datei gleichen Namens bekommt nie neuen Inhalt, die neue Datei heißt dann „… 2“;
 - überschrieben werden nur Planungen der App (`typ: vorplanung` im Kopf) und nur, wenn die Datei seit dem Laden unverändert ist. Sonst erscheint ein Hinweis, dass die Datei außerhalb der App geändert wurde, mit der Wahl, die eigene Fassung als Kopie zu speichern oder neu zu laden;
+- seit 0.5/0.6 ändert die App vorhandene Notizen auch an genau festgelegten Stellen: Zeile der Wiedervorlage, Kästchen einer Aufgabe, übernommener Eintrag. Immer erst nach einem Klick, nur wenn die Datei seit dem Anzeigen unverändert ist, und mit Sicherung vorher;
 - gelöscht wird nie etwas.
 
 **Schnellerfassung** (⌥⌘J oder „Erfassen“ in der Seitenleiste): kleines Fenster, Text tippen, Screenshots mit ⌘V einfügen, ⌘↩ legt ab. Es entsteht `<Posteingang>/<JJJJ-MM-TT HHMM> <erste Wörter>.md`, Bilder im Ordner `…-bilder` daneben.
@@ -73,11 +75,36 @@ Unter **Einstellungen → Tresor → Ordner für die App** legst du fest, wohin 
 
 **Wiedervorlage**: Knopf „Wiedervorlage“ im Notizkopf: morgen, in 1 Woche, in 1 Monat, Datum wählen, entfernen. Die App schreibt genau eine Zeile `wiedervorlage: JJJJ-MM-TT` in den Kopf der Notiz (legt ihn an, wenn es keinen gibt); der Rest der Datei bleibt Byte für Byte gleich. Vorher sichert sie die Notiz. Das Feld kannst du auch von Hand oder von Claude eintragen lassen; der Feldname ist einstellbar. In der Seitenleiste steht die Zahl der fälligen Notizen, die Seite **Wiedervorlage** zeigt überfällig, heute und die nächsten 14 Tage mit „Erledigt“ und „+1 Woche“.
 
-**PDF-Suche**: PDFs mit Textebene findet ⌘K mit „Seite N“; ein Klick öffnet das PDF in Vorschau. Den Text liest die App über macOS (PDFKit) aus und merkt ihn sich in den App-Daten; neu gelesen werden nur neue oder geänderte PDFs (bis 50 MB, 500 Seiten). Gescannte PDFs ohne Text und nicht geladene iCloud-Dateien werden übergangen. Je Tresor abschaltbar.
+**PDF-Suche**: PDFs mit Textebene findet ⌘K mit „Seite N“; ein Klick öffnet das PDF in Vorschau. Den Text liest die App über macOS (PDFKit) aus und merkt ihn sich in den App-Daten; neu gelesen werden nur neue oder geänderte PDFs (bis 50 MB, 500 Seiten). Nicht geladene iCloud-Dateien werden übergangen (gescannte PDFs: siehe Texterkennung ab 0.6). Je Tresor abschaltbar.
 
 **Hinweis auf neue Versionen**: Höchstens einmal am Tag fragt die App bei GitHub nach der neuesten Version (ohne Anmeldung). Gibt es eine neuere, erscheint ein Punkt am Profil unten links und unter **Profil & Darstellung** ein Hinweis mit Link zur Release-Seite und „Diese Version überspringen“. Die App lädt und installiert nichts selbst. Abschaltbar.
 
-**Kleine Helfer**: Tagesnotiz (⌘D, Datei `JJJJ-MM-TT.md` im Posteingang oder einem eigenen Ordner; gibt es `<Vorlagen>/Tagesnotiz.md`, wird sie mit `{{datum}}` genommen), Zahl der Notizen im Posteingang neben „Erfassen“, Seite **Aufgaben** mit allen offenen `- [ ]` (nur ansehen, ein Klick springt zur Stelle), ⌘F in der Notiz, Vorschau beim Darüberfahren über einen Verweis, Seite **Zuletzt geändert** (1, 7 oder 30 Tage), „Im Editor öffnen“ (⌥⌘E) und „Schriftgröße Lesetext“ (Klein, Mittel, Groß) unter Profil & Darstellung.
+**Kleine Helfer**: Tagesnotiz (⌘D, Datei `JJJJ-MM-TT.md` im Posteingang oder einem eigenen Ordner; gibt es `<Vorlagen>/Tagesnotiz.md`, wird sie mit `{{datum}}` genommen), Zahl der Notizen im Posteingang neben „Erfassen“, Seite **Aufgaben** mit allen offenen `- [ ]` (ab 0.6 mit Abhaken, ein Klick auf den Text springt zur Stelle), ⌘F in der Notiz, Vorschau beim Darüberfahren über einen Verweis, Seite **Zuletzt geändert** (1, 7 oder 30 Tage), „Im Editor öffnen“ (⌥⌘E) und „Schriftgröße Lesetext“ (Klein, Mittel, Groß) unter Profil & Darstellung.
+
+## Paperless, KI-Einträge, Hintergrund (ab 0.6)
+
+**Eintrag mit KI einarbeiten** (⇧⌘E oder „＋ Eintrag“ im Notizkopf): Text schreiben, dann „Mit KI einarbeiten“ (⌘↩). Claude schlägt vor, wo die neuen Zeilen in die Notiz passen. Die Vorher/Nachher-Ansicht zeigt nur grüne neue Zeilen; bestehende Zeilen bleiben unverändert. Erst „Übernehmen“ schreibt, vorher sichert die App die Notiz. Wurde die Notiz inzwischen woanders geändert, schreibt die App nichts und meldet das. „Unten anhängen“ geht ohne KI, wahlweise mit vorangestellter Uhrzeit. Die KI ist Claude Code mit deinem Abo auf diesem Mac oder wahlweise die Claude-API (**Einstellungen → Claude Code**).
+
+**Aufträge im Hintergrund**: Bei „An Claude Code übergeben“ wählst du „Im Terminal“ (wie bisher) oder „Im Hintergrund“. Im Hintergrund läuft Claude Code ohne Terminal, die Seite **Läufe** zeigt Claudes Text, geänderte Dateien, abgelehnte Aktionen und „Vorher/Nachher ansehen“ (über die Sicherung vor dem Lauf). Rechte je Lauf:
+
+- **Nur lesen**: Claude liest im Ordner und antwortet, ändert nichts;
+- **Notizen bearbeiten**: Claude darf Dateien im Ordner lesen und ändern, aber keine Befehle ausführen;
+- **Mit Befehlen**: Claude darf zusätzlich Befehle ausführen; riskante Befehle lehnt Claude Code selbst ab.
+
+Was die gewählte Stufe nicht erlaubt, lehnt Claude Code ohne Rückfrage ab; es steht dann unter „abgelehnt“. Es läuft immer nur ein Auftrag. Über das Antwortfeld geht es in derselben Sitzung weiter, „Im Terminal fortsetzen“ öffnet sie im Terminal. Nach der eingestellten Höchstdauer (Standard 30 Minuten) bricht die App den Lauf ab. Beim Beenden während eines Laufs fragt die App nach. Ist die App im Hintergrund, wenn ein Lauf endet, hüpft das Dock-Symbol und zeigt eine Marke, wenn erlaubt auch eine Mitteilung.
+
+**Paperless-ngx (nur lesen)**: Unter **Einstellungen → Paperless** trägst du die Adresse deines Paperless-Servers und einen API-Token ein (in Paperless unter *Profil → API-Token*). Der Token liegt nur im macOS-Schlüsselbund („The Brain 2.0 – Paperless“), nie in einer Datei der App. Unverschlüsseltes `http://` erlaubt die App nur für Adressen im Heimnetz. Danach:
+
+- ⌘K zeigt nach den Notizen eine Gruppe „Paperless“ (ab 3 Zeichen);
+- die Seite **Paperless** (Seitenleiste oder *Gehe zu → Paperless*) sucht und zeigt den Posteingang mit Zahl;
+- ein Dokument öffnet sich in der App mit Vorschau, Daten, Notizen und ähnlichen Dokumenten; „In Vorschau öffnen“ lädt das PDF in einen eigenen Zwischenspeicher der App;
+- „Verweis kopieren“ ergibt `[Titel](Adresse)`; ein Klick auf so einen Verweis in einer Notiz öffnet das Dokument in der App.
+
+Die App ändert in Paperless nichts und lädt nichts hoch. Ist der Server nicht erreichbar, läuft alles andere normal weiter.
+
+**Texterkennung**: Gescannte PDFs ohne Textebene und Bilder (PNG, JPG ab 30 KB) liest die App mit der Texterkennung von macOS (Apple Vision), ganz auf dem Mac. Treffer zeigt ⌘K mit „Seite N · erkannt“ bzw. „Bild · erkannt“. Erkannt werden höchstens 50 Seiten je PDF. Je Tresor abschaltbar (**Einstellungen → Tresor → Text in Scans und Bildern erkennen**).
+
+**Aufgaben abhaken**: Auf der Seite **Aufgaben** und in der Notiz selbst lassen sich offene Kästchen anklicken. In der Datei wird aus `[ ]` ein `[x]`, sonst bleibt sie Byte für Byte gleich. Vorher sichert die App die Notiz. Steht die Aufgabe nicht mehr in derselben Zeile, schreibt die App nichts.
 
 ## Überblick
 

@@ -660,6 +660,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             item("Neue Planung", #selector(newPlan), "n"),
             item("Tagesnotiz", #selector(dailyNote), "d"),
             item("Im Editor öffnen", #selector(openInEditor), "e", [.command, .option]),
+            item("Eintrag …", #selector(openEntry), "e", [.command, .shift]),
             .separator(),
             item("Tresor hinzufügen …", #selector(addVault)),
             item("Neu einlesen", #selector(reindex), "r"),
@@ -698,6 +699,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             item("Zuletzt geändert", #selector(openRecent)),
             item("Sicherungen", #selector(openBackups)),
             item("Läufe", #selector(openRuns)),
+            item("Paperless", #selector(openPaperless)),
             item("Waisen", #selector(openOrphans)),
             NSMenuItem.separator(),
             item("Schichten", #selector(show_layers), "1"),
@@ -761,6 +763,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @objc private func openTasks() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/aufgaben')") }
     @objc private func openRecent() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/zuletzt')") }
     @objc private func openBackups() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/sicherungen')") }
+    @objc private func openEntry() { showWindow(); js("window.TheBrain && window.TheBrain.openEntry && window.TheBrain.openEntry()") }
+    @objc private func openPaperless() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/paperless')") }
     @objc private func openRuns() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/laeufe')") }
     @objc private func openOrphans() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/waisen')") }
 }

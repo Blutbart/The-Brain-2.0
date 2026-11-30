@@ -25,8 +25,15 @@ class MacFilesTests(unittest.TestCase):
         self.assertEqual(folder[0]["CFBundleTypeRole"], "Viewer")
         self.assertEqual(folder[0]["LSHandlerRank"], "Alternate")
 
-    def test_version_is_0_5_0(self):
-        self.assertEqual(thebrain.__version__, "0.5.0")
+    def test_version_is_0_6_0(self):
+        self.assertEqual(thebrain.__version__, "0.6.0")
+
+    def test_shell_stage_6_menus(self):
+        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
+        for part in ('item("Eintrag …", #selector(openEntry), "e", [.command, .shift])',
+                     'item("Paperless", #selector(openPaperless))', 'item("Läufe", #selector(openRuns))',
+                     "window.TheBrain.openEntry()", "window.TheBrain.go('#/paperless')"):
+            self.assertIn(part, swift)
 
     def test_shell_stage_4(self):
         swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
