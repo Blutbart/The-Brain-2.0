@@ -154,6 +154,19 @@ class WebAssetTests(unittest.TestCase):
         self.assertIn('"Passt zu: "', app)
         self.assertIn("open(prefill)", (WEB / "entry.js").read_text(encoding="utf-8"))
 
+    def test_web_has_calendar(self):
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        self.assertIn("/static/calendar.js", re.findall(r'src="([^"]+)"', html))
+        js = (WEB / "calendar.js").read_text(encoding="utf-8")
+        for part in ('"/api/calendar/day?date="', '"/api/calendar/settings"', 'vpath("calendar/append?id="',
+                     "Als Liste einfügen", "Zugriff erlauben", 'cmd: "calendarAccess"', 'cmd: "openCalendar"',
+                     "Systemeinstellungen → Datenschutz & Sicherheit → Kalender"):
+            self.assertIn(part, js)
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        for part in ('"/api/calendar/search?vault="', '"#/einstellungen/kalender"', '"/api/calendar/refresh"',
+                     "calendarAccess(granted)", '"Termine"'):
+            self.assertIn(part, app)
+
     def test_web_has_revise_panel(self):
         js = (WEB / "comments.js").read_text(encoding="utf-8")
         for part in ('vpath("revise/propose")', 'vpath("revise/accept")', 'vpath("revise/cancel")', 'vpath("revise/handoff")',

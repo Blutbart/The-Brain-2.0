@@ -302,6 +302,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.run_terminal(home, rid, self._handoff_runner()))
             if action == "comments-done" and m == "POST":
                 return self._json(200, api.run_comments_done(home, rid))
+        if path == "/api/calendar/settings":
+            if m == "GET":
+                return self._json(200, api.calendar_settings(home))
+            if m == "PUT":
+                return self._json(200, api.calendar_settings_save(home, self._body()))
+        if path == "/api/calendar/refresh" and m == "POST":
+            return self._json(200, api.calendar_refresh(home))
+        if path == "/api/calendar/day" and m == "GET":
+            return self._json(200, api.calendar_day(home, q("date")))
+        if path == "/api/calendar/search" and m == "GET":
+            return self._json(200, api.calendar_search(home, q("q"), q("vault")))
         if path == "/api/checks/active" and m == "GET":
             return self._json(200, api.checks_active(home))
         if path.startswith("/api/checks/"):
@@ -395,6 +406,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.entry_cancel(home, self._body()))
             elif sub == "revise/handoff" and m == "POST":
                 return self._json(200, api.revise_handoff(home, vid, self._body(), self.server.runner))
+            elif sub == "calendar/append" and m == "POST":
+                res = api.calendar_append(home, vid, q("id"), self._body())
+                return self._json(200, res)
             elif sub == "check" and m == "GET":
                 return self._json(200, api.check_overview(home, vid))
             elif sub == "check/estimate" and m == "POST":

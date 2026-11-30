@@ -345,7 +345,7 @@ class OverviewApiTests(unittest.TestCase):
         counts = [c["count"] for c in lay["clusters"]]
         self.assertEqual(counts, sorted(counts, reverse=True))
         names = [c["name"] for c in lay["connections"]]
-        self.assertEqual(names, ["Claude Code", "Claude API", "Schlüsselbund", "Paperless"])
+        self.assertEqual(names, ["Claude Code", "Claude API", "Schlüsselbund", "Paperless", "Kalender"])
         self.assertFalse(any("ab Stufe 4" in c["status"] for c in lay["connections"]))
 
     def test_layers_connections_show_key_state(self):

@@ -594,6 +594,7 @@ def _connections(home, runner) -> list:
         {"name": "Schlüsselbund", "ok": key, "href": "#/einstellungen/prompt",
          "status": "Schlüssel hinterlegt (The Brain 2.0 – Claude API)." if key else "Kein Schlüssel hinterlegt."},
         _paperless_connection(home, runner),
+        _calendar_connection(home),
     ]
 
 
@@ -2292,3 +2293,101 @@ def check_unignore(home, vault_id: str, key: str) -> dict:
     if not isinstance(key, str) or not re.match(r"^[0-9a-f]{32}$", key):
         raise ApiError(400, "Ungültige Anfrage.")
     return _check_call(check.unignore, home, v.id, key)
+
+
+# --- Kalender nur lesen (Stufe 7, K9, V26–V30) ---------------------------------------------------
+CALENDAR_RUNNER = "auto"  # für Tests ersetzbar; "auto" = Hülle aus THEBRAIN_PDF_HELPER, None = keine Hülle
+
+
+def _cal_runner(runner="auto"):
+    from . import calendar
+    r = CALENDAR_RUNNER if runner == "auto" else runner
+    return calendar.default_runner() if r == "auto" else r
+
+
+def _cal_call(fn, *args, **kw):
+    from . import calendar
+    try:
+        return fn(*args, **kw)
+    except calendar.CalendarError as e:
+        raise ApiError(502, str(e)) from None
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+
+
+def calendar_settings(home, runner="auto", clock=None) -> dict:
+    from . import calendar
+    return calendar.state(home, _cal_runner(runner), clock or _clock())
+
+
+def calendar_settings_save(home, body, runner="auto", clock=None) -> dict:
+    from . import calendar, settings
+    if not isinstance(body, dict) or set(body) - {"on", "ids"}:
+        raise ApiError(400, "Ungültige Anfrage.")
+    changes = {}
+    if "on" in body:
+        changes["calendar_on"] = body["on"]
+    if "ids" in body:
+        changes["calendar_ids"] = body["ids"]
+    try:
+        settings.save(home, changes)
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    calendar.invalidate()
+    return calendar_settings(home, runner, clock)
+
+
+def calendar_refresh(home) -> dict:
+    """Fenster kommt nach vorn: Termine beim nächsten Abruf neu lesen."""
+    from . import calendar
+    calendar.invalidate()
+    return {"ok": True}
+
+
+def calendar_day(home, day_iso: str, runner="auto", clock=None) -> dict:
+    from . import calendar
+    return _cal_call(calendar.day, home, day_iso, _cal_runner(runner), clock or _clock())
+
+
+def calendar_search(home, q: str, vault_id: str = "", runner="auto", clock=None) -> dict:
+    """⌘K-Gruppe „Termine“. Mit Tresor: zu jedem Termin die Tagesnotiz, falls es sie gibt."""
+    from . import calendar
+    res = calendar.search(home, q, _cal_runner(runner), clock or _clock())
+    if vault_id and res["events"]:
+        v = _vault(home, vault_id)
+        folder = v.daily_dir or v.inbox_dir
+        db = _db(home, vault_id)
+        for e in res["events"]:
+            nid = posixpath.join(folder, e["start"][:10]) if folder else e["start"][:10]
+            e["daily"] = nid if note_meta(db, nid) else ""
+    return res
+
+
+def calendar_append(home, vault_id: str, note_id: str, body, runner="auto", clock=None) -> dict:
+    """„Als Liste einfügen“ (V28): Termine des Tages über „Unten anhängen“ (Einzelsicherung, erst nach dem Klick)."""
+    from . import calendar
+    if not isinstance(body, dict) or not isinstance(body.get("date"), str) or not isinstance(body.get("expected"), str):
+        raise ApiError(400, "Ungültige Anfrage.")
+    res = calendar_day(home, body["date"], runner, clock)
+    if res["status"] != "ok" or not res["events"]:
+        raise ApiError(409, "Für diesen Tag gibt es keine Termine.")
+    out = entry_append(home, vault_id, note_id, {"entry": calendar.as_list(res["events"]), "with_time": False,
+                                                "expected": body["expected"]}, clock)
+    reindex(home, vault_id, force=True)
+    return out
+
+
+def _calendar_connection(home) -> dict:
+    """Eintrag für die Anbindungen (V30). Liest höchstens einmal je 15 Minuten über die Hülle."""
+    from . import calendar
+    runner = _cal_runner()
+    st = calendar.state(home, runner, _clock()) if runner is not None else {"status": "unavailable", "on": False}
+    text = {
+        "unavailable": "Nur in der Mac-App.",
+        "off": "Aus. Einschalten unter Einstellungen → Kalender.",
+        "ok": "Erlaubt (nur lesen).",
+        "denied": "Nicht erlaubt (Systemeinstellungen → Datenschutz & Sicherheit → Kalender).",
+        "notDetermined": "Noch nicht erlaubt. Unter Einstellungen → Kalender „Zugriff erlauben“.",
+        "error": "Lesen fehlgeschlagen.",
+    }.get(st["status"], "Unbekannt.")
+    return {"name": "Kalender", "ok": st["status"] == "ok", "href": "#/einstellungen/kalender", "status": text}

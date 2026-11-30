@@ -1041,3 +1041,12 @@ mark.find-hit.current { background: var(--c-orange); color: #fff; }
 .check-state { color: var(--muted); font-size: 13px; }
 .check-failed > summary { cursor: pointer; color: var(--c-red); }
 .note-fits { margin: 2px 0 10px; font-size: 13px; }
+
+/* Stufe 7 (K9): Kalender nur lesen (calendar.js) */
+.cal-box { border: 1px solid var(--line); border-radius: 10px; background: var(--raised); padding: 8px 14px; margin: 0 0 16px; font: 14px var(--ui); }
+.cal-head { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.cal-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.cal-list li { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; flex-wrap: wrap; }
+.cal-dot { --cal: var(--accent); display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--cal); flex: none; }
+.cal-time { color: var(--muted); min-width: 92px; font-variant-numeric: tabular-nums; }
+.cal-choose .check { display: flex; align-items: center; gap: 8px; }

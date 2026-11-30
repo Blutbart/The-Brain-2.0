@@ -6,6 +6,7 @@
 import AppKit
 import ImageIO
 import Carbon.HIToolbox
+import EventKit
 import PDFKit
 import ServiceManagement
 import UniformTypeIdentifiers
@@ -191,6 +192,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             content.body = title.isEmpty ? status : "„\(title)“ – \(status)"
             center.add(UNNotificationRequest(identifier: "thebrain-run", content: content, trigger: nil))
         }
+    }
+
+    // K9: Kalender-Erlaubnis (nur lesen). macOS fragt einmal; die Antwort geht an die Oberfläche.
+    private lazy var eventStore = EKEventStore()
+
+    private func requestCalendarAccess() {
+        eventStore.requestFullAccessToEvents { [weak self] granted, _ in
+            DispatchQueue.main.async {
+                self?.js("window.TheBrain && window.TheBrain.calendarAccess(\(granted ? "true" : "false"))")
+            }
+        }
+    }
+
+    // Für einen einzelnen Termin gibt es keinen dokumentierten Weg: die Kalender-App öffnen
+    private func openCalendarApp() {
+        NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Calendar.app"))
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -504,6 +521,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             let head = String((body["head"] as? String ?? "").prefix(80))
             runDone(title: String((body["title"] as? String ?? "").prefix(200)), status: body["status"] as? String ?? "",
                     notify: body["notify"] as? Bool ?? false, head: head.isEmpty ? "Claude ist fertig" : head)
+        case "calendarAccess": requestCalendarAccess()
+        case "openCalendar": openCalendarApp()
         case "copy":
             if let text = body["text"] as? String {
                 NSPasteboard.general.clearContents()
@@ -860,11 +879,69 @@ private func imageTextMode(_ path: String) -> Never {
     }
 }
 
+// MARK: Kalender nur lesen (ohne Fenster, K9)
+// Aufruf: TheBrain --calendar --from JJJJ-MM-TT --to JJJJ-MM-TT [--calendars id,id]
+//   → {"status": "ok|denied|notDetermined", "events": [{id, title, start, end, allDay, calendar, location}],
+//      "calendars": [{id, title, color}]}
+// Teilnehmer und Notizen der Termine werden nicht gelesen. Ändert nie etwas im Kalender.
+private func calendarStatus() -> String {
+    switch EKEventStore.authorizationStatus(for: .event) {
+    case .fullAccess: return "ok"
+    case .notDetermined: return "notDetermined"
+    default: return "denied"
+    }
+}
+
+private func hexColor(_ color: CGColor?) -> String {
+    guard let color, let ns = NSColor(cgColor: color)?.usingColorSpace(.sRGB) else { return "" }
+    let r = Int((ns.redComponent * 255).rounded())
+    let g = Int((ns.greenComponent * 255).rounded())
+    let b = Int((ns.blueComponent * 255).rounded())
+    return String(format: "#%02x%02x%02x", r, g, b)
+}
+
+private func calendarMode(from: String?, to: String?, ids: String?) -> Never {
+    let status = calendarStatus()
+    if status != "ok" { emitJSON(["status": status, "events": [], "calendars": []], 0) }
+    let day = DateFormatter()
+    day.locale = Locale(identifier: "en_US_POSIX")
+    day.timeZone = TimeZone.current
+    day.dateFormat = "yyyy-MM-dd"
+    guard let f = from, let t = to, let start = day.date(from: f), let end = day.date(from: t), end > start,
+          end.timeIntervalSince(start) <= 400 * 86400 else {
+        emitJSON(["error": "Zeitraum ungültig"], 1)
+    }
+    let store = EKEventStore()
+    let all = store.calendars(for: .event)
+    let want = Set((ids ?? "").split(separator: ",").map(String.init))
+    let chosen = want.isEmpty ? all : all.filter { want.contains($0.calendarIdentifier) }
+    let calendars: [[String: Any]] = all.map {
+        ["id": $0.calendarIdentifier, "title": $0.title, "color": hexColor($0.cgColor)]
+    }
+    var events: [[String: Any]] = []
+    if !chosen.isEmpty {
+        let iso = ISO8601DateFormatter()
+        iso.timeZone = TimeZone.current
+        iso.formatOptions = [.withInternetDateTime]
+        let found = store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: chosen))
+        for e in found.prefix(2000) {
+            events.append(["id": e.eventIdentifier ?? "", "title": e.title ?? "",
+                           "start": iso.string(from: e.startDate), "end": iso.string(from: e.endDate),
+                           "allDay": e.isAllDay, "calendar": e.calendar?.calendarIdentifier ?? "",
+                           "location": e.location ?? ""])
+        }
+    }
+    emitJSON(["status": "ok", "events": events, "calendars": calendars], 0)
+}
+
 let cliArgs = CommandLine.arguments
 func cliValue(_ flag: String) -> String? {
     guard let i = cliArgs.firstIndex(of: flag) else { return nil }
     guard i + 1 < cliArgs.count else { emitJSON(["error": "Datei fehlt"], 1) }
     return cliArgs[i + 1]
+}
+if cliArgs.contains("--calendar") {
+    calendarMode(from: cliValue("--from"), to: cliValue("--to"), ids: cliValue("--calendars"))
 }
 if let path = cliValue("--image-text") {
     imageTextMode(path)

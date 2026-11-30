@@ -459,6 +459,8 @@
     if (h.startsWith("#/einstellungen/prompt")) return { view: "promptSettings" };
     if (h.startsWith("#/einstellungen/claude")) return { view: "claudeSettings" };
     if (h.startsWith("#/einstellungen/paperless")) return { view: "paperlessSettings" };
+    if (h.startsWith("#/einstellungen/kalender")) return { view: "calendarSettings" };
+    if (/^#\/termine\/\d{4}-\d{2}-\d{2}$/.test(h)) return { view: "calendarDay", date: h.slice("#/termine/".length) };
     if (h.startsWith("#/einstellungen")) return { view: "settings" };
     if (h.startsWith("#/einrichtung/assistent")) return { view: "wizard" };
     if (h.startsWith("#/einrichtung")) return { view: "setup" };
@@ -535,7 +537,7 @@
     setOutline([]);
     document.querySelectorAll(".side-link").forEach((a) => {
       a.classList.toggle("active", (a.id === "tb-profile" && r.view === "appearance") ||
-        (a.id === "tb-gear" && (r.view === "settings" || r.view === "promptSettings" || r.view === "claudeSettings" || r.view === "paperlessSettings")));
+        (a.id === "tb-gear" && (r.view === "settings" || r.view === "promptSettings" || r.view === "claudeSettings" || r.view === "paperlessSettings" || r.view === "calendarSettings")));
     });
     if (r.view !== "home") stopOverview();
     S.onFolderPicked = null;
@@ -571,6 +573,8 @@
     if (r.view === "promptSettings") return showPlanner(r);
     if (r.view === "claudeSettings") { setView(el("p", { class: "help" }, "Wird geladen …")); return window.TBEntry.settings($("tb-view"), entryCtx()); }
     if (r.view === "paperlessSettings") { setView(el("p", { class: "help" }, "Wird geladen …")); return window.TBPaperless.settings($("tb-view"), paperlessCtx()); }
+    if (r.view === "calendarSettings") { setView(el("p", { class: "help" }, "Wird geladen …")); return window.TBCalendar.settings($("tb-view"), calendarCtx()); }
+    if (r.view === "calendarDay") { setView(el("p", { class: "help" }, "Wird geladen …")); return window.TBCalendar.dayPage($("tb-view"), calendarCtx(), r.date); }
     if (r.view === "setup") return showSetup();
     if (r.view === "wizard") return showWizard();
     return showHome();
@@ -642,6 +646,9 @@
     actions.append(el("button", { type: "button", class: "note-act", title: "Diese Notiz mit verwandten Notizen auf Widersprüche prüfen lassen (ändert nichts)",
       onclick: () => window.TBCheck.confirmStart(careCtx(), checkBox, { note: n.id }) }, "Auf Widersprüche prüfen"));
     const content = el("div", { class: "content" });
+    // Stufe 7 (K9): Termine des Tages über der Tagesnotiz (nur Anzeige)
+    const calBox = n.daily && window.TBCalendar
+      ? window.TBCalendar.dayBox(calendarCtx(), n, basename(n.path).slice(0, 10), () => { S.current = null; showNote(n.id); }) : null;
     // Stufe 7: Kommentare (markieren → Kommentieren). Schreibt nur in die Kommentar-Datei, nie in die Notiz.
     if (S.comments) S.comments.dispose();
     S.comments = window.TBComments.forNote(commentsCtx(), n, content);
@@ -679,7 +686,7 @@
     const back = el("section", { class: "backlinks" },
       el("h2", {}, n.backlinks.length ? "Verweise auf diese Notiz (" + n.backlinks.length + ")" : "Keine Verweise auf diese Notiz"),
       n.backlinks.length ? el("ul", {}, n.backlinks.map((b) => el("li", {}, el("a", { href: noteHref(b.id) }, b.title)))) : null);
-    setView(el("article", { class: "note" }, el("h1", { class: "note-title" }, n.title), actions, fits, checkBox, S.entry.node, S.comments.node, meta, props, content, back));
+    setView(el("article", { class: "note" }, el("h1", { class: "note-title" }, n.title), actions, fits, checkBox, S.entry.node, S.comments.node, meta, props, calBox, content, back));
     setOutline(n.headings);
     scrollToAnchor(anchor);
     scrollToLine(line);
@@ -1179,6 +1186,18 @@
     if (shell) shell.postMessage({ cmd: "runDone", title: String(run.title || ""), status: word, notify: !!notify });
   }
 
+  // --- Kalender (calendar.js, Stufe 7, K9) -------------------------------------------------
+  function calendarCtx() {
+    return Object.assign(pagesCtx(), { settingsTabs, onCalendarAccess: (fn) => { S.calendarAccess = fn; } });
+  }
+  // Fenster kommt nach vorn: Termine beim nächsten Abruf neu lesen (höchstens einmal je Minute)
+  let calendarRefreshed = 0;
+  function refreshCalendar() {
+    if (Date.now() - calendarRefreshed < 60 * 1000) return;
+    calendarRefreshed = Date.now();
+    api("POST", "/api/calendar/refresh", {}).catch(() => {});
+  }
+
   // --- Paperless (paperless.js) -----------------------------------------------------------
   function paperlessCtx() {
     return Object.assign(pagesCtx(), { settingsTabs, onLeave, paperlessChanged: loadPaperless });
@@ -1322,7 +1341,8 @@
       el("a", { href: "#/einstellungen/darstellung", class: active === "appearance" ? "active" : null, "aria-current": active === "appearance" ? "page" : null }, "Profil & Darstellung"),
       el("a", { href: "#/einstellungen/prompt", class: active === "prompt" ? "active" : null, "aria-current": active === "prompt" ? "page" : null }, "Prompt-Profile"),
       el("a", { href: "#/einstellungen/claude", class: active === "claude" ? "active" : null, "aria-current": active === "claude" ? "page" : null }, "Claude Code"),
-      el("a", { href: "#/einstellungen/paperless", class: active === "paperless" ? "active" : null, "aria-current": active === "paperless" ? "page" : null }, "Paperless"));
+      el("a", { href: "#/einstellungen/paperless", class: active === "paperless" ? "active" : null, "aria-current": active === "paperless" ? "page" : null }, "Paperless"),
+      el("a", { href: "#/einstellungen/kalender", class: active === "calendar" ? "active" : null, "aria-current": active === "calendar" ? "page" : null }, "Kalender"));
   }
 
   async function showSettings() {
@@ -1800,7 +1820,7 @@
   }
 
   // --- Suche ------------------------------------------------------------------
-  const search = { hits: [], sel: 0, timer: 0, seq: 0, plTimer: 0 };
+  const search = { hits: [], sel: 0, timer: 0, seq: 0, plTimer: 0, calTimer: 0 };
 
   function openSearch() {
     if (!S.active) return;
@@ -1889,10 +1909,33 @@
     }, 300);
   }
 
+  // Stufe 7 (V29): Termine als eigene Gruppe, ab 3 Zeichen, höchstens 5. Aus oder ohne Erlaubnis: keine Gruppe.
+  function calendarHits(q) {
+    clearTimeout(search.calTimer);
+    if (q.trim().length < 3) return;
+    const seq = search.seq;
+    search.calTimer = setTimeout(async () => {
+      let r;
+      try { r = await api("GET", "/api/calendar/search?vault=" + encodeURIComponent(S.active || "") + "&q=" + encodeURIComponent(q)); }
+      catch (e) { return; }
+      if (seq !== search.seq || !r.events.length) return;
+      const ul = $("tb-hits");
+      const base = search.hits.length;
+      const items = r.events.map((e) => ({ kind: "event", title: e.title, event: e }));
+      search.hits = search.hits.concat(items);
+      ul.append(el("li", { role: "presentation", class: "hit-group" }, sideIcon("cal"), el("span", {}, "Termine")),
+        ...items.map((h, k) => el("li", { role: "option", "aria-selected": "false", class: "hit-event", onmousemove: () => selectHit(base + k), onclick: () => chooseHit(base + k) },
+          el("span", { class: "hit-title" }, h.title),
+          el("span", { class: "hit-folder" }, [window.TBPages.fmtDate(h.event.start.slice(0, 10)), window.TBCalendar.timeOf(h.event), h.event.location].filter(Boolean).join(" · ")))));
+      if (base === 0) { search.sel = -1; selectHit(0); }
+    }, 300);
+  }
+
   function chooseHit(i) {
     const h = search.hits[i];
     if (!h) return;
     closeSearch();
+    if (h.kind === "event") { location.hash = h.event.daily ? noteHref(h.event.daily) : "#/termine/" + h.event.start.slice(0, 10); return; }
     if (h.kind === "paperless") { location.hash = "#/paperless/" + encodeURIComponent(h.id); return; }
     if (h.kind === "paperless-all") { location.hash = "#/paperless?q=" + encodeURIComponent(h.q); return; }
     if (h.kind === "image" && h.note) { location.hash = noteHref(h.note); return; }  // K1: Notiz mit dem Bild
@@ -1916,6 +1959,7 @@
         $("tb-search-hint").textContent = hits.length ? "" : (S.paperless.enabled ? "Keine Treffer in den Notizen." : "Keine Treffer.");
         drawHits(hits);
         paperlessHits(q);
+        calendarHits(q);
       } catch (e) {
         if (seq !== search.seq) return;
         drawHits([]);
@@ -2031,7 +2075,13 @@
   window.TheBrain = {
     openSearch,
     reindex: () => reindex(true, false),
-    windowFocused: maybeReindex,
+    windowFocused: () => { maybeReindex(); refreshCalendar(); },
+    // Antwort der Hülle auf „Zugriff erlauben“ (Kalender, V27)
+    calendarAccess(granted) {
+      const fn = S.calendarAccess;
+      S.calendarAccess = null;
+      if (fn) fn(!!granted);
+    },
     folderPicked(path) {
       if (S.onFolderPicked) { S.onFolderPicked(path); return; }
       if (parseHash().view !== "setup") { S.pendingSetup = path; location.hash = "#/einrichtung"; return; }

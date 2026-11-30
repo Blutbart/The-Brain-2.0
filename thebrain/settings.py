@@ -24,7 +24,10 @@ DEFAULTS = {
     "run_minutes": 30,
     "notify": True,
     "entry_time": None,       # None = automatisch (an bei Tagesnotizen), sonst gemerkte Wahl
+    "calendar_on": False,     # Stufe 7 (K9): Kalender lesen, Standard aus
+    "calendar_ids": [],       # ausgewählte Kalender (nur Kennungen); leer = alle
 }
+CAL_IDS_MAX = 50
 
 
 def _file(home) -> Path:
@@ -56,7 +59,17 @@ def clean(data) -> dict:
         out["notify"] = data["notify"]
     if isinstance(data.get("entry_time"), bool):
         out["entry_time"] = data["entry_time"]
+    if isinstance(data.get("calendar_on"), bool):
+        out["calendar_on"] = data["calendar_on"]
+    out["calendar_ids"] = _cal_ids(data.get("calendar_ids"))
     return out
+
+
+def _cal_ids(v) -> list:
+    if not isinstance(v, list):
+        return []
+    ids = [x for x in v if isinstance(x, str) and 0 < len(x) <= 200 and x.isprintable() and "," not in x]
+    return list(dict.fromkeys(ids))[:CAL_IDS_MAX]
 
 
 def load(home) -> dict:
@@ -91,6 +104,12 @@ def check(changes) -> dict:
             out[k] = v
         elif k == "entry_time" and (v is None or isinstance(v, bool)):
             out[k] = v
+        elif k == "calendar_on" and isinstance(v, bool):
+            out[k] = v
+        elif k == "calendar_ids":
+            if not isinstance(v, list) or len(v) > CAL_IDS_MAX or _cal_ids(v) != list(dict.fromkeys(v)):
+                raise ValueError("Ungültige Kalenderauswahl.")
+            out[k] = _cal_ids(v)
         else:
             raise ValueError(f"Ungültige Einstellung „{str(k)[:40]}“.")
     return out

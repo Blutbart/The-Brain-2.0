@@ -142,6 +142,13 @@ if "$APP/Contents/MacOS/TheBrain" --image-text "$WORK/kaputt.pdf" > "$WORK/bild2
 fi
 echo "Texterkennung klappt."
 
+echo "Kalender lesen (--calendar)"
+# Im CI gibt es keine Erlaubnis: erwartet wird ein gültiger Status, nie ein Absturz oder eine Frage
+"$APP/Contents/MacOS/TheBrain" --calendar --from 2030-01-01 --to 2030-01-02 > "$WORK/cal.json"
+cat "$WORK/cal.json"
+grep -Eq '"status":"(ok|denied|notDetermined)"' "$WORK/cal.json" || { echo "Kalender: kein gültiger Status." >&2; exit 1; }
+echo "Kalender-Modus klappt."
+
 echo "Tests mit eingebautem Python"
 cd "$REPO"
 "$PY" -I -B -m unittest discover -s tests -t .
