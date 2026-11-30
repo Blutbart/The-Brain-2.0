@@ -288,6 +288,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, res)
             elif sub == "reveal" and m == "POST":
                 return self._reveal(vid, q("id"))
+            elif sub == "daily" and m == "POST":
+                return self._json(200, api.daily_note(home, vid))
+            elif sub == "edit" and m == "POST":
+                return self._open_note(vid, q("id"))
             elif sub == "review" and m == "POST":
                 res = api.review_set(home, vid, q("id"), self._body())
                 self._reindex_later(vid)
@@ -395,6 +399,16 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, subprocess.SubprocessError) as e:
             log.error("Im Finder zeigen fehlgeschlagen: %s", e)
             raise api.ApiError(500, "Der Finder konnte die Datei nicht zeigen.") from None
+        return self._json(200, {"ok": True})
+
+    def _open_note(self, vid: str, note_id: str):
+        """K8: Notiz im Standardprogramm für Markdown öffnen. Pfad geprüft wie bei „Im Finder zeigen“."""
+        p = api.note_file(self.server.home, vid, note_id)
+        try:
+            self.server.opener(str(Path(p).absolute()))
+        except (OSError, subprocess.SubprocessError) as e:
+            log.error("Im Editor öffnen fehlgeschlagen: %s", e)
+            raise api.ApiError(500, "Die Notiz konnte nicht geöffnet werden.") from None
         return self._json(200, {"ok": True})
 
     def _reveal_path(self, p: Path):

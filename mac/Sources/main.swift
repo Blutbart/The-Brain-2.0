@@ -156,6 +156,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
+        let savedZoom = UserDefaults.standard.double(forKey: "pageZoom") // K5: Zoom bleibt nach Neustart
+        if savedZoom >= 0.5 && savedZoom <= 3.0 { webView.pageZoom = savedZoom }
 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 820),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -586,6 +588,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         main.addItem(submenu("Ablage", [
             item("Erfassen …", #selector(openCapture), "j", [.command, .option]),
             item("Neue Planung", #selector(newPlan), "n"),
+            item("Tagesnotiz", #selector(dailyNote), "d"),
+            item("Im Editor öffnen", #selector(openInEditor), "e", [.command, .option]),
             .separator(),
             item("Tresor hinzufügen …", #selector(addVault)),
             item("Neu einlesen", #selector(reindex), "r"),
@@ -605,6 +609,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             NSMenuItem(title: "Kopieren", action: #selector(NSText.copy(_:)), keyEquivalent: "c"),
             NSMenuItem(title: "Einsetzen", action: #selector(NSText.paste(_:)), keyEquivalent: "v"),
             NSMenuItem(title: "Alles auswählen", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"),
+            .separator(),
+            item("Suchen in Notiz", #selector(findInNote), "f"),
         ]))
 
         main.addItem(submenu("Darstellung", [
@@ -617,6 +623,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             item("Suchen", #selector(openSearch), "k"),
             item("Zufällige Notiz", #selector(randomNote), "r", [.command, .shift]),
             item("Vorplanung", #selector(openPlans), "p", [.command, .shift]),
+            item("Wiedervorlage", #selector(openReview)),
+            item("Aufgaben", #selector(openTasks)),
+            item("Zuletzt geändert", #selector(openRecent)),
+            item("Sicherungen", #selector(openBackups)),
             NSMenuItem.separator(),
             item("Schichten", #selector(show_layers), "1"),
             item("Wolke", #selector(show_cloud), "2"),
@@ -665,9 +675,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @objc private func openSearch() { showWindow(); js("window.TheBrain && window.TheBrain.openSearch()") }
     @objc private func goBack() { if webView.canGoBack { webView.goBack() } }
     @objc private func goForward() { if webView.canGoForward { webView.goForward() } }
-    @objc private func zoomIn() { webView.pageZoom = min(webView.pageZoom + 0.1, 3.0) }
-    @objc private func zoomOut() { webView.pageZoom = max(webView.pageZoom - 0.1, 0.5) }
-    @objc private func zoomReset() { webView.pageZoom = 1.0 }
+    private func setZoom(_ z: CGFloat) {
+        webView.pageZoom = z
+        UserDefaults.standard.set(Double(z), forKey: "pageZoom")
+    }
+    @objc private func zoomIn() { setZoom(min(webView.pageZoom + 0.1, 3.0)) }
+    @objc private func zoomOut() { setZoom(max(webView.pageZoom - 0.1, 0.5)) }
+    @objc private func zoomReset() { setZoom(1.0) }
+    @objc private func dailyNote() { showWindow(); js("window.TheBrain && window.TheBrain.dailyNote && window.TheBrain.dailyNote()") }
+    @objc private func openInEditor() { js("window.TheBrain && window.TheBrain.openInEditor && window.TheBrain.openInEditor()") }
+    @objc private func findInNote() { showWindow(); js("window.TheBrain && window.TheBrain.findInNote && window.TheBrain.findInNote()") }
+    @objc private func openReview() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/wiedervorlage')") }
+    @objc private func openTasks() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/aufgaben')") }
+    @objc private func openRecent() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/zuletzt')") }
+    @objc private func openBackups() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/sicherungen')") }
 }
 
 // MARK: PDF-Text (ohne Fenster)

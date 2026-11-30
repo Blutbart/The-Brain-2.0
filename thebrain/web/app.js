@@ -25,7 +25,7 @@
     counts: { review: 0, inbox: 0 }, // Zahlen im Menü der Seitenleiste
     update: null,        // Hinweis auf neue Version (GitHub), vom Kern höchstens einmal am Tag geprüft
   };
-  const APPEARANCE_DEFAULT = { theme: "system", figure: "brain", glow: "orange", style: "nebula", motion: true, counts: false, random: false };
+  const APPEARANCE_DEFAULT = { theme: "system", figure: "brain", glow: "orange", style: "nebula", motion: true, counts: false, random: false, reading: "medium" };
   const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
   const mqReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -135,6 +135,7 @@
     const root = document.documentElement;
     root.dataset.theme = a.theme;
     root.dataset.glow = a.glow;
+    root.dataset.reading = a.reading;
     if (shell) shell.postMessage({ cmd: "setAppearance", theme: a.theme });
     if (S.overview) S.overview.appearanceChanged();
     drawEmblem();
@@ -234,7 +235,9 @@
     } catch (e) {
       S.tree = null;
     }
+    S.counts.inbox = (S.tree && S.tree.inbox_count) || 0;
     renderTree();
+    renderQuick();
     refreshCounts();
   }
 
@@ -263,12 +266,13 @@
     const box = $("tb-quick");
     if (!box) return;
     const r = parseHash();
-    const btn = (ic, label, title, onclick, active, count) => el("button", {
-      type: "button", class: "quick-btn" + (active ? " active" : "") + (count !== undefined ? " wide" : ""), title, onclick,
+    const btn = (ic, label, title, onclick, active, count, wide) => el("button", {
+      type: "button", class: "quick-btn" + (active ? " active" : "") + (wide ? " wide" : ""), title, onclick,
     }, sideIcon(ic), el("span", {}, label), count ? el("span", { class: "q-count" }, String(count)) : null);
     box.replaceChildren(...[
-      btn("plus", "Erfassen", "Text oder Screenshot in den Posteingang (⌥⌘J)", () => { location.hash = "#/erfassen"; }, r.view === "capture"),
-      btn("bell", "Wiedervorlage", "Fällige Notizen: heute und überfällig", () => { location.hash = "#/wiedervorlage"; }, r.view === "review", S.counts.review),
+      btn("plus", "Erfassen", "Text oder Screenshot in den Posteingang (⌥⌘J). Zahl: Notizen im Posteingang", () => { location.hash = "#/erfassen"; }, r.view === "capture", S.counts.inbox),
+      btn("day", "Tagesnotiz", "Notiz für heute anlegen oder öffnen (⌘D)", dailyNote),
+      btn("bell", "Wiedervorlage", "Fällige Notizen: heute und überfällig", () => { location.hash = "#/wiedervorlage"; }, r.view === "review", S.counts.review, true),
       btn("plan", "Vorplanung", "Vorhaben planen und Prompt erzeugen (⇧⌘P)", () => { location.hash = "#/vorplanung"; }, r.view === "plans" || r.view === "plan" || r.view === "prompt"),
       btn("orphan", "Waisen", "Notizen ohne Verweis darauf", () => { location.hash = "#/waisen"; }, r.view === "orphans"),
       btn("shield", "Sicherungen", "Stände vor Änderungen durch Claude Code, Vorher/Nachher", () => { location.hash = "#/sicherungen"; }, r.view === "backups"),
@@ -514,7 +518,8 @@
       el("button", { type: "button", class: "note-act", onclick: () => copyText(n.link, "Verweis " + n.link) }, "Verweis kopieren"),
       el("button", { type: "button", class: "note-act", onclick: async () => {
         try { await api("POST", vpath("reveal?id=" + encodeURIComponent(n.id))); } catch (e) { toast(e.message); }
-      } }, "Im Finder zeigen"));
+      } }, "Im Finder zeigen"),
+      el("button", { type: "button", class: "note-act", title: "Im Standardprogramm für Markdown öffnen (⌥⌘E)", onclick: openInEditor }, "Im Editor öffnen"));
     const meta = el("div", { class: "note-meta" }, n.tags.map((t) => el("span", { class: "chip" }, "#" + t)));
     const props = n.properties.length ? el("details", { class: "props" },
       el("summary", {}, "Eigenschaften (" + n.properties.length + ")"),
@@ -530,6 +535,22 @@
     setOutline(n.headings);
     scrollToAnchor(anchor);
     remember(n.id);
+  }
+
+  // K1: Tagesnotiz (⌘D). Der Kern legt sie an oder findet sie und liest gleich ein.
+  async function dailyNote() {
+    if (!S.active) return;
+    try {
+      const r = await api("POST", vpath("daily"));
+      await loadTree();
+      if (r.created) toast("Tagesnotiz angelegt.");
+      location.hash = noteHref(r.id);
+    } catch (e) { toast(e.message); }
+  }
+  // K8: Notiz im Standardprogramm für Markdown öffnen (⌥⌘E)
+  async function openInEditor() {
+    if (!S.current) { toast("Erst eine Notiz öffnen."); return; }
+    try { await api("POST", vpath("edit?id=" + encodeURIComponent(S.current.id))); } catch (e) { toast(e.message); }
   }
 
   // Wiedervorlage im Notizkopf: kleine Auswahl. Ändert nur die eine Kopfzeile (Kern sichert vorher).
@@ -1232,6 +1253,8 @@
     const countsS = segmented([["on", "An"], ["off", "Aus"]], a.counts ? "on" : "off", (v) => setAppearance({ counts: v === "on" }), null, "Zahlen in der Wolke");
     const randomS = segmented([["on", "An"], ["off", "Aus"]], a.random ? "on" : "off",
       (v) => { setAppearance({ random: v === "on" }); renderQuick(); }, null, "Knopf „Zufällig“ in der Seitenleiste");
+    const readingS = segmented([["small", "Klein"], ["medium", "Mittel"], ["large", "Groß"]], a.reading,
+      (v) => setAppearance({ reading: v }), null, "Schriftgröße Lesetext");
     const motionS = segmented([["on", "An"], ["off", "Aus"]], a.motion ? "on" : "off", (v) => setAppearance({ motion: v === "on" }), null, "Bewegung");
 
     setView(el("div", { class: "panel" },
@@ -1251,6 +1274,8 @@
         el("small", {}, "Notizen je Bereich hinter dem Namen. Sie stehen auch in der Seitenleiste neben den Ordnern.")),
       el("div", { class: "field" }, el("span", {}, "Knopf „Zufällig“ in der Seitenleiste"), randomS.node,
         el("small", {}, "Öffnet eine zufällige Notiz zum Wiederentdecken. Geht auch ohne Knopf: Menü „Gehe zu“ oder ⇧⌘R.")),
+      el("div", { class: "field" }, el("span", {}, "Schriftgröße Lesetext"), readingS.node,
+        el("small", {}, "Gilt für den Text der Notizen. Die ganze Ansicht vergrößert ⌘+ (⌘− kleiner, ⌘0 normal); die App merkt sich das.")),
       updateSection(),
       el("div", { class: "field" }, el("span", {}, "Bewegung"), motionS.node,
         el("small", {}, mqReduce.matches
@@ -1533,6 +1558,8 @@
     document.addEventListener("keydown", (e) => {
       if (e.metaKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); openSearch(); }
       else if (e.metaKey && e.shiftKey && e.key.toLowerCase() === "r") { e.preventDefault(); randomNote(); }
+      else if (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "d" && !shell) { e.preventDefault(); dailyNote(); }
+      else if (e.metaKey && e.altKey && (e.code === "KeyE") && !shell) { e.preventDefault(); openInEditor(); }
       else if (e.metaKey && ["1", "2", "3"].includes(e.key) && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         showOverview(window.TBOverview.MODES[Number(e.key) - 1][0]);
@@ -1586,6 +1613,9 @@
     randomNote,
     showOverview,
     newPlan() { location.hash = "#/vorplanung"; },
+    dailyNote,
+    openInEditor,
+    go(hash) { if (/^#\/[a-z]+$/.test(hash)) location.hash = hash; },
     focusCapture() { const t = document.querySelector(".capture-text"); if (t) t.focus(); },
   };
   const TheBrainApi = window.TheBrain;

@@ -274,6 +274,17 @@ class ServerTests(unittest.TestCase):
         self.assertTrue(os.path.isabs(self.revealed[0]))
         self.assertEqual(Path(self.revealed[0]).resolve(), (self.root / "Haus.md").resolve())
 
+    def test_open_in_editor_checked_path(self):
+        status, _ = self.c.json("POST", f"/api/v/{self.vid}/edit?id=Haus")
+        self.assertEqual(status, 200)
+        self.assertEqual(Path(self.opened[-1]).resolve(), (self.root / "Haus.md").resolve())
+        self.assertTrue(os.path.isabs(self.opened[-1]))
+        n = len(self.opened)
+        for bad in ["../geheim", "fehlt", "", "bild.png"]:
+            status, _ = self.c.json("POST", f"/api/v/{self.vid}/edit?id={bad}")
+            self.assertEqual(status, 404, bad)
+        self.assertEqual(len(self.opened), n)
+
     def test_reveal_rejects_unknown(self):
         for bad in ["../geheim", "fehlt", "", "bild.png"]:
             status, _ = self.c.json("POST", f"/api/v/{self.vid}/reveal?id={bad}")

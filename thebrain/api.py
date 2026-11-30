@@ -248,7 +248,10 @@ def tree_view(home, vault_id: str) -> dict:
         folders = sorted(node["folders"].values(), key=lambda f: sort_key(f["name"]))
         return {"name": node["name"], "path": node["path"], "folders": [finish(f) for f in folders],
                 "notes": sorted(node["notes"], key=lambda x: (sort_key(x["title"]), x["id"]))}
-    return finish(root)
+    out = finish(root)
+    prefix = v.inbox_dir.rstrip("/") + "/"
+    out["inbox_count"] = sum(1 for n in list_notes(db) if n["id"].startswith(prefix))
+    return out
 
 
 def _disk_path(root: Path, rel: str):
@@ -1130,3 +1133,41 @@ def update_settings(home, body, fetch=None, clock=None) -> dict:
     except ValueError as e:
         raise ApiError(400, str(e)) from None
     return update_view(home, fetch, clock)
+
+
+# --- Tagesnotiz ---------------------------------------------------------------------------
+DAILY_TEMPLATE = "Tagesnotiz.md"
+
+
+def daily_note(home, vault_id: str, now=None) -> dict:
+    """Legt die Tagesnotiz JJJJ-MM-TT.md an (oder findet sie). Vorlage „Tagesnotiz.md“ mit {{datum}}."""
+    from datetime import datetime
+    from . import vaultwrite as vw
+    v = _vault(home, vault_id)
+    root = Path(v.path)
+    day = (now or datetime.now()).date().isoformat()
+    folder = v.daily_dir or v.inbox_dir
+    rel = f"{folder}/{day}.md" if folder else f"{day}.md"
+    note_id = rel[:-3]
+    try:
+        p = vw.target(root, rel)
+        if p.is_file() and not p.is_symlink():
+            return {"id": note_id, "created": False}
+        text = f"# {day}\n\n"
+        tpl = root / v.template_dir / DAILY_TEMPLATE
+        if v.template_dir and tpl.is_file() and not tpl.is_symlink() and not _has_symlink(root, tpl):
+            try:
+                text = tpl.read_text(encoding="utf-8").replace("{{datum}}", day)
+            except (OSError, UnicodeDecodeError):
+                pass
+        try:
+            vw.create_file(root, rel, text.encode("utf-8"))
+            created = True
+        except FileExistsError:
+            created = False
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    except OSError as e:
+        raise ApiError(500, f"Dateifehler: {e.strerror or e}") from None
+    reindex(home, vault_id, force=True)
+    return {"id": note_id, "created": created}

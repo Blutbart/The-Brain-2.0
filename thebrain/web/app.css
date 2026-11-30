@@ -856,3 +856,6 @@ img.profile-avatar, img.avatar-big { border: 1px solid var(--line); background: 
 .update-dot { position: absolute; top: -1px; right: -1px; width: 9px; height: 9px; border-radius: 50%;
   background: var(--c-orange); box-shadow: 0 0 0 2px var(--side); }
 .update-note { margin: 4px 0; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); font: 13px var(--ui); }
+/* K5: Schriftgröße Lesetext */
+html[data-reading="small"] .note { font-size: 16px; }
+html[data-reading="large"] .note { font-size: 20.5px; }

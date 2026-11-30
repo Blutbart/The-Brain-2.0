@@ -424,13 +424,13 @@ class StateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             home = Path(t)
             default = {"theme": "system", "figure": "brain", "glow": "orange", "style": "nebula", "motion": True,
-                       "counts": False, "random": False}
+                       "counts": False, "random": False, "reading": "medium"}
             self.assertEqual(state.load_state(home)["appearance"], default)
             good = {"theme": "dark", "figure": "core", "glow": "blue", "style": "stars", "motion": False,
-                    "counts": True, "random": True}
+                    "counts": True, "random": True, "reading": "large"}
             self.assertEqual(state.save_state(home, {"appearance": good})["appearance"], good)
             self.assertEqual(state.load_state(home)["appearance"], good)
-            bad = {"theme": "lila", "figure": "<script>", "glow": 3, "style": None, "motion": "ja", "counts": 1, "random": "ja", "x": 1}
+            bad = {"theme": "lila", "figure": "<script>", "glow": 3, "style": None, "motion": "ja", "counts": 1, "random": "ja", "reading": "riesig", "x": 1}
             self.assertEqual(state.save_state(home, {"appearance": bad})["appearance"], default)
             self.assertEqual(state.save_state(home, {"appearance": "kaputt"})["appearance"], default)
             part = state.save_state(home, {"appearance": {"theme": "light"}})["appearance"]
@@ -535,3 +535,45 @@ class PdfSearchTests(unittest.TestCase):
         hits = api.search_view(self.home, self.vid, "leuchtturm")
         self.assertEqual([h["kind"] for h in hits], ["note"])  # verschwundene PDF: kein Treffer mehr
         self.assertEqual(set(hits[0]), {"kind", "id", "title", "folder", "snippet_html"})
+
+
+@unittest.skipUnless(fts5_available(), "SQLite ohne FTS5")
+class SmallFeatureTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name)
+        self.home = base / "home"
+        self.root = make_vault(base / "T", {"Posteingang/a.md": "# A", "Posteingang/sub/b.md": "# B", "c.md": "# C"})
+        self.vid = api.add_vault(self.home, str(self.root), catalog=False)["id"]
+
+    def test_daily_with_fixed_date(self):
+        from datetime import datetime
+        r = api.daily_note(self.home, self.vid, now=datetime(2030, 4, 5, 23, 59))
+        self.assertEqual(r, {"id": "Posteingang/2030-04-05", "created": True})
+        self.assertEqual((self.root / "Posteingang/2030-04-05.md").read_text(encoding="utf-8"), "# 2030-04-05\n\n")
+        api.note_view(self.home, self.vid, r["id"])  # gleich lesbar (eingelesen)
+
+    def test_daily_creates_once(self):
+        from datetime import datetime
+        now = datetime(2030, 4, 5)
+        api.daily_note(self.home, self.vid, now=now)
+        (self.root / "Posteingang/2030-04-05.md").write_text("eigener Text", encoding="utf-8")
+        r = api.daily_note(self.home, self.vid, now=now)
+        self.assertEqual(r, {"id": "Posteingang/2030-04-05", "created": False})
+        self.assertEqual((self.root / "Posteingang/2030-04-05.md").read_text(encoding="utf-8"), "eigener Text")
+        api.update_vault(self.home, self.vid, {"daily_dir": "Journal/Tage"})
+        r = api.daily_note(self.home, self.vid, now=now)
+        self.assertEqual(r["id"], "Journal/Tage/2030-04-05")
+
+    def test_daily_uses_template(self):
+        from datetime import datetime
+        make_vault(self.root, {"Vorlagen/Tagesnotiz.md": "---\ntags: [tag]\n---\n# {{datum}}\nHeute ist {{datum}}.\n"})
+        api.daily_note(self.home, self.vid, now=datetime(2030, 4, 5))
+        self.assertEqual((self.root / "Posteingang/2030-04-05.md").read_text(encoding="utf-8"),
+                         "---\ntags: [tag]\n---\n# 2030-04-05\nHeute ist 2030-04-05.\n")
+
+    def test_inbox_count(self):
+        self.assertEqual(api.tree_view(self.home, self.vid)["inbox_count"], 2)
+        api.update_vault(self.home, self.vid, {"inbox_dir": "Fehlt"})
+        self.assertEqual(api.tree_view(self.home, self.vid)["inbox_count"], 0)

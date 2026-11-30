@@ -23,6 +23,7 @@ APPEARANCE = {
     "figure": ("brain", "ship", "reaper", "core", "custom"),
     "glow": ("orange", "blue"),
     "style": ("nebula", "stars"),
+    "reading": ("medium", "small", "large"),  # Schriftgröße des Lesetexts
 }
 OVERVIEW_MODES = ("cloud", "layers", "list")
 
