@@ -1,4 +1,7 @@
+import json
 import re
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -108,6 +111,39 @@ class WebAssetTests(unittest.TestCase):
         for word in ("Bearbeiten", "Erledigt", "Verwerfen", "Wieder öffnen", "losgelöst"):
             self.assertIn(word, js)
         self.assertNotIn('"DELETE"', js)
+
+    def test_web_has_check_report(self):
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        self.assertIn("/static/check.js", re.findall(r'src="([^"]+)"', html))
+        self.assertIn('id="tb-check"', html)
+        js = (WEB / "check.js").read_text(encoding="utf-8")
+        for part in ('vpath("check/estimate")', 'vpath("check/start")', 'vpath("check")', '"/api/checks/active"',
+                     "/finding/${f.n}/comment", "/finding/${f.n}/ignore", 'vpath("check/ignored")',
+                     "Geändertes prüfen (", "Als Kommentar übernehmen", "Kein Widerspruch", "Ausgeblendete Funde (",
+                     "wieder zeigen", "Als Markdown kopieren", "Abbrechen"):
+            self.assertIn(part, js)
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        for part in ('"#/pruefung/"', "Auf Widersprüche prüfen", "TBCheck.watcher", 'head: "Prüfung fertig"'):
+            self.assertIn(part, app)
+        swift = (WEB.parent.parent / "mac" / "Sources" / "main.swift").read_text(encoding="utf-8")
+        self.assertIn('body["head"]', swift)
+
+    @unittest.skipUnless(shutil.which("node"), "node fehlt")
+    def test_report_markdown_copy_format(self):
+        rep = {"started": "2030-03-04T10:00:01", "status": "done", "done": 2, "total": 3, "dropped": 1, "hidden": 0,
+               "failed": [{"note": "wiki/X.md", "error": "Zeitüberschreitung"}],
+               "findings": [{"a": {"path": "wiki/Haus.md", "line": 6, "quote": "drei Zimmer"},
+                             "b": {"path": "wiki/Garten.md", "line": 3, "quote": "vier Zimmer"},
+                             "explanation": "Zimmerzahl.", "certainty": "hoch", "state": "uebernommen"}]}
+        code = ("global.window = {}; require(%s); process.stdout.write(window.TBCheck.reportMarkdown(%s));"
+                % (json.dumps(str(WEB / "check.js")), json.dumps(rep)))
+        out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30, check=True).stdout
+        self.assertEqual(out, "# Prüfbericht vom 04.03.2030, 10:00\n\n"
+                              "2 von 3 Notizen geprüft · fertig · 1 Funde\n\n"
+                              "## 1. [[wiki/Haus]] ↔ [[wiki/Garten]] (Sicherheit: hoch)\n\n"
+                              "- A, Zeile 6: „drei Zimmer“\n- B, Zeile 3: „vier Zimmer“\n\nZimmerzahl.\n\n"
+                              "_Als Kommentar übernommen_\n\n1 Funde ohne Beleg verworfen.\n"
+                              "Fehlgeschlagen: wiki/X.md – Zeitüberschreitung\n")
 
     def test_web_has_revise_panel(self):
         js = (WEB / "comments.js").read_text(encoding="utf-8")

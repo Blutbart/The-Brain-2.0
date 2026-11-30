@@ -2196,9 +2196,10 @@ def check_start(home, vault_id: str, body, runner=None, urlopen=None, clock=None
 
 
 def checks_active(home) -> dict:
-    from . import check
+    """Laufende Prüfung (Seitenleiste) und ob die Hülle bei Ende eine Mitteilung zeigen soll."""
+    from . import check, settings
     c = check.active()
-    return {"active": c.summary() if c is not None else None}
+    return {"active": c.summary() if c is not None else None, "notify": settings.load(home)["notify"]}
 
 
 def check_view(home, check_id: str) -> dict:

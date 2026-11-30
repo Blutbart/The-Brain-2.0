@@ -176,8 +176,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         return box.value
     }
 
-    // K8: Lauf fertig. Ist die App nicht vorne: Dock-Symbol hüpft einmal, Marke, Mitteilung (wenn erlaubt).
-    private func runDone(title: String, status: String, notify: Bool) {
+    // K8: Lauf oder KI-Prüfung fertig. Ist die App nicht vorne: Dock-Symbol hüpft einmal, Marke, Mitteilung
+    // (wenn erlaubt). head ist die Überschrift der Mitteilung (Standard „Claude ist fertig“).
+    private func runDone(title: String, status: String, notify: Bool, head: String = "Claude ist fertig") {
         if NSApp.isActive { return }
         NSApp.dockTile.badgeLabel = "1"
         NSApp.requestUserAttention(.informationalRequest)
@@ -186,7 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             guard granted else { return }  // nicht erlaubt (z. B. unsignierte App): Marke und Hüpfen bleiben
             let content = UNMutableNotificationContent()
-            content.title = "Claude ist fertig"
+            content.title = head
             content.body = title.isEmpty ? status : "„\(title)“ – \(status)"
             center.add(UNNotificationRequest(identifier: "thebrain-run", content: content, trigger: nil))
         }
@@ -500,8 +501,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         case "restart": restartCore()
         case "setAppearance": setAppearance(body["theme"] as? String ?? "system")
         case "runDone":
+            let head = String((body["head"] as? String ?? "").prefix(80))
             runDone(title: String((body["title"] as? String ?? "").prefix(200)), status: body["status"] as? String ?? "",
-                    notify: body["notify"] as? Bool ?? false)
+                    notify: body["notify"] as? Bool ?? false, head: head.isEmpty ? "Claude ist fertig" : head)
         case "copy":
             if let text = body["text"] as? String {
                 NSPasteboard.general.clearContents()

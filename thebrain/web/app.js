@@ -464,6 +464,12 @@
     if (h.startsWith("#/einrichtung")) return { view: "setup" };
     if (h.startsWith("#/waisen")) return { view: "orphans" };
     if (h.startsWith("#/pflege/widersprueche")) return { view: "conflicts" };
+    if (h.startsWith("#/pruefung/")) {
+      const raw = h.slice("#/pruefung/".length);
+      let id;
+      try { id = decodeURIComponent(raw); } catch (e) { id = raw; }
+      return { view: "checkReport", id };
+    }
     if (h.startsWith("#/kommentare")) {
       const qi = h.indexOf("?");
       return { view: "comments", status: qi >= 0 ? (new URLSearchParams(h.slice(qi + 1)).get("s") || "") : "" };
@@ -546,7 +552,7 @@
     S.current = null;
     renderTree();
     if (r.view === "orphans") return showOrphans();
-    if (r.view === "care" || r.view === "conflicts") return showCare(r);
+    if (r.view === "care" || r.view === "conflicts" || r.view === "checkReport") return showCare(r);
     if (r.view === "comments") { setView(el("p", { class: "help" }, "Wird geladen …")); return window.TBComments.page($("tb-view"), commentsCtx(), r.status); }
     if (r.view === "backups") return showPage("backups", r.id);
     if (r.view === "review") return showPage("review");
@@ -631,6 +637,10 @@
       } }, "Im Finder zeigen"),
       el("button", { type: "button", class: "note-act", title: "Im Standardprogramm für Markdown öffnen (⌥⌘E)", onclick: openInEditor }, "Im Editor öffnen"),
       el("button", { type: "button", class: "note-act entry-btn", title: "Eintrag schreiben und mit KI einarbeiten oder unten anhängen (⇧⌘E)", onclick: () => openEntry() }, "＋ Eintrag"));
+    // Stufe 7: KI-Prüfung nur dieser Notiz (V18), mit Schätzung vor dem Start
+    const checkBox = el("div", { class: "confirm check-confirm", hidden: true });
+    actions.append(el("button", { type: "button", class: "note-act", title: "Diese Notiz mit verwandten Notizen auf Widersprüche prüfen lassen (ändert nichts)",
+      onclick: () => window.TBCheck.confirmStart(careCtx(), checkBox, { note: n.id }) }, "Auf Widersprüche prüfen"));
     const content = el("div", { class: "content" });
     // Stufe 7: Kommentare (markieren → Kommentieren). Schreibt nur in die Kommentar-Datei, nie in die Notiz.
     if (S.comments) S.comments.dispose();
@@ -652,7 +662,7 @@
     const back = el("section", { class: "backlinks" },
       el("h2", {}, n.backlinks.length ? "Verweise auf diese Notiz (" + n.backlinks.length + ")" : "Keine Verweise auf diese Notiz"),
       n.backlinks.length ? el("ul", {}, n.backlinks.map((b) => el("li", {}, el("a", { href: noteHref(b.id) }, b.title)))) : null);
-    setView(el("article", { class: "note" }, el("h1", { class: "note-title" }, n.title), actions, S.entry.node, S.comments.node, meta, props, content, back));
+    setView(el("article", { class: "note" }, el("h1", { class: "note-title" }, n.title), actions, checkBox, S.entry.node, S.comments.node, meta, props, content, back));
     setOutline(n.headings);
     scrollToAnchor(anchor);
     scrollToLine(line);
@@ -1092,7 +1102,19 @@
 
   // --- Pflege (care.js, Stufe 7) -----------------------------------------------------------
   function careCtx() {
-    return Object.assign(pagesCtx(), { onLeave, checkPanel: null, commentHref: (id, line) => noteHref(id) + "?k=" + (line || 0) });
+    const ctx = Object.assign(pagesCtx(), { onLeave, commentHref: (id, line) => noteHref(id) + "?k=" + (line || 0),
+      checkStarted: (id) => { if (S.checkWatch) S.checkWatch.started(id); } });
+    ctx.checkPanel = (box) => window.TBCheck.panel(ctx, box);
+    return ctx;
+  }
+  // Ende einer KI-Prüfung: Meldung in der App, Hinweis der Hülle wie bei Läufen (K8, V22)
+  function checkEnded(rep, notify) {
+    const n = (rep.findings || []).length;
+    const word = window.TBCheck.STATUS[rep.status] || rep.status;
+    const msg = `${n} ${n === 1 ? "Fund" : "Funde"}, ${rep.done} von ${rep.total} Notizen`;
+    if (parseHash().view !== "checkReport") toast(`KI-Prüfung ${word}: ${msg}.`);
+    if (shell) shell.postMessage({ cmd: "runDone", head: "Prüfung fertig", title: "KI-Prüfung auf Widersprüche", status: `${word}, ${msg}`, notify: !!notify });
+    if (parseHash().view === "care") route();
   }
   // --- Kommentare (comments.js, Stufe 7) --------------------------------------------------
   function commentsCtx() {
@@ -1116,6 +1138,7 @@
   function showCare(r) {
     setView(el("p", { class: "help" }, "Wird geladen …"));
     if (r.view === "conflicts") return window.TBCare.conflicts($("tb-view"), careCtx());
+    if (r.view === "checkReport") return window.TBCheck.report($("tb-view"), careCtx(), r.id);
     return window.TBCare.page($("tb-view"), careCtx(), r.open);
   }
 
@@ -2051,6 +2074,7 @@
     S.lastReindex = Date.now(); // der Kern liest beim Start ohnehin alles ein
     route();
     if ($("tb-run") && window.TBRuns) S.runWatch = window.TBRuns.watcher(runsCtx(), $("tb-run"), runEnded);
+    if ($("tb-check") && window.TBCheck) S.checkWatch = window.TBCheck.watcher(careCtx(), $("tb-check"), checkEnded);
     loadPaperless();
     checkUpdate();
     pollChanges();

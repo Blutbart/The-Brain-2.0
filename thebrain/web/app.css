@@ -1018,3 +1018,25 @@ mark.find-hit.current { background: var(--c-orange); color: #fff; }
 .com-panel .btn { font: 13px var(--ui); padding: 5px 11px; }
 .com-panel .com-tools { gap: 8px; margin-bottom: 8px; }
 .com-actions .link-btn { color: var(--accent); font-size: 12px; }
+
+/* Stufe 7: KI-Prüfung auf Widersprüche (check.js) */
+.check-panel { border: 1px solid var(--line); border-radius: 10px; background: var(--raised); padding: 4px 14px 10px; margin: 0 0 18px; }
+.check-panel h2 { margin-top: 12px; }
+.check-panel h3 { font: 600 13px var(--ui); margin: 14px 0 4px; color: var(--muted); }
+.check-confirm { border-color: var(--accent); }
+.check-confirm p { margin: 4px 0; }
+.check-progress { display: flex; align-items: center; gap: 10px; margin: 8px 0; flex-wrap: wrap; }
+.check-reports { margin: 0; padding-left: 18px; }
+.check-reports li { margin: 3px 0; }
+.check-ignored { margin-top: 10px; }
+.check-ignored > summary { cursor: pointer; color: var(--muted); }
+.check-report { max-width: 980px; }
+.check-findings { padding-left: 22px; }
+.check-finding { margin: 0 0 22px; }
+.check-finding.settled { opacity: 0.7; }
+.check-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 760px) { .check-pair { grid-template-columns: 1fr; } }
+.check-side { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; background: var(--raised); min-width: 0; }
+.check-side blockquote { margin: 6px 0 2px; padding-left: 10px; border-left: 3px solid var(--c-orange); overflow-wrap: anywhere; }
+.check-state { color: var(--muted); font-size: 13px; }
+.check-failed > summary { cursor: pointer; color: var(--c-red); }
