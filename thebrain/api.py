@@ -1083,7 +1083,7 @@ def _run_call(fn, *args, **kw):
 
 
 def _start_run(home, v, folder: Path, folder_rel: str, title: str, text, level: str, before, clock,
-               runner=None, resume=None) -> dict:
+               runner=None, resume=None, meta=None) -> dict:
     from . import backup, prompt, runs
     if not isinstance(text, str) or not text.strip() or len(text) > prompt.PROMPT_MAX + 100:
         raise ApiError(400, "Der Auftrag ist leer oder zu lang.")
@@ -1094,7 +1094,7 @@ def _start_run(home, v, folder: Path, folder_rel: str, title: str, text, level: 
         raise ApiError(409, "Claude arbeitet gerade an einem anderen Auftrag. Bitte warten oder den Lauf abbrechen.")
     try:
         return _run_call(runs.start, home, v.id, folder, folder_rel, title, text, level, clock, path,
-                         before=before, resume=resume)
+                         before=before, resume=resume, meta=meta)
     except backup.BackupTooLarge as e:
         return {"ask": "too_large", "size": e.size, "count": e.count}
 
@@ -2022,3 +2022,77 @@ def comment_update(home, vault_id: str, kid: str, body, clock=None) -> dict:
     if isinstance(body.get("status"), str):
         fp = _comment_call(comments.set_status, root, v.comment_dir, rel, kid, body["status"], (clock or _clock())(), fp)
     return _comment_call(comments.list_for, root, v.comment_dir, rel, text)
+
+
+# --- Kommentare umsetzen (Stufe 7, V12–V17) -------------------------------------------------------
+def _link_titles(db: Path, note_id: str) -> list:
+    return [x["title"] for x in outlinks(db, note_id)][:50]
+
+
+def revise_propose(home, vault_id: str, body, runner=None, urlopen=None, clock=None) -> dict:
+    """Body: {"note", "ids": [k-…], "extra"?, "engine"?, "job"?}. Fehlt Claude Code → {"ask": "no_claude"}."""
+    from . import keychain, revise, settings
+    if not isinstance(body, dict) or not isinstance(body.get("ids"), list):
+        raise ApiError(400, "Ungültige Anfrage.")
+    v, rel, _ = _comment_note(home, vault_id, body.get("note"))
+    db = _db(home, vault_id)
+    engine = body.get("engine") if body.get("engine") in settings.ENGINES else settings.load(home)["entry_engine"]
+    ask = _entry_ask(home, engine, _job(body), runner, urlopen)
+    if ask is None:
+        return {"ask": "no_claude", "key": keychain.has_key(runner or keychain.run)}
+    res = _entry_call(revise.propose, home, v.id, Path(v.path), rel, v.comment_dir, body["ids"], body.get("extra"),
+                      _link_titles(db, body["note"]), ask, clock or _clock())
+    res["engine"] = engine
+    return res
+
+
+def revise_accept(home, vault_id: str, body, clock=None) -> dict:
+    from . import revise
+    v = _vault(home, vault_id)
+    if not isinstance(body, dict) or not isinstance(body.get("expected"), str):
+        raise ApiError(400, "Ungültige Anfrage.")
+    res = _entry_call(revise.accept, home, v.id, Path(v.path), body.get("id"), body["expected"], clock or _clock())
+    reindex(home, vault_id, force=True)
+    return res
+
+
+def revise_handoff(home, vault_id: str, body, runner=None, clock=None) -> dict:
+    """Body: {"note", "ids", "prompt"?, "level"?, "skip_backup"?, "preview"?}. Startet den Hintergrund-Lauf im
+    Tresor (Sicherung vorher). preview: nur den fertigen Auftrag liefern."""
+    from . import revise, settings
+    if not isinstance(body, dict) or not isinstance(body.get("ids"), list):
+        raise ApiError(400, "Ungültige Anfrage.")
+    v, rel, text = _comment_note(home, vault_id, body.get("note"))
+    root = Path(v.path)
+    items = _comment_call(revise.selected_comments, root, v.comment_dir, rel, text, body["ids"])
+    if not items:
+        raise ApiError(400, "Keine offenen Kommentare ausgewählt.")
+    prompt_text = revise.handoff_prompt(rel, items)
+    if body.get("preview"):
+        return {"prompt": prompt_text, "level": settings.load(home)["handoff_level"], "ids": [c["id"] for c in items]}
+    level = body.get("level", "bearbeiten")
+    if level not in settings.LEVELS:
+        raise ApiError(400, "Unbekannte Rechte-Stufe.")
+    text_in = body.get("prompt") if isinstance(body.get("prompt"), str) and body["prompt"].strip() else prompt_text
+    title = "Kommentare: " + posixpath.basename(rel)[:-3] if rel.lower().endswith(".md") else "Kommentare: " + rel
+    before = None if body.get("skip_backup") else _backup_before(home, v, root, "", f"vor Auftrag: {title}")
+    meta = {"comments": {"note": rel, "ids": [c["id"] for c in items], "done": False}}
+    res = _start_run(home, v, root, "", title, text_in, level, before, clock or _clock(), runner, meta=meta)
+    res["mode"] = "background"
+    return res
+
+
+def run_comments_done(home, run_id: str, clock=None) -> dict:
+    """„Kommentare als erledigt markieren“ nach einem Hintergrund-Lauf (nur auf Klick, V17)."""
+    from . import comments, runs
+    data = _run_data(home, run_id)
+    info = (data.get("meta") or {}).get("comments")
+    if not isinstance(info, dict) or not isinstance(info.get("ids"), list):
+        raise ApiError(400, "Zu diesem Lauf gehören keine Kommentare.")
+    if data.get("status") == "running":
+        raise ApiError(409, "Der Lauf ist noch nicht fertig.")
+    v = _vault(home, data.get("vault", ""))
+    done = _comment_call(comments.mark_done, Path(v.path), v.comment_dir, info["note"], info["ids"],
+                         (clock or _clock())())
+    _run_call(runs.set_meta, home, run_id, "comments", dict(info, done=True))
+    return {"done": done}

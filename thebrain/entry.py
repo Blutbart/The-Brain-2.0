@@ -218,6 +218,39 @@ def _expire(now) -> None:
         _proposals.pop(min(_proposals, key=lambda k: _proposals[k]["created"]))
 
 
+def remember(vault_id: str, rel: str, expected: str, new: bytes, now, meta=None) -> str:
+    """Legt einen Vorschlag in den Speicher (30 Minuten) und liefert seine Kennung. Auch für Stufe 7 (revise)."""
+    pid = secrets.token_hex(12)
+    with _lock:
+        _expire(now)
+        _proposals[pid] = {"vault": vault_id, "rel": rel, "expected": expected, "new": new, "created": now,
+                           "meta": meta or {}}
+    return pid
+
+
+def lookup(proposal_id, vault_id: str, expected, now, gone: str) -> dict:
+    """Vorschlag zur Kennung, wenn er noch da ist, zum Tresor gehört und der Fingerabdruck passt."""
+    with _lock:
+        _expire(now)
+        p = _proposals.get(proposal_id) if isinstance(proposal_id, str) else None
+        if p is None or p["vault"] != vault_id:
+            raise ProposalGone(gone)
+        if expected != p["expected"]:
+            raise vw.WriteConflict("Die Notiz wurde inzwischen geändert. Nichts geschrieben.")
+        return dict(p)
+
+
+def write_proposal(home, vault_id: str, root: Path, p: dict, reason: str, clock) -> dict:
+    """Prüft den Fingerabdruck noch einmal, legt die Einzelsicherung an und ersetzt die Datei."""
+    rel = p["rel"]
+    _, fp_now = _read(root, rel)
+    if fp_now != p["expected"]:
+        raise vw.WriteConflict("Die Notiz wurde inzwischen geändert. Nichts geschrieben.")
+    b = backup.create_single(home, vault_id, root, rel, reason, clock)
+    fp = vw.replace_file(root, rel, p["new"], p["expected"])
+    return {"fp": fp, "backup": b["id"], "path": rel}
+
+
 def _read(root: Path, rel: str):
     p = vw.target(root, rel)
     if not p.is_file() or p.is_symlink():
@@ -245,10 +278,7 @@ def propose(home, vault_id: str, root, rel: str, entry, with_time: bool, ask, cl
         raise EntryError("Die Antwort der KI ist ungültig.")
     new = apply_inserts(raw, answer.get("einfuegungen"))
     hint = answer.get("hinweis") if isinstance(answer.get("hinweis"), str) else ""
-    pid = secrets.token_hex(12)
-    with _lock:
-        _expire(now)
-        _proposals[pid] = {"vault": vault_id, "rel": rel, "expected": fp, "new": new, "created": now}
+    pid = remember(vault_id, rel, fp, new, now)
     return {"id": pid, "diff": diff_lines(raw, new), "hinweis": hint[:2000], "expected": fp, "entry": entry}
 
 
@@ -260,22 +290,10 @@ def cancel(proposal_id) -> None:
 def accept(home, vault_id: str, root, proposal_id, expected, clock) -> dict:
     """Übernimmt einen Vorschlag: Einzelsicherung, dann Ersetzen mit dem alten Fingerabdruck."""
     root = Path(root)
-    now = clock()
-    with _lock:
-        _expire(now)
-        p = _proposals.get(proposal_id) if isinstance(proposal_id, str) else None
-        if p is None or p["vault"] != vault_id:
-            raise ProposalGone("Der Vorschlag ist abgelaufen. Bitte noch einmal einarbeiten lassen.")
-        if expected != p["expected"]:
-            raise vw.WriteConflict("Die Notiz wurde inzwischen geändert. Nichts geschrieben.")
-    rel = p["rel"]
-    _, fp_now = _read(root, rel)
-    if fp_now != p["expected"]:
-        raise vw.WriteConflict("Die Notiz wurde inzwischen geändert. Nichts geschrieben.")
-    b = backup.create_single(home, vault_id, root, rel, "vor Eintrag", clock)
-    fp = vw.replace_file(root, rel, p["new"], p["expected"])
+    p = lookup(proposal_id, vault_id, expected, clock(), "Der Vorschlag ist abgelaufen. Bitte noch einmal einarbeiten lassen.")
+    res = write_proposal(home, vault_id, root, p, "vor Eintrag", clock)
     cancel(proposal_id)
-    return {"fp": fp, "backup": b["id"], "path": rel}
+    return res
 
 
 def append(home, vault_id: str, root, rel: str, entry, with_time: bool, expected, clock) -> dict:

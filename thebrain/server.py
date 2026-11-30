@@ -299,6 +299,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.run_reply(home, rid, self._body(), self.server.runner))
             if action == "terminal" and m == "POST":
                 return self._json(200, api.run_terminal(home, rid, self._handoff_runner()))
+            if action == "comments-done" and m == "POST":
+                return self._json(200, api.run_comments_done(home, rid))
         if path == "/api/claude/sharpen" and m == "POST":
             return self._json(200, api.claude_sharpen(home, self._body(), self.server.runner, self.server.urlopen))
         if path == "/api/setup/templates" and m == "GET":
@@ -368,6 +370,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.daily_note(home, vid))
             elif sub == "edit" and m == "POST":
                 return self._open_note(vid, q("id"))
+            elif sub == "revise/propose" and m == "POST":
+                return self._json(200, api.revise_propose(home, vid, self._body(), self.server.runner,
+                                                          self.server.urlopen))
+            elif sub == "revise/accept" and m == "POST":
+                return self._json(200, api.revise_accept(home, vid, self._body()))
+            elif sub == "revise/cancel" and m == "POST":
+                return self._json(200, api.entry_cancel(home, self._body()))
+            elif sub == "revise/handoff" and m == "POST":
+                return self._json(200, api.revise_handoff(home, vid, self._body(), self.server.runner))
             elif sub == "comments" and m == "POST":
                 return self._json(200, api.comment_add(home, vid, self._body()))
             elif sub.startswith("comments/k-") and m == "PUT":

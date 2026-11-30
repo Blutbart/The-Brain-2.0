@@ -101,6 +101,7 @@ class Run:
         self.proc = None
         self.thread = None
         self.stop_reason = None   # "cancelled" oder "timeout"
+        self.meta = {}            # Stufe 7: {"comments": {"note", "ids", "done"}} für „Kommentare als erledigt“
         self.lock = threading.Lock()
 
     def add(self, ev: dict) -> None:
@@ -124,7 +125,7 @@ class Run:
                 "ended": self.ended.isoformat(timespec="seconds") if self.ended else "",
                 "duration_s": dur, "status": self.status, "session": self.session, "backup": self.backup,
                 "changed": list(self.changed), "denials": list(self.denials), "result": self.result,
-                "cost": self.cost, "error": self.error, "resume_of": self.resume_of or ""}
+                "cost": self.cost, "error": self.error, "resume_of": self.resume_of or "", "meta": dict(self.meta)}
 
 
 _lock = threading.Lock()
@@ -199,7 +200,7 @@ def _reader(run: Run, home, keep: int) -> None:
 
 
 def start(home, vault_id: str, folder, folder_rel: str, title: str, prompt: str, level: str, clock, path: str,
-          before=None, resume=None, popen=subprocess.Popen, keep: int = KEEP) -> dict:
+          before=None, resume=None, popen=subprocess.Popen, keep: int = KEEP, meta=None) -> dict:
     """Startet einen Lauf. before() sichert vorher und liefert {"backup": id} (darf BackupTooLarge werfen)."""
     global _active
     if not isinstance(prompt, str) or not prompt.strip():
@@ -218,6 +219,7 @@ def start(home, vault_id: str, folder, folder_rel: str, title: str, prompt: str,
         run = Run(home, vault_id, folder.absolute(), folder_rel, " ".join(str(title or "Auftrag").split())[:200],
                   level, now, f"{now:%Y%m%d-%H%M%S}-{secrets.token_hex(3)}", resume)
         run._clock = clock
+        run.meta = dict(meta or {})
         if isinstance(extra, dict):
             run.backup = str(extra.get("backup") or "")
         log_dir(home)
@@ -232,6 +234,25 @@ def start(home, vault_id: str, folder, folder_rel: str, title: str, prompt: str,
     run.thread = threading.Thread(target=_reader, args=(run, home, keep), daemon=True)
     run.thread.start()
     return {"run": run.id, "folder": run.folder, "backup": run.backup}
+
+
+def set_meta(home, run_id: str, key: str, value) -> dict:
+    """Ändert einen Eintrag in meta (im Speicher und in der gespeicherten Zusammenfassung). Liefert meta."""
+    run = get(home, run_id)
+    if isinstance(run, Run):
+        with run.lock:
+            run.meta[key] = value
+            data = run.summary()
+        if run.status != "running":
+            _save_summary(home, data)
+        return data["meta"]
+    if not isinstance(run, dict):
+        raise LookupError("Diesen Lauf gibt es nicht (mehr).")
+    meta = dict(run.get("meta") or {})
+    meta[key] = value
+    run["meta"] = meta
+    _save_summary(home, run)
+    return meta
 
 
 def active():
