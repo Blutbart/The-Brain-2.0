@@ -270,6 +270,13 @@ class AbnahmeStufe4Tests(unittest.TestCase):
             self.assertIn(part, planner)
 
 
+    def test_web_has_ocr_switch_and_image_hits(self):
+        js = (WEB / "app.js").read_text(encoding="utf-8")
+        self.assertIn("Text in Scans und Bildern erkennen", js)
+        self.assertIn("ocr: ocrBox.checked", js)
+        self.assertIn("Bild · erkannt", js)
+        self.assertIn('" · erkannt"', js)
+
     def test_web_has_paperless_settings(self):
         html = (WEB / "index.html").read_text(encoding="utf-8")
         refs = re.findall(r'src="([^"]+)"', html)

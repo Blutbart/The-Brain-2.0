@@ -949,3 +949,5 @@ mark.find-hit.current { background: var(--c-orange); color: #fff; }
 .content a.paperless::before { content: "▤ "; color: var(--c-cyan); }
 @media (max-width: 900px) { .pl-doc { grid-template-columns: 1fr; } }
 .pl-main .seg { align-self: flex-start; }
+.hits li.hit-image .hit-icon svg { stroke: var(--c-purple); }
+.hits li.hit-image .hit-page { color: var(--c-purple); }

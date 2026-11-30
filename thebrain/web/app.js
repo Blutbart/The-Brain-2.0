@@ -1175,6 +1175,7 @@
     const backupBox = el("input", { type: "checkbox", checked: v.backup !== false });
     const backupKeep = el("input", { type: "number", min: "3", max: "50", value: String(v.backup_keep || 10) });
     const pdfBox = el("input", { type: "checkbox", checked: v.pdf_search !== false });
+    const ocrBox = el("input", { type: "checkbox", checked: v.ocr !== false });
     const reviewField = el("input", { type: "text", value: v.review_field || "wiedervorlage" });
     const dailyDir = el("input", { type: "text", value: v.daily_dir || "", placeholder: v.inbox_dir || "Posteingang" });
     const FOLDERS = [["inbox_dir", "Posteingang", "Hier landet die Schnellerfassung."],
@@ -1213,7 +1214,7 @@
           name: name.value, exclude: rules, cluster_depth: parseInt(depth.value, 10),
           cluster_min_size: parseInt(minSize.value, 10), catalog: cat.checked, cluster_mode: clusterMode,
           watch: watchBox.checked, backup: backupBox.checked, backup_keep: parseInt(backupKeep.value, 10),
-          pdf_search: pdfBox.checked, review_field: reviewField.value, daily_dir: dailyDir.value,
+          pdf_search: pdfBox.checked, ocr: ocrBox.checked, review_field: reviewField.value, daily_dir: dailyDir.value,
           ...Object.fromEntries(FOLDERS.map(([k]) => [k, folderInputs[k].value])),
         });
         status.textContent = "Gespeichert. Wird neu eingelesen …";
@@ -1300,7 +1301,9 @@
       el("label", { class: "field" }, el("span", {}, "Feld der Wiedervorlage im Kopf der Notiz"), reviewField,
         el("small", {}, "Standard „wiedervorlage“. Die App liest das Feld auch, wenn du oder Claude es von Hand eintragen.")),
       el("label", { class: "check" }, pdfBox, el("span", {}, "PDFs durchsuchen",
-        el("br"), el("small", { class: "help" }, "Nur PDFs mit Textebene. Der Text bleibt in den App-Daten. Gescannte PDFs ohne Text werden übergangen."))),
+        el("br"), el("small", { class: "help" }, "Der Text bleibt in den App-Daten, nie im Tresor."))),
+      el("label", { class: "check" }, ocrBox, el("span", {}, "Text in Scans und Bildern erkennen",
+        el("br"), el("small", { class: "help" }, "Mit Apple Vision auf diesem Mac, nach dem normalen Auslesen und eine Datei nach der anderen. Höchstens 50 Seiten je PDF; Bilder unter 30 KB werden übersprungen."))),
       el("div", { class: "row" },
         el("button", { type: "button", class: "btn primary", onclick: save }, "Speichern und neu einlesen"),
         el("button", { type: "button", class: "btn", onclick: async () => {
@@ -1658,12 +1661,15 @@
       const snip = el("div", { class: "hit-snip" });
       snip.innerHTML = h.snippet_html; // vom Kern escaped, nur <mark> eingefügt
       const pdf = h.kind === "pdf";
+      const image = h.kind === "image";
       return el("li", {
-        role: "option", "aria-selected": i === 0 ? "true" : "false", class: pdf ? "hit-pdf" : null,
+        role: "option", "aria-selected": i === 0 ? "true" : "false", class: pdf ? "hit-pdf" : image ? "hit-pdf hit-image" : null,
         onmousemove: () => selectHit(i), onclick: () => chooseHit(i),
       }, pdf ? el("span", { class: "hit-icon", title: "PDF" }, sideIcon("pdf")) : null,
+        image ? el("span", { class: "hit-icon", title: "Bild" }, sideIcon("img")) : null,
         el("span", { class: "hit-title" }, h.title),
-        pdf ? el("span", { class: "hit-page" }, "Seite " + h.page) : null,
+        pdf ? el("span", { class: "hit-page" }, "Seite " + h.page + (h.ocr ? " · erkannt" : "")) : null,
+        image ? el("span", { class: "hit-page" }, "Bild · erkannt") : null,
         h.folder ? el("span", { class: "hit-folder" }, h.folder) : null,
         h.snippet_html ? snip : null);
     }));
@@ -1720,9 +1726,10 @@
     closeSearch();
     if (h.kind === "paperless") { location.hash = "#/paperless/" + encodeURIComponent(h.id); return; }
     if (h.kind === "paperless-all") { location.hash = "#/paperless?q=" + encodeURIComponent(h.q); return; }
-    if (h.kind === "pdf") {  // im Standardprogramm (Vorschau); der Kern prüft den Pfad
+    if (h.kind === "image" && h.note) { location.hash = noteHref(h.note); return; }  // K1: Notiz mit dem Bild
+    if (h.kind === "pdf" || h.kind === "image") {  // im Standardprogramm (Vorschau); der Kern prüft den Pfad
       api("POST", vpath("open?path=" + encodeURIComponent(h.path))).then(
-        () => toast(h.title + ": Seite " + h.page), (e) => toast(e.message));
+        () => toast(h.kind === "image" ? h.title : h.title + ": Seite " + h.page), (e) => toast(e.message));
       return;
     }
     location.hash = noteHref(h.id);

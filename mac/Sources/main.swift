@@ -4,11 +4,13 @@
 // und Menüs. Gebaut mit swiftc, ohne Xcode.
 
 import AppKit
+import ImageIO
 import Carbon.HIToolbox
 import PDFKit
 import ServiceManagement
 import UniformTypeIdentifiers
 import UserNotifications
+import Vision
 import WebKit
 
 private let appName = "The Brain 2.0"
@@ -763,33 +765,94 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @objc private func openOrphans() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/waisen')") }
 }
 
-// MARK: PDF-Text (ohne Fenster)
-// Aufruf: TheBrain --pdf-text <Datei>. Gibt {"pages": [Text je Seite]} aus, bei Fehlern {"error": "…"} und 1.
-// Nur PDFs mit Textebene; keine Texterkennung. Der Kern begrenzt Größe und Zeit.
-private func pdfTextMode(_ path: String) -> Never {
-    func emit(_ obj: [String: Any], _ code: Int32) -> Never {
-        let data = (try? JSONSerialization.data(withJSONObject: obj)) ?? Data("{\"error\":\"Ausgabe\"}".utf8)
-        FileHandle.standardOutput.write(data)
-        FileHandle.standardOutput.write(Data("\n".utf8))
-        exit(code)
-    }
-    guard let doc = PDFDocument(url: URL(fileURLWithPath: path)) else { emit(["error": "PDF nicht lesbar"], 1) }
-    if doc.isLocked { emit(["error": "PDF ist verschlüsselt"], 1) }
-    if doc.pageCount > 2000 { emit(["error": "zu viele Seiten"], 1) }
+// MARK: PDF-Text und Texterkennung (ohne Fenster)
+// Aufrufe:
+//   TheBrain --pdf-text <Datei>                       → {"pages": [Text je Seite]}
+//   TheBrain --pdf-text <Datei> --ocr [--ocr-max N]   → {"pages": […], "ocr": [Seitennummern ab 1]}
+//     Seiten mit weniger als 20 Zeichen Textebene werden mit Apple Vision erkannt (höchstens N Seiten).
+//   TheBrain --image-text <Datei>                     → {"text": "…"}
+// Bei Fehlern {"error": "…"} und Rückgabewert 1. Alles bleibt auf dem Mac. Der Kern begrenzt Größe und Zeit.
+private func emitJSON(_ obj: [String: Any], _ code: Int32) -> Never {
+    let data = (try? JSONSerialization.data(withJSONObject: obj)) ?? Data("{\"error\":\"Ausgabe\"}".utf8)
+    FileHandle.standardOutput.write(data)
+    FileHandle.standardOutput.write(Data("\n".utf8))
+    exit(code)
+}
+
+private let ocrEmptyChars = 20
+private let ocrMaxPixels: CGFloat = 4000
+
+private func recognizeText(_ image: CGImage) throws -> String {
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.recognitionLanguages = ["de-DE", "en-US"]
+    request.usesLanguageCorrection = true
+    try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+    return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+}
+
+// Seite in doppelter Größe als Bild (Drehung berücksichtigt), lange Kante höchstens 4000 Pixel
+private func renderPage(_ page: PDFPage) -> CGImage? {
+    var box = page.bounds(for: .mediaBox).size
+    if page.rotation % 180 != 0 { box = CGSize(width: box.height, height: box.width) }
+    guard box.width > 0, box.height > 0 else { return nil }
+    let scale = min(2, ocrMaxPixels / max(box.width, box.height))
+    let image = page.thumbnail(of: CGSize(width: box.width * scale, height: box.height * scale), for: .mediaBox)
+    var rect = CGRect(origin: .zero, size: image.size)
+    return image.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+}
+
+private func pdfTextMode(_ path: String, ocr: Bool, ocrMax: Int) -> Never {
+    guard let doc = PDFDocument(url: URL(fileURLWithPath: path)) else { emitJSON(["error": "PDF nicht lesbar"], 1) }
+    if doc.isLocked { emitJSON(["error": "PDF ist verschlüsselt"], 1) }
+    if doc.pageCount > 2000 { emitJSON(["error": "zu viele Seiten"], 1) }
     var pages: [String] = []
+    var marked: [Int] = []
     for i in 0..<min(doc.pageCount, 500) {
-        pages.append(doc.page(at: i)?.string ?? "")
+        guard let page = doc.page(at: i) else { pages.append(""); continue }
+        var text = page.string ?? ""
+        let chars = text.filter { !$0.isWhitespace }.count
+        if ocr, chars < ocrEmptyChars, marked.count < ocrMax, let image = renderPage(page) {
+            do {
+                let found = try autoreleasepool { try recognizeText(image) }
+                if !found.isEmpty { text = found }
+                marked.append(i + 1)
+            } catch {
+                emitJSON(["error": "Texterkennung fehlgeschlagen"], 1)
+            }
+        }
+        pages.append(text)
     }
-    emit(["pages": pages], 0)
+    emitJSON(ocr ? ["pages": pages, "ocr": marked] : ["pages": pages], 0)
+}
+
+private func imageTextMode(_ path: String) -> Never {
+    let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                 kCGImageSourceCreateThumbnailWithTransform: true,
+                                 kCGImageSourceThumbnailMaxPixelSize: Int(ocrMaxPixels)]
+    guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+          let image = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else {
+        emitJSON(["error": "Bild nicht lesbar"], 1)
+    }
+    do {
+        emitJSON(["text": try recognizeText(image)], 0)
+    } catch {
+        emitJSON(["error": "Texterkennung fehlgeschlagen"], 1)
+    }
 }
 
 let cliArgs = CommandLine.arguments
-if let i = cliArgs.firstIndex(of: "--pdf-text") {
-    guard i + 1 < cliArgs.count else {
-        FileHandle.standardOutput.write(Data("{\"error\":\"Datei fehlt\"}\n".utf8))
-        exit(1)
-    }
-    pdfTextMode(cliArgs[i + 1])
+func cliValue(_ flag: String) -> String? {
+    guard let i = cliArgs.firstIndex(of: flag) else { return nil }
+    guard i + 1 < cliArgs.count else { emitJSON(["error": "Datei fehlt"], 1) }
+    return cliArgs[i + 1]
+}
+if let path = cliValue("--image-text") {
+    imageTextMode(path)
+}
+if let path = cliValue("--pdf-text") {
+    let ocrMax = cliArgs.contains("--ocr-max") ? max(0, Int(cliValue("--ocr-max") ?? "") ?? 50) : 50
+    pdfTextMode(path, ocr: cliArgs.contains("--ocr"), ocrMax: ocrMax)
 }
 
 let app = NSApplication.shared

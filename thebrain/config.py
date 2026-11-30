@@ -50,6 +50,7 @@ class VaultConfig:
     review_field: str = "wiedervorlage"  # Feld im Kopf für die Wiedervorlage
     daily_dir: str = ""                  # Ordner der Tagesnotizen; leer = Posteingang
     pdf_search: bool = True              # PDFs mit Textebene durchsuchen
+    ocr: bool = True                     # Stufe 6: Text in Scans und Bildern erkennen (Apple Vision, nur mit Hülle)
     backup: bool = True                  # vor Übergabe an Claude Code sichern
     backup_keep: int = 10                # so viele Sicherungen je Tresor
 
@@ -85,7 +86,7 @@ def load_registry(home: Path) -> list:
             if not all(isinstance(getattr(v, k), str) for k in FOLDER_KEYS) or not isinstance(v.watch, bool):
                 raise TypeError("Ordner-Einstellungen müssen Text sein, watch ja/nein")
             if not (isinstance(v.review_field, str) and isinstance(v.daily_dir, str)
-                    and isinstance(v.pdf_search, bool) and isinstance(v.backup, bool)
+                    and isinstance(v.pdf_search, bool) and isinstance(v.backup, bool) and isinstance(v.ocr, bool)
                     and isinstance(v.backup_keep, int) and not isinstance(v.backup_keep, bool)):
                 raise TypeError("Einstellungen der Stufe 5 haben einen falschen Typ")
         return vaults
@@ -177,7 +178,8 @@ def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclud
                  catalog: "bool | None" = None, cluster_mode: "str | None" = None,
                  watch: "bool | None" = None, review_field: "str | None" = None,
                  daily_dir: "str | None" = None, pdf_search: "bool | None" = None,
-                 backup: "bool | None" = None, backup_keep: "int | None" = None, **folders) -> VaultConfig:
+                 backup: "bool | None" = None, backup_keep: "int | None" = None, ocr: "bool | None" = None,
+                 **folders) -> VaultConfig:
     vaults = load_registry(home)
     for v in vaults:
         if v.id == vault_id:
@@ -200,7 +202,7 @@ def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclud
                              "(ohne „..“, nicht versteckt).") from None
     if watch is not None and not isinstance(watch, bool):
         raise ValueError("Automatisch neu einlesen: nur an oder aus.")
-    for flag, label in ((pdf_search, "PDFs durchsuchen"), (backup, "Sicherung")):
+    for flag, label in ((pdf_search, "PDFs durchsuchen"), (backup, "Sicherung"), (ocr, "Texterkennung")):
         if flag is not None and not isinstance(flag, bool):
             raise ValueError(f"{label}: nur an oder aus.")
     if review_field is not None:
@@ -238,7 +240,7 @@ def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclud
     if watch is not None:
         v.watch = watch
     for k, val in (("review_field", review_field), ("daily_dir", daily_dir), ("pdf_search", pdf_search),
-                   ("backup", backup), ("backup_keep", backup_keep)):
+                   ("backup", backup), ("backup_keep", backup_keep), ("ocr", ocr)):
         if val is not None:
             setattr(v, k, val)
     _save_registry(home, vaults)

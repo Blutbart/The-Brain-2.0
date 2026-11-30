@@ -173,6 +173,17 @@ class VaultAdminTests(unittest.TestCase):
         self.assertEqual((v.inbox_dir, v.plan_dir, v.project_dir, v.template_dir, v.watch),
                          ("Posteingang", "Vorplanung", "Projekte", "Vorlagen", True))
 
+    def test_vault_config_ocr(self):
+        import json
+        self.assertTrue(config.get_vault(self.home, self.v.id).ocr)
+        data = json.loads((self.home / "vaults.json").read_text(encoding="utf-8"))
+        data["vaults"][0].pop("ocr")  # ältere Einstellungen ohne das Feld
+        (self.home / "vaults.json").write_text(json.dumps(data), encoding="utf-8")
+        self.assertTrue(config.get_vault(self.home, self.v.id).ocr)
+        self.assertFalse(config.update_vault(self.home, self.v.id, ocr=False).ocr)
+        with self.assertRaises(ValueError):
+            config.update_vault(self.home, self.v.id, ocr="ja")
+
     def test_vault_config_new_defaults(self):
         import json
         v = config.get_vault(self.home, self.v.id)

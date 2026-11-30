@@ -96,7 +96,7 @@ def add_vault(home, path, name=None, catalog: bool = True) -> dict:
     return _vault_dict(home, v)
 
 
-STAGE5_KEYS = ("review_field", "daily_dir", "pdf_search", "backup", "backup_keep")
+STAGE5_KEYS = ("review_field", "daily_dir", "pdf_search", "backup", "backup_keep", "ocr")
 _UPDATE_KEYS = ("name", "exclude", "cluster_depth", "cluster_min_size", "catalog", "cluster_mode", "watch",
                 *config.FOLDER_KEYS, *STAGE5_KEYS)
 
@@ -207,9 +207,11 @@ def _pdf_later(home, vault_id: str) -> None:
             while True:
                 try:
                     v = config.get_vault(home, vault_id)
-                    if v.pdf_search:
-                        paths = [p for p in asset_paths(_db(home, vault_id), 10**6) if p.lower().endswith(".pdf")]
-                        pdftext.update(home, vault_id, Path(v.path), paths, runner)
+                    if v.pdf_search or v.ocr:
+                        assets = asset_paths(_db(home, vault_id), 10**6)
+                        pdfs = [p for p in assets if p.lower().endswith(".pdf")] if v.pdf_search else []
+                        images = [p for p in assets if p.lower().endswith(pdftext.IMAGE_EXT)]
+                        pdftext.update(home, vault_id, Path(v.path), pdfs, runner, ocr=v.ocr, image_paths=images)
                 except Exception:
                     logging.getLogger("thebrain").exception("PDF-Text für %s fehlgeschlagen", vault_id)
                 with _locks_guard:
@@ -392,13 +394,47 @@ def search_view(home, vault_id: str, q: str, limit: int = 20) -> list:
     for h in search(db, q or "", limit=limit):
         out.append({"kind": "note", "id": h["id"], "title": h["title"], "folder": posixpath.dirname(h["id"]),
                     "snippet_html": _snip(h["snippet"])})
-    if v.pdf_search:
+    if v.pdf_search or v.ocr:
         for h in pdftext.search(home, vault_id, q or "", limit=PDF_HITS):
             if not asset_exists(db, h["path"]):
                 continue
+            if h["kind"] == "image":
+                if not v.ocr:
+                    continue
+                out.append({"kind": "image", "path": h["path"], "title": posixpath.basename(h["path"]),
+                            "folder": posixpath.dirname(h["path"]), "snippet_html": _snip(h["snippet"]),
+                            "note": _note_with_asset(db, h["path"])})
+                continue
+            if not v.pdf_search:
+                continue
             out.append({"kind": "pdf", "path": h["path"], "page": h["page"], "title": posixpath.basename(h["path"]),
-                        "folder": posixpath.dirname(h["path"]), "snippet_html": _snip(h["snippet"])})
+                        "folder": posixpath.dirname(h["path"]), "snippet_html": _snip(h["snippet"]),
+                        "ocr": h["ocr"]})
     return out
+
+
+def _note_with_asset(db: Path, path: str) -> str:
+    """Notiz, die das Bild einbindet (falls über den Dateinamen im Text zu finden), sonst ""."""
+    import sqlite3
+    name = posixpath.basename(path)
+    words = re.findall(r"\w+", posixpath.splitext(name)[0])
+    if not words:
+        return ""
+    try:
+        con = sqlite3.connect(f"file:{Path(db).as_posix()}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return ""
+    try:
+        q = '"' + " ".join(words) + '"'
+        for (nid,) in con.execute("SELECT id FROM notes_fts WHERE notes_fts MATCH ? LIMIT 20", ("body:" + q,)):
+            row = con.execute("SELECT body FROM notes_fts WHERE id = ?", (nid,)).fetchone()
+            if row and name in (row[0] or ""):
+                return nid
+    except sqlite3.Error:
+        return ""
+    finally:
+        con.close()
+    return ""
 
 
 def home_view(home, vault_id: str) -> dict:

@@ -91,12 +91,12 @@ echo "PDF-Text über die Hülle (--pdf-text)"
 "$PY" -I -B - "$WORK/probe.pdf" <<'PYEOF'
 import sys
 # Kleinste PDF mit Textebene, zwei Seiten
-def pdf(pages):
+def pdf(pages, size=24):
     objs = ["<< /Type /Catalog /Pages 2 0 R >>", None,
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
     kids = []
     for text in pages:
-        stream = f"BT /F1 24 Tf 72 700 Td ({text}) Tj ET"
+        stream = f"BT /F1 {size} Tf 72 650 Td ({text}) Tj ET"
         objs.append(f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream")
         objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
                     f"/Resources << /Font << /F1 3 0 R >> >> /Contents {len(objs)} 0 R >>")
@@ -112,6 +112,7 @@ def pdf(pages):
     out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n".encode()
     return out
 open(sys.argv[1], "wb").write(pdf(["Rauchtest Seite Eins", "Zweite Seite Leuchtturm"]))
+open(sys.argv[1].replace("probe.pdf", "vorlage.pdf"), "wb").write(pdf(["Leuchtturm Rauchtest"], 60))
 PYEOF
 "$APP/Contents/MacOS/TheBrain" --pdf-text "$WORK/probe.pdf" > "$WORK/pdf.json"
 cat "$WORK/pdf.json"
@@ -122,6 +123,24 @@ if "$APP/Contents/MacOS/TheBrain" --pdf-text "$WORK/kaputt.pdf" > "$WORK/pdf2.js
 fi
 grep -q '"error"' "$WORK/pdf2.json" || { echo "Keine Fehlermeldung für kaputte PDF." >&2; exit 1; }
 echo "PDF-Text klappt."
+
+echo "Texterkennung mit Apple Vision (--ocr, --image-text)"
+# Text-PDF als Bild rendern und zurück in eine PDF ohne Textebene: ein künstlicher Scan
+sips -s format png "$WORK/vorlage.pdf" --out "$WORK/scan.png" >/dev/null
+sips -s format pdf "$WORK/scan.png" --out "$WORK/scan.pdf" >/dev/null
+"$APP/Contents/MacOS/TheBrain" --pdf-text "$WORK/scan.pdf" > "$WORK/scan-ohne.json"
+if grep -qi "leuchtturm" "$WORK/scan-ohne.json"; then echo "Scan hat unerwartet eine Textebene." >&2; exit 1; fi
+"$APP/Contents/MacOS/TheBrain" --pdf-text "$WORK/scan.pdf" --ocr --ocr-max 5 > "$WORK/scan.json"
+cat "$WORK/scan.json"
+grep -qi "leuchtturm" "$WORK/scan.json" || { echo "Texterkennung im Scan fehlt." >&2; exit 1; }
+grep -q '"ocr":\[1\]' "$WORK/scan.json" || { echo "Erkannte Seite nicht markiert." >&2; exit 1; }
+"$APP/Contents/MacOS/TheBrain" --image-text "$WORK/scan.png" > "$WORK/bild.json"
+cat "$WORK/bild.json"
+grep -qi "leuchtturm" "$WORK/bild.json" || { echo "Texterkennung im Bild fehlt." >&2; exit 1; }
+if "$APP/Contents/MacOS/TheBrain" --image-text "$WORK/kaputt.pdf" > "$WORK/bild2.json"; then
+  echo "Kaputtes Bild ohne Fehler." >&2; exit 1
+fi
+echo "Texterkennung klappt."
 
 echo "Tests mit eingebautem Python"
 cd "$REPO"

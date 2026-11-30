@@ -6,6 +6,11 @@ Das Auslesen macht die Mac-Hülle (PDFKit) im Modus „--pdf-text <Datei>“. De
 Der Text liegt in den App-Daten (pdftext/<Tresor>.sqlite), nie im Tresor. Neu gelesen werden nur neue oder
 geänderte PDFs (Pfad, Größe, Änderungszeit). Fehler (kaputt, verschlüsselt, zu groß) werden gemerkt, damit
 nicht jeder Lauf es neu versucht.
+
+Stufe 6 (V26–V28, K1): Texterkennung mit Apple Vision über dieselbe Hülle. Erst werden alle PDFs normal gelesen,
+danach (eine Datei nach der anderen) nur PDFs mit leeren Seiten per „--ocr“ und Bilder ab 30 KB per
+„--image-text“. Die Version der Texterkennung steht je Datei im Zwischenspeicher; steigt sie, werden bisher leere
+Scans einmal neu gelesen. Fehler werden gemerkt und nicht wiederholt, bis sich die Datei ändert.
 """
 import json
 import os
@@ -18,6 +23,13 @@ MAX_BYTES = 50 * 1024 * 1024
 MAX_PAGES = 500
 TIMEOUT = 30
 PAGE_CHARS = 200_000
+OCR_VERSION = 1
+OCR_TIMEOUT = 120
+OCR_MAX_PAGES = 50
+EMPTY_CHARS = 20                 # Seite mit weniger Zeichen gilt als leer (Scan)
+IMAGE_EXT = (".png", ".jpg", ".jpeg")
+IMAGE_MIN_BYTES = 30 * 1024      # kleiner: meist Symbole, wird übersprungen
+IMAGE_MAX_BYTES = 30 * 1024 * 1024
 MARK_START, MARK_END = "\x02", "\x03"
 SF_DATALESS = 0x40000000  # macOS: Datei liegt nur in iCloud, ist nicht geladen
 _VAULT_ID = re.compile(r"^[a-z0-9-]{1,200}$")
@@ -33,11 +45,21 @@ def db_path(home, vault_id: str) -> Path:
     return Path(home) / "pdftext" / f"{vault_id}.sqlite"
 
 
-def run_helper(cmd: list, path: str) -> list:
-    """Ruft das Hilfsprogramm auf und liefert die Seiten als Liste von Texten. Fehler → PdfError."""
+def helper_args(path: str, mode: str = "pdf") -> list:
+    p = str(Path(path).absolute())
+    if mode == "ocr":
+        return ["--pdf-text", p, "--ocr", "--ocr-max", str(OCR_MAX_PAGES)]
+    if mode == "image":
+        return ["--image-text", p]
+    return ["--pdf-text", p]
+
+
+def run_helper(cmd: list, path: str, mode: str = "pdf"):
+    """Ruft das Hilfsprogramm auf. pdf → Liste der Seitentexte; ocr → {"pages", "ocr"}; image → Text.
+    Fehler → PdfError."""
     try:
-        r = subprocess.run([*cmd, "--pdf-text", str(Path(path).absolute())], capture_output=True, timeout=TIMEOUT,
-                           stdin=subprocess.DEVNULL)
+        r = subprocess.run([*cmd, *helper_args(path, mode)], capture_output=True,
+                           timeout=TIMEOUT if mode == "pdf" else OCR_TIMEOUT, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         raise PdfError("Zeitlimit beim Auslesen") from None
     except OSError as e:
@@ -50,9 +72,16 @@ def run_helper(cmd: list, path: str) -> list:
         raise PdfError("Antwort des Hilfsprogramms unlesbar")
     if r.returncode != 0 or "error" in data:
         raise PdfError(str(data.get("error") or "Auslesen fehlgeschlagen")[:200])
+    if mode == "image":
+        if not isinstance(data.get("text"), str):
+            raise PdfError("Antwort des Hilfsprogramms unlesbar")
+        return data["text"]
     pages = data.get("pages")
     if not isinstance(pages, list) or not all(isinstance(p, str) for p in pages):
         raise PdfError("Antwort des Hilfsprogramms unlesbar")
+    if mode == "ocr":
+        ocr = [n for n in data.get("ocr") or [] if isinstance(n, int) and not isinstance(n, bool)]
+        return {"pages": pages, "ocr": ocr}
     return pages
 
 
@@ -62,7 +91,7 @@ def default_runner(env=None):
     helper = env.get("THEBRAIN_PDF_HELPER", "")
     if not helper or not os.path.isabs(helper) or not os.access(helper, os.X_OK):
         return None
-    return lambda path: run_helper([helper], path)
+    return lambda path, mode="pdf": run_helper([helper], path, mode)
 
 
 def _open(p: Path):
@@ -71,34 +100,63 @@ def _open(p: Path):
     con = sqlite3.connect(p)
     con.execute("CREATE TABLE IF NOT EXISTS pdfs(path TEXT PRIMARY KEY, size INTEGER, mtime REAL, "
                 "pages INTEGER, error TEXT)")
+    cols = {r[1] for r in con.execute("PRAGMA table_info(pdfs)")}
+    for col, decl in (("kind", "TEXT DEFAULT 'pdf'"), ("ocr", "INTEGER DEFAULT 0"), ("empty", "INTEGER"),
+                      ("ocr_error", "TEXT")):
+        if col not in cols:  # Zwischenspeicher aus Stufe 5 weiterverwenden
+            con.execute(f"ALTER TABLE pdfs ADD COLUMN {col} {decl}")
+    con.execute("CREATE TABLE IF NOT EXISTS ocr_pages(path TEXT, page INTEGER)")
     con.execute("CREATE VIRTUAL TABLE IF NOT EXISTS pdf_fts USING fts5(path UNINDEXED, page UNINDEXED, body, "
                 "tokenize=\"unicode61 remove_diacritics 2\")")
     return con
 
 
+def _stat(p: Path):
+    try:
+        st = os.lstat(p)
+    except OSError:
+        return None
+    if p.is_symlink() or not p.is_file():
+        return None
+    return st
+
+
+def _put_text(con, rel: str, pages: list, ocr_pages=()) -> None:
+    con.execute("DELETE FROM pdf_fts WHERE path = ?", (rel,))
+    con.execute("DELETE FROM ocr_pages WHERE path = ?", (rel,))
+    con.executemany("INSERT INTO pdf_fts(path, page, body) VALUES (?,?,?)",
+                    [(rel, i + 1, text[:PAGE_CHARS]) for i, text in enumerate(pages) if text.strip()])
+    con.executemany("INSERT INTO ocr_pages VALUES (?,?)", [(rel, n) for n in sorted(set(ocr_pages))])
+
+
+def _empty_pages(pages: list) -> int:
+    return sum(1 for t in pages if len(t.strip()) < EMPTY_CHARS)
+
+
 def update(home, vault_id: str, root, pdf_paths: list, runner, *, max_bytes: int = MAX_BYTES,
-           max_pages: int = MAX_PAGES) -> dict:
-    """Bringt den Zwischenspeicher auf den Stand der PDFs im Tresor. pdf_paths relativ zum Tresor."""
-    out = {"read": 0, "errors": 0, "skipped": 0, "removed": 0}
+           max_pages: int = MAX_PAGES, ocr: bool = False, image_paths=()) -> dict:
+    """Bringt den Zwischenspeicher auf den Stand der PDFs (und mit ocr der Bilder) im Tresor.
+    Pfade relativ zum Tresor. runner(path) liest normal, runner(path, "ocr") und runner(path, "image") erkennen."""
+    out = {"read": 0, "errors": 0, "skipped": 0, "removed": 0, "ocr": 0, "images": 0}
     if runner is None:
         return out
     root = Path(root)
+    images = sorted(p for p in image_paths if p.lower().endswith(IMAGE_EXT)) if ocr else []
     con = _open(db_path(home, vault_id))
     try:
         known = {r[0]: (r[1], r[2]) for r in con.execute("SELECT path, size, mtime FROM pdfs")}
-        wanted = set(pdf_paths)
+        wanted = set(pdf_paths) | set(images)
         for gone in sorted(set(known) - wanted):
             con.execute("DELETE FROM pdfs WHERE path = ?", (gone,))
             con.execute("DELETE FROM pdf_fts WHERE path = ?", (gone,))
+            con.execute("DELETE FROM ocr_pages WHERE path = ?", (gone,))
             out["removed"] += 1
         con.commit()
-        for rel in sorted(wanted):
+        # 1. Normal auslesen (schnell, Textebene)
+        for rel in sorted(set(pdf_paths)):
             p = root / rel
-            try:
-                st = os.lstat(p)
-            except OSError:
-                continue
-            if p.is_symlink() or not p.is_file():
+            st = _stat(p)
+            if st is None:
                 continue
             if getattr(st, "st_flags", 0) & SF_DATALESS:
                 out["skipped"] += 1  # nicht geladen: später noch einmal
@@ -116,11 +174,67 @@ def update(home, vault_id: str, root, pdf_paths: list, runner, *, max_bytes: int
                 except (PdfError, OSError, ValueError) as e:
                     error = str(e)[:200] or "Fehler"
                     out["errors"] += 1
+            con.execute("INSERT OR REPLACE INTO pdfs(path, size, mtime, pages, error, kind, ocr, empty, ocr_error) "
+                        "VALUES (?,?,?,?,?,'pdf',0,?,NULL)",
+                        (rel, st.st_size, st.st_mtime, len(pages), error, _empty_pages(pages)))
+            _put_text(con, rel, pages)
+            con.commit()
+        if not ocr:
+            return out
+        # 2. Texterkennung für PDFs mit leeren Seiten (V26–V28)
+        rows = con.execute("SELECT path, pages, empty FROM pdfs WHERE kind = 'pdf' AND error IS NULL "
+                           "AND COALESCE(ocr, 0) < ? ORDER BY path", (OCR_VERSION,)).fetchall()
+        for rel, npages, empty in rows:
+            if empty is None:  # Eintrag aus Stufe 5: leere Seiten aus dem Volltext ableiten
+                have = con.execute("SELECT COUNT(*) FROM pdf_fts WHERE path = ?", (rel,)).fetchone()[0]
+                empty = max(0, (npages or 0) - have) or (1 if not npages else 0)
+            if not empty:
+                con.execute("UPDATE pdfs SET ocr = ?, empty = 0 WHERE path = ?", (OCR_VERSION, rel))
+                con.commit()
+                continue
+            p = root / rel
+            if _stat(p) is None:
+                continue
+            try:
+                res = runner(str(p), "ocr")
+                pages = [t for t in res["pages"]][:max_pages]
+                _put_text(con, rel, pages, [n for n in res["ocr"] if 1 <= n <= len(pages)])
+                con.execute("UPDATE pdfs SET ocr = ?, pages = ?, empty = ?, ocr_error = NULL WHERE path = ?",
+                            (OCR_VERSION, len(pages), _empty_pages(pages), rel))
+                out["ocr"] += 1
+            except (PdfError, OSError, ValueError, KeyError, TypeError) as e:
+                con.execute("UPDATE pdfs SET ocr = ?, ocr_error = ? WHERE path = ?",
+                            (OCR_VERSION, str(e)[:200] or "Fehler", rel))
+                out["errors"] += 1
+            con.commit()
+        # 3. Text in Bildern (K1)
+        state = {r[0]: (r[1], r[2], r[3]) for r in con.execute("SELECT path, size, mtime, ocr FROM pdfs "
+                                                               "WHERE kind = 'image'")}
+        for rel in images:
+            p = root / rel
+            st = _stat(p)
+            if st is None or getattr(st, "st_flags", 0) & SF_DATALESS:
+                continue
+            if st.st_size < IMAGE_MIN_BYTES or st.st_size > IMAGE_MAX_BYTES:
+                if rel in state:
+                    con.execute("DELETE FROM pdfs WHERE path = ?", (rel,))
+                    con.execute("DELETE FROM pdf_fts WHERE path = ?", (rel,))
+                out["skipped"] += 1
+                continue
+            if state.get(rel) == (st.st_size, st.st_mtime, OCR_VERSION):
+                continue
+            text, error = "", None
+            try:
+                text = str(runner(str(p), "image"))[:PAGE_CHARS]
+                out["images"] += 1
+            except (PdfError, OSError, ValueError) as e:
+                error = str(e)[:200] or "Fehler"
+                out["errors"] += 1
+            con.execute("INSERT OR REPLACE INTO pdfs(path, size, mtime, pages, error, kind, ocr, empty, ocr_error) "
+                        "VALUES (?,?,?,1,?,'image',?,0,NULL)", (rel, st.st_size, st.st_mtime, error, OCR_VERSION))
             con.execute("DELETE FROM pdf_fts WHERE path = ?", (rel,))
-            con.execute("INSERT OR REPLACE INTO pdfs VALUES (?,?,?,?,?)",
-                        (rel, st.st_size, st.st_mtime, len(pages), error))
-            con.executemany("INSERT INTO pdf_fts(path, page, body) VALUES (?,?,?)",
-                            [(rel, i + 1, text[:PAGE_CHARS]) for i, text in enumerate(pages) if text.strip()])
+            if text.strip():
+                con.execute("INSERT INTO pdf_fts(path, page, body) VALUES (?,?,?)", (rel, 0, text))
             con.commit()
     finally:
         con.close()
@@ -146,11 +260,16 @@ def search(home, vault_id: str, query: str, limit: int = 8) -> list:
         rows = con.execute(
             "SELECT path, page, snippet(pdf_fts, 2, ?, ?, '…', 12) FROM pdf_fts WHERE pdf_fts MATCH ? "
             "ORDER BY bm25(pdf_fts), path, page LIMIT ?", (MARK_START, MARK_END, q, limit)).fetchall()
+        try:
+            marked = {(r[0], r[1]) for r in con.execute("SELECT path, page FROM ocr_pages")}
+        except sqlite3.Error:
+            marked = set()  # Zwischenspeicher aus Stufe 5
     except sqlite3.Error:
         return []
     finally:
         con.close()
-    return [{"path": r[0], "page": int(r[1]), "snippet": r[2]} for r in rows]
+    return [{"path": r[0], "page": int(r[1]), "snippet": r[2], "kind": "image" if int(r[1]) == 0 else "pdf",
+             "ocr": int(r[1]) == 0 or (r[0], int(r[1])) in marked} for r in rows]
 
 
 def status(home, vault_id: str) -> dict:

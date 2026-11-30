@@ -42,7 +42,7 @@ class ApiTests(unittest.TestCase):
         v = vs[0]
         self.assertEqual(set(v), {"id", "name", "path", "exclude", "cluster_depth", "cluster_min_size", "cluster_mode",
                                   "catalog", "indexed", "report", "watch", "inbox_dir", "plan_dir", "project_dir",
-                              "template_dir", "review_field", "daily_dir", "pdf_search", "backup", "backup_keep"})
+                              "template_dir", "review_field", "daily_dir", "pdf_search", "backup", "backup_keep", "ocr"})
         self.assertTrue(v["indexed"])
         self.assertFalse(v["catalog"])
         self.assertEqual(v["report"]["notes"], 5)
@@ -534,6 +534,36 @@ class PdfSearchTests(unittest.TestCase):
     def test_search_pdf_switch_off(self):
         api.update_vault(self.home, self.vid, {"pdf_search": False})
         self.assertEqual([h["kind"] for h in api.search_view(self.home, self.vid, "leuchtturm")], ["note"])
+
+    def test_search_finds_ocr_page_and_image(self):
+        from thebrain import pdftext
+        (self.root / "Akten/Scan.pdf").write_bytes(b"%PDF scan")
+        (self.root / "Bilder").mkdir()
+        (self.root / "Bilder/Tafel.png").write_bytes(b"\x89PNG" + b"0" * (31 * 1024))
+        (self.root / "Haus.md").write_text("# Haus\nLeuchtturm im Text\n![[Tafel.png]]", encoding="utf-8")
+        api.reindex(self.home, self.vid, force=True)
+
+        def runner(path, mode="pdf"):
+            name = Path(path).name
+            if mode == "image":
+                return "Kreidetafel mit Gezeitenplan"
+            pages = {"Brief.pdf": ["Erste Seite", "Der Leuchtturm steht am Meer"], "Scan.pdf": [""]}[name]
+            if mode == "ocr":  # wie die Hülle: nur leere Seiten erkennen
+                if name == "Brief.pdf":
+                    return {"pages": ["Erste Seite (erkannt)", pages[1]], "ocr": [1]}
+                return {"pages": ["Gezeiten im Scan"], "ocr": [1]}
+            return pages
+        pdftext.update(self.home, self.vid, self.root, ["Akten/Brief.pdf", "Akten/Scan.pdf"], runner,
+                       ocr=True, image_paths=["Bilder/Tafel.png"])
+        hits = api.search_view(self.home, self.vid, "gezeiten")
+        kinds = {h["kind"]: h for h in hits}
+        self.assertEqual(set(kinds), {"pdf", "image"})
+        self.assertTrue(kinds["pdf"]["ocr"])
+        self.assertEqual((kinds["image"]["path"], kinds["image"]["title"], kinds["image"]["note"]),
+                         ("Bilder/Tafel.png", "Tafel.png", "Haus"))
+        self.assertFalse(api.search_view(self.home, self.vid, "meer")[0]["ocr"])  # Textebene, nicht erkannt
+        api.update_vault(self.home, self.vid, {"ocr": False})
+        self.assertNotIn("image", [h["kind"] for h in api.search_view(self.home, self.vid, "gezeiten")])
 
     def test_search_without_pdfs_unchanged(self):
         (self.root / "Akten/Brief.pdf").unlink()
