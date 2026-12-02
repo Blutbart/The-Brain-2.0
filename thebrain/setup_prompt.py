@@ -13,10 +13,11 @@ Grundsätze:
 import json
 import os
 import tempfile
+import unicodedata
 from pathlib import Path
 
-from . import care
-from .scan import scan_vault
+from . import care, config
+from .scan import _split_rules, scan_vault
 
 MODES = ("first", "followup")
 MAX_DEPTH = 3
@@ -31,6 +32,14 @@ RULE_FILES = ("CLAUDE.md", "AGENTS.md")
 LAST_FILE = "einrichtungs-prompt.json"
 
 
+def _skip_dir(rel_dir: str, d: str, rules) -> bool:
+    """Ordner überspringen: versteckt, Verknüpfung oder ausgeschlossen (Ausschlussregeln des Tresors)."""
+    root_dirs, dir_names, _ = rules
+    rel = d if rel_dir == "." else rel_dir.replace(os.sep, "/") + "/" + d
+    nd = unicodedata.normalize("NFC", d)
+    return d.startswith(".") or nd in dir_names or unicodedata.normalize("NFC", rel) in root_dirs
+
+
 def _folders(root: Path, exclude, notes: list) -> list:
     """[(Ordner, Zahl der Notizen darin samt Unterordnern)] bis Tiefe MAX_DEPTH, höchstens MAX_FOLDERS."""
     counts: dict = {}
@@ -39,11 +48,12 @@ def _folders(root: Path, exclude, notes: list) -> list:
         for k in range(1, min(len(parts), MAX_DEPTH) + 1):
             key = "/".join(parts[:k])
             counts[key] = counts.get(key, 0) + 1
-    # auch leere Ordner zeigen (z. B. frisch angelegte Struktur); versteckte und Verknüpfungen nicht
+    # auch leere Ordner zeigen (z. B. frisch angelegte Struktur); versteckte, ausgeschlossene und Verknüpfungen nicht
+    rules = _split_rules(exclude or ())
     for dirpath, dirnames, _ in os.walk(root):
         rel_dir = os.path.relpath(dirpath, root)
         depth = 0 if rel_dir == "." else rel_dir.count(os.sep) + 1
-        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and not os.path.islink(os.path.join(dirpath, d)))
+        dirnames[:] = sorted(d for d in dirnames if not _skip_dir(rel_dir, d, rules) and not os.path.islink(os.path.join(dirpath, d)))
         if depth >= MAX_DEPTH:
             dirnames[:] = []
         for d in dirnames:
@@ -53,13 +63,14 @@ def _folders(root: Path, exclude, notes: list) -> list:
     return rows
 
 
-def _rule_files(root: Path) -> list:
-    """Vorhandene Anweisungsdateien bis Tiefe MAX_DEPTH (Pfade)."""
+def _rule_files(root: Path, exclude=()) -> list:
+    """Vorhandene Anweisungsdateien bis Tiefe MAX_DEPTH (Pfade), ohne ausgeschlossene Ordner."""
     out = []
+    rules = _split_rules(exclude or ())
     for dirpath, dirnames, filenames in os.walk(root):
         rel_dir = os.path.relpath(dirpath, root)
         depth = 0 if rel_dir == "." else rel_dir.count(os.sep) + 1
-        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and not os.path.islink(os.path.join(dirpath, d)))
+        dirnames[:] = sorted(d for d in dirnames if not _skip_dir(rel_dir, d, rules) and not os.path.islink(os.path.join(dirpath, d)))
         if depth >= MAX_DEPTH:
             dirnames[:] = []
         for f in sorted(filenames):
@@ -118,9 +129,10 @@ def collect(root, vault, db, mode: str, graph=None, today=None) -> dict:
     if mode not in MODES:
         raise ValueError("Unbekannte Art des Prompts.")
     root = Path(root)
-    scan = scan_vault(root, vault.exclude or ())
-    folders = _folders(root, vault.exclude, scan.notes)
-    rules = _rule_files(root)
+    exclude = config.effective_exclude(vault)
+    scan = scan_vault(root, exclude)
+    folders = _folders(root, exclude, scan.notes)
+    rules = _rule_files(root, exclude)
     g = graph if isinstance(graph, dict) else {}
     tags: dict = {}
     for n in g.get("nodes", []):

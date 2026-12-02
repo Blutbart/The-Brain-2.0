@@ -214,6 +214,52 @@ class MoveToTrashTests(TrashBase):
         self.assertIsNone(bad.search(inspect.getsource(vaultwrite.move_to_trash)), "move_to_trash")
 
 
+class ReviewFixTests(TrashBase):
+    def test_attachment_used_by_excluded_note_stays(self):
+        # Review 1: Notiz in einem ausgeschlossenen Ordner bindet den Anhang auch ein -> nicht „nur hier“
+        make_vault(self.root, {"Archiv/Alt.md": "# Alt\n\n![[nur-hier.png]]\n"})
+        config.update_vault(self.home, self.vid, exclude=list(config.get_vault(self.home, self.vid).exclude) + ["/Archiv/"])
+        api.reindex(self.home, self.vid, force=True)
+        self.assertEqual(self.preview("A/Weg")["attachments"], [])
+
+    def test_attachment_used_by_canvas_or_html_img_stays(self):
+        make_vault(self.root, {"Board.canvas": '{"nodes":[{"type":"file","file":"A/nur-hier.png"}]}'})
+        self.assertEqual(self.preview("A/Weg")["attachments"], [])
+
+    def test_attachment_used_by_unindexed_new_note_stays(self):
+        make_vault(self.root, {"C/Neu.md": '# Neu\n\n<img src="A/nur-hier.png">\n'})  # noch nicht eingelesen
+        self.assertEqual(self.preview("A/Weg")["attachments"], [])
+
+    def test_state_save_error_after_move_keeps_result_and_undo(self):
+        # Review 2: Fehler beim Aufheben der Vormerkung nach dem Verschieben darf das Ergebnis nicht verschlucken
+        self.mark("A/Weg")
+        orig = state.unmark_trash
+        def boom(*a, **k):
+            raise OSError("Platte voll")
+        state.unmark_trash = boom
+        try:
+            r = self.remove(["A/Weg"])
+        finally:
+            state.unmark_trash = orig
+        self.assertEqual(r["deleted"], 1)
+        self.assertTrue(r["undo"])
+        self.assertTrue(r.get("warning"))
+
+    def test_undo_remarks_only_restored_note_paths(self):
+        # Review 4: neue Notiz am alten Platz wird nicht vorgemerkt, nur weil ein Anhang zurückkam
+        self.mark("A/Weg")
+        os.rename(self.root / "A/nur-hier.png", self.root / "A/Weg.png")
+        (self.root / "A/Weg.md").write_text("# Weg\n\n![[Weg.png]]\n", encoding="utf-8")
+        api.reindex(self.home, self.vid, force=True)
+        clock = Clock()
+        r = self.remove(["A/Weg"], attachments=True, clock=clock)
+        self.assertEqual(r["deleted"], 2)
+        (self.root / "A/Weg.md").write_text("# Ganz neu\n", encoding="utf-8")
+        trash.undo(self.home, self.vid, r["undo"], clock)
+        self.assertTrue((self.root / "A/Weg.png").exists())
+        self.assertEqual(state.load_state(self.home)["trash_marks"].get(self.vid, []), [])
+
+
 class UndoTests(TrashBase):
     def test_undo_restores_when_free(self):
         self.mark("A/Weg")
@@ -263,11 +309,11 @@ class ApiTrashTests(TrashBase):
             prev = api.trash_preview(self.home, self.vid, {"ids": ["A/Weg"]})
             self.assertTrue(prev["available"])
             r = api.trash_remove(self.home, self.vid, {"ids": ["A/Weg"], "with_attachments": False,
-                                                       "expected": self.expected(prev)}, clock=FIXED)
+                                                       "expected": self.expected(prev)}, clock=FIXED, now=Clock())
             self.assertEqual(r["deleted"], 1)
             # nach dem Löschen neu eingelesen: die Notiz ist weg
             self.assertEqual(api.trash_preview(self.home, self.vid, {"ids": ["A/Weg"]})["notes"], [])
-            u = api.trash_undo(self.home, self.vid, {"token": r["undo"]})
+            u = api.trash_undo(self.home, self.vid, {"token": r["undo"]}, now=Clock())  # feste Uhr
             self.assertEqual(u["restored"], 1)
             with self.assertRaises(api.ApiError):
                 api.trash_remove(self.home, self.vid, {"ids": "kaputt"})

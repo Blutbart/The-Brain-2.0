@@ -451,9 +451,11 @@
       const msg = (notes === 1 ? "1 Notiz gelöscht" : `${fmtNum(notes)} Notizen gelöscht`) + (att ? (att === 1 ? " (und 1 Anhang)" : ` (und ${fmtNum(att)} Anhänge)`) : "");
       if (r.deleted) trashUndo(ctx, msg, r.undo, () => trashList(view, ctx)); else ctx.toast("Nichts gelöscht.");
       await trashList(view, ctx);
-      if (skipped.length) {
-        const st = view.querySelector(".status");
-        if (st) st.replaceChildren(el("p", {}, "Nicht gelöscht:"), el("ul", {}, skipped.map((x) => el("li", {}, x.path + ": " + x.message))));
+      const st = view.querySelector(".status");
+      if (st && (skipped.length || r.warning)) {
+        st.replaceChildren(r.warning ? el("p", { class: "warn-line" }, r.warning) : "",
+          skipped.length ? el("p", {}, "Nicht gelöscht:") : "",
+          skipped.length ? el("ul", {}, skipped.map((x) => el("li", {}, x.path + ": " + x.message))) : "");
       }
     });
   }

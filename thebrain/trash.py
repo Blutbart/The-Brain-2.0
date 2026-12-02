@@ -3,7 +3,8 @@
 Regeln:
 - nur Notizen, die in den App-Daten zum Löschen vorgemerkt sind (ui-state.json, trash_marks)
 - nur Dateien mit dem Fingerabdruck aus der Vorschau (sonst „inzwischen geändert“, übersprungen)
-- Anhänge nur auf Wunsch und nur, wenn keine andere Notiz sie einbindet oder auf sie verweist
+- Anhänge nur auf Wunsch und nur, wenn keine andere Notiz sie einbindet oder auf sie verweist; vorsichtig:
+  auch ausgeschlossene, noch nicht eingelesene Notizen, Canvas- und HTML-Dateien, die den Dateinamen nennen, zählen
 - vorher eine Sicherung „Vor dem Löschen“; misslingt sie, wird nichts entfernt
 - entfernt wird nur über vaultwrite.move_to_trash (Papierkorb über die Hülle), nie endgültig
 - 5 Minuten lang lässt sich das Löschen zurücknehmen (Dateien werden exklusiv neu angelegt)
@@ -14,7 +15,9 @@ import re
 import secrets
 import subprocess
 import threading
+import unicodedata
 from pathlib import Path
+from urllib.parse import quote
 
 from . import backup, config, state, vaultwrite
 from .note import parse_note
@@ -24,7 +27,7 @@ REASON = "Vor dem Löschen"
 UNDO_SECONDS = 300
 HELPER_TIMEOUT = 30
 _MDLINK = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
-_UNDO: dict = {}             # Kennung -> {vault, backup, files, ids, at}; nur im Speicher, nur 5 Minuten
+_UNDO: dict = {}             # Kennung -> {vault, backup, files, notes, at}; nur im Speicher, nur 5 Minuten
 _UNDO_LOCK = threading.Lock()
 
 
@@ -101,14 +104,52 @@ def _fp(root: Path, rel: str) -> str:
         return ""
 
 
+_REF_EXT = (".md", ".canvas", ".html", ".htm")
+_REF_READ_MAX = 5 * 1024 * 1024
+
+
+def _named_elsewhere(root: Path, skip: set, assets: set) -> set:
+    """Anhänge, deren Dateiname in einer anderen Datei (Notiz, Canvas, HTML) auf der Platte vorkommt, auch in
+    ausgeschlossenen oder noch nicht eingelesenen. Grob und deshalb vorsichtig: im Zweifel bleibt der Anhang."""
+    names = {a: {os.path.basename(a), quote(os.path.basename(a))} for a in assets}
+    used = set()
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(dirpath, d))]
+        for f in filenames:
+            if not f.lower().endswith(_REF_EXT):
+                continue
+            full = os.path.join(dirpath, f)
+            rel = unicodedata.normalize("NFC", Path(os.path.relpath(full, root)).as_posix())
+            if rel in skip or os.path.islink(full):
+                continue
+            try:
+                with open(full, "rb") as fh:
+                    text = unicodedata.normalize("NFC", fh.read(_REF_READ_MAX).decode("utf-8", errors="replace"))
+            except OSError:
+                continue
+            for a in [a for a in names if a not in used]:
+                if any(n in text for n in names[a]):
+                    used.add(a)
+            if len(used) == len(names):
+                return used
+    return used
+
+
 def _exclusive_assets(root: Path, v, db: Path, chosen: set, rows: list) -> list:
-    """Anhänge, die nur in den gewählten Notizen vorkommen (sonst in keiner Notiz)."""
+    """Anhänge, die nur in den gewählten Notizen vorkommen (sonst in keiner Notiz und keiner anderen Datei)."""
     index = load_link_index(db)
-    mine, others = set(), set()
+    mine, others, skip = set(), set(), set()
     for nid, rel, *_ in rows:
         refs = _asset_refs(root, v, rel, nid, index)
-        (mine if nid in chosen else others).update(refs)
-    return sorted(mine - others)
+        if nid in chosen:
+            mine.update(refs)
+            skip.add(rel)
+        else:
+            others.update(refs)
+    left = mine - others
+    if left:
+        left -= _named_elsewhere(root, skip, left)
+    return sorted(left)
 
 
 def candidates(home, vid: str, ids) -> dict:
@@ -183,7 +224,7 @@ def remove(home, vid: str, ids, with_attachments: bool, expected: dict, runner, 
     info = backup.create_files(home, vid, root, [t["path"] for t in todo], REASON, clock)  # Fehler: nichts entfernt
     saved = {f["path"] for f in info["files"]}
     protected = (v.comment_dir, v.catalog_path or "")
-    done, done_ids = [], []
+    done, done_notes = [], {}
     for t in todo:
         item = {"id": t["id"], "path": t["path"], "kind": t["kind"]}
         if t["path"] not in saved:
@@ -203,18 +244,22 @@ def remove(home, vid: str, ids, with_attachments: bool, expected: dict, runner, 
         results.append({**item, "status": "deleted", "message": ""})
         done.append(t["path"])
         if t["id"]:
-            done_ids.append(t["id"])
-    if done_ids:
-        state.unmark_trash(home, vid, done_ids)
+            done_notes[t["id"]] = t["path"]
+    warning = ""
+    if done_notes:
+        try:  # die Dateien liegen schon im Papierkorb: ein Fehler hier darf Ergebnis und Zurücknehmen nicht verschlucken
+            state.unmark_trash(home, vid, list(done_notes))
+        except (OSError, ValueError) as e:
+            warning = f"Gelöscht, aber die Vormerkung ließ sich nicht aufheben: {e}"[:300]
     token = ""
     if done:
         token = secrets.token_urlsafe(16)
         with _UNDO_LOCK:
             for k in [k for k, e in _UNDO.items() if not 0 <= now() - e["at"] <= UNDO_SECONDS]:
                 _UNDO.pop(k, None)
-            _UNDO[token] = {"vault": vid, "backup": info["id"], "files": done, "ids": done_ids, "at": now()}
+            _UNDO[token] = {"vault": vid, "backup": info["id"], "files": done, "notes": done_notes, "at": now()}
     return {"results": results, "deleted": len(done), "backup": info["id"], "undo": token,
-            "undo_seconds": UNDO_SECONDS}
+            "undo_seconds": UNDO_SECONDS, "warning": warning}
 
 
 def undo(home, vid: str, token: str, now) -> dict:
@@ -244,7 +289,7 @@ def undo(home, vid: str, token: str, now) -> dict:
             continue
         results.append({"path": rel, "status": "restored", "message": ""})
     restored = {r["path"] for r in results if r["status"] == "restored"}
-    back_ids = [nid for nid in entry["ids"] if any(r == nid + ".md" or r.startswith(nid + ".") for r in restored)]
+    back_ids = [nid for nid, rel in entry["notes"].items() if rel in restored]  # nur Notizen, die selbst zurückkamen
     if back_ids:
         st = state.load_state(home)
         marks = st["trash_marks"].get(vid, [])

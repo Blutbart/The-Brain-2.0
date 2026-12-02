@@ -1543,7 +1543,10 @@ def trash_remove(home, vault_id: str, body, clock=None, now=None) -> dict:
     except (OSError, ValueError) as e:
         raise ApiError(500, f"Sicherung fehlgeschlagen, nichts gelöscht: {e}") from None
     if res["deleted"]:
-        reindex(home, vault_id, force=True)
+        try:  # gelöscht ist schon: ein Fehler beim Einlesen darf das Ergebnis (Zurücknehmen) nicht verschlucken
+            reindex(home, vault_id, force=True)
+        except Exception as e:  # noqa: BLE001
+            res["warning"] = (res.get("warning") or f"Gelöscht, neu einlesen misslang: {e}")[:300]
     return res
 
 

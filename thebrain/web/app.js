@@ -1953,10 +1953,12 @@
     drawHits(ids.map((id) => ({ id, title: titleOf(id), folder: id.includes("/") ? id.slice(0, id.lastIndexOf("/")) : "", snippet_html: "" })));
   }
 
-  // Stufe 8a: Befehle in ⌘K. Treffer, wenn jedes Suchwort im Namen oder in einem Stichwort vorkommt.
+  // Stufe 8a: Befehle in ⌘K. Treffer, wenn jedes Suchwort (ab 3 Zeichen) einen Wortanfang im Namen oder
+  // in einem Stichwort trifft. Sie stehen nach den Notizen, damit Enter weiter die beste Notiz öffnet.
+  const COMMAND_MIN_CHARS = 3;
   function commandHits(q) {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
+    if (!words.length || words.some((w) => w.length < COMMAND_MIN_CHARS)) return [];
     const cmds = [];
     if (S.current) {
       const id = S.current.id, on = isTrashMarked(id);
@@ -1965,8 +1967,8 @@
     cmds.push({ title: "Löschliste öffnen", keys: "löschen löschliste papierkorb vorgemerkt", run: () => { location.hash = "#/loeschen"; } });
     cmds.push(...extraCommands());
     return cmds.filter((c) => {
-      const hay = (c.title + " " + c.keys).toLowerCase();
-      return words.every((w) => hay.includes(w));
+      const hay = (c.title + " " + c.keys).toLowerCase().split(/[\s\-.]+/);
+      return words.every((w) => hay.some((h) => h.startsWith(w)));
     }).map((c) => ({ kind: "cmd", title: c.title, run: c.run, folder: "Befehl" }));
   }
   function extraCommands() {
@@ -2092,14 +2094,14 @@
       try {
         const found = await api("GET", vpath("search?q=" + encodeURIComponent(q)));
         if (seq !== search.seq) return;
-        const hits = commandHits(q).concat(found);  // Befehle zuerst (Stufe 8a)
+        const hits = found.concat(commandHits(q));  // Befehle nach den Notizen (Stufe 8a)
         $("tb-search-hint").textContent = hits.length ? "" : (S.paperless.enabled ? "Keine Treffer in den Notizen." : "Keine Treffer.");
         drawHits(hits);
         paperlessHits(q);
         calendarHits(q);
       } catch (e) {
         if (seq !== search.seq) return;
-        drawHits([]);
+        drawHits(commandHits(q));
         if (e.status === 409) {
           $("tb-search-hint").replaceChildren(e.message + " ", el("button", {
             type: "button", class: "hint-btn",

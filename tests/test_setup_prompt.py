@@ -5,6 +5,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 from thebrain import api, config, prompt, setup_prompt
@@ -42,10 +43,20 @@ class SetupPromptBase(unittest.TestCase):
         return config.get_vault(self.home, self.vid)
 
     def collect(self, mode="first"):
-        return setup_prompt.collect(self.root, self.vault(), api._db(self.home, self.vid), mode, api._graph(self.home, self.vid))
+        return setup_prompt.collect(self.root, self.vault(), api._db(self.home, self.vid), mode,
+                                    api._graph(self.home, self.vid), today=date(2026, 1, 15))  # feste Uhr
 
 
 class CollectTests(SetupPromptBase):
+    def test_excluded_folders_not_in_prompt(self):
+        # Review: ausgeschlossene Ordner (evtl. privat) dürfen weder als Name noch mit Regeldatei auftauchen
+        make_vault(self.root, {"Privat-Geheimordner/CLAUDE.md": "# privat\n", "Privat-Geheimordner/x.md": "# x\n"})
+        config.update_vault(self.home, self.vid, exclude=list(self.vault().exclude) + ["/Privat-Geheimordner/"])
+        api.reindex(self.home, self.vid, force=True)
+        for mode in setup_prompt.MODES:
+            p = setup_prompt.build(self.collect(mode), mode)["prompt"]
+            self.assertNotIn("Privat-Geheimordner", p)
+
     def test_collect_no_note_text(self):
         for mode in setup_prompt.MODES:
             res = setup_prompt.build(self.collect(mode), mode)

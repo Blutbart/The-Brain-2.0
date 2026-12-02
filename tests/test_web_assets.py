@@ -259,6 +259,13 @@ class WebAssetTests(unittest.TestCase):
         self.assertIn("host.trashMarks", (WEB / "overview.js").read_text(encoding="utf-8"))
         self.assertIn(".t-row.marked", (WEB / "app.css").read_text(encoding="utf-8"))
 
+    def test_command_hits_after_notes_and_word_prefix(self):
+        # Review: Befehle nie vor Notiz-Treffern (Enter öffnet weiter die beste Notiz), Treffer nur ab 3 Zeichen am Wortanfang
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        self.assertIn("found.concat(commandHits(q))", app)
+        self.assertNotIn("commandHits(q).concat(found)", app)
+        self.assertIn("COMMAND_MIN_CHARS = 3", app)
+
     def test_web_has_trash_page(self):
         # Stufe 8a (V8–V13, K1): Löschliste mit eigenem Bestätigungsfenster, ohne Browser-Dialog
         pages = (WEB / "pages.js").read_text(encoding="utf-8")
