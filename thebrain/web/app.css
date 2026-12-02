@@ -121,7 +121,7 @@ img.side-emblem-fig { filter: drop-shadow(0 0 4px var(--fig)) drop-shadow(0 0 12
   background: var(--raised);
   font-weight: 600;
 }
-.tree { flex: 1; overflow: auto; padding: 4px 6px 12px; }
+.tree { flex: 1 1 0; min-height: 160px; overflow: auto; padding: 4px 6px 12px; }
 .side-foot { border-top: 1px solid var(--line); padding: 8px 10px; display: flex; gap: 14px; }
 .side-link { color: var(--muted); text-decoration: none; }
 .side-link:hover, .side-link.active { color: var(--ink); }
@@ -187,7 +187,9 @@ img.side-emblem-fig { filter: drop-shadow(0 0 4px var(--fig)) drop-shadow(0 0 12
   white-space: nowrap;
 }
 .crumbs li + li::before { content: "/"; margin: 0 6px; opacity: 0.5; }
-.crumbs li:last-child { color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+/* Abnahme 8a: lange Pfade kürzen die Ordner zuerst (je höchstens 10em), der Titel bleibt am längsten lesbar */
+.crumbs li { flex: 0 1 auto; min-width: 4.5em; max-width: 10em; overflow: hidden; text-overflow: ellipsis; }
+.crumbs li:last-child { color: var(--ink); max-width: none; min-width: 6em; }
 .search-btn {
   display: flex;
   align-items: center;
@@ -1092,3 +1094,28 @@ mark.find-hit.current { background: var(--c-orange); color: #fff; }
 .sp-text { width: 100%; font: 12.5px/1.45 var(--mono); resize: vertical; }
 .sp-intent { width: 100%; resize: vertical; }
 .panel .row .spacer { flex: 1; }
+
+/* --- Abnahme 8a: Seitenleiste – Baum behält Platz, Menü scrollt selbst; etwas mehr Farbe ------------- */
+.side-menu { flex: 0 1 auto; min-height: 0; overflow: auto; max-height: 60%; }
+.side-menu .side-lists { max-height: 28vh; overflow: auto; }
+@media (max-height: 820px) {
+  .side-emblem { height: 44px; margin-bottom: 2px; }
+  .side-menu .quick-btn { padding: 3px 7px; }
+  .side-menu .side-list .help.t-row { display: none; }
+}
+.quick-btn.q-plus svg { stroke: #2fb35a; }
+.quick-btn.q-day svg { stroke: #3b82f6; }
+.quick-btn.q-bell svg { stroke: #f08c00; }
+.quick-btn.q-plan svg { stroke: #a855f7; }
+.quick-btn.q-task svg { stroke: #14b8a6; }
+.quick-btn.q-history svg { stroke: #6366f1; }
+.quick-btn.q-orphan svg { stroke: #ec4899; }
+.quick-btn.q-comment svg { stroke: #d4a106; }
+.quick-btn.q-care svg { stroke: #ef6c4a; }
+.quick-btn.q-shield svg { stroke: #22a06b; }
+.quick-btn.q-paper svg { stroke: #0ea5e9; }
+.quick-btn.q-dice svg { stroke: #8b5cf6; }
+.side-menu .side-list summary svg { stroke: var(--muted); }
+.side-menu .side-fav summary svg { stroke: #e0a800; }
+.side-menu .side-recent summary svg { stroke: #3b82f6; }
+.side-menu .side-trash summary svg { stroke: var(--c-red); }

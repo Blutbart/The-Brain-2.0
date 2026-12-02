@@ -259,6 +259,20 @@ class WebAssetTests(unittest.TestCase):
         self.assertIn("host.trashMarks", (WEB / "overview.js").read_text(encoding="utf-8"))
         self.assertIn(".t-row.marked", (WEB / "app.css").read_text(encoding="utf-8"))
 
+    def test_sidebar_after_acceptance_8a(self):
+        # Abnahme 8a: ein Knopf für Einstellungen (Profil), Baum behält Platz, Pfad gekürzt statt verdeckt, farbige Symbole
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        css = (WEB / "app.css").read_text(encoding="utf-8")
+        self.assertNotIn('id="tb-gear"', html)
+        self.assertIn('id="tb-profile" href="#/einstellungen"', html)
+        self.assertIn(".tree { flex: 1 1 0; min-height: 160px;", css)
+        self.assertIn(".side-menu { flex: 0 1 auto; min-height: 0; overflow: auto;", css)
+        self.assertIn(".side-menu .side-lists { max-height: 28vh; overflow: auto; }", css)
+        self.assertIn('"quick-btn q-" + ic', app)
+        self.assertIn(".quick-btn.q-plus svg", css)
+        self.assertIn('parts.join(" / ")', app)
+
     def test_command_hits_after_notes_and_word_prefix(self):
         # Review: Befehle nie vor Notiz-Treffern (Enter öffnet weiter die beste Notiz), Treffer nur ab 3 Zeichen am Wortanfang
         app = (WEB / "app.js").read_text(encoding="utf-8")

@@ -227,7 +227,7 @@
     if (S.overview) S.overview.appearanceChanged();
     if (S.previews) S.previews();
   }
-  // Profil unten links: eigenes Bild (Avatar) oder Anfangsbuchstabe, Klick öffnet „Profil & Darstellung“
+  // Profil unten links: eigenes Bild (Avatar) oder Anfangsbuchstabe, Klick öffnet die Einstellungen (dort auch Profil & Darstellung)
   const avatarUrl = () => "/api/avatar?v=" + S.avatarVersion;
   function avatarNode(cls) {
     const p = S.ui.profile || {};
@@ -247,9 +247,7 @@
     btn.replaceChildren(el("span", { class: "profile-av-wrap" }, avatarNode("profile-avatar"),
       upd ? el("span", { class: "update-dot", title: "Neue Version " + S.update.version + " verfügbar" }) : null),
       el("span", { class: "profile-text" }, el("b", {}, p.name || "Profil"),
-        el("small", {}, upd ? "Neue Version " + S.update.version : "Profil & Darstellung")));
-    const gear = $("tb-gear");
-    if (gear && !gear.firstChild) gear.append(sideIcon("gear"));
+        el("small", {}, upd ? "Neue Version " + S.update.version : "Einstellungen")));
     const help = $("tb-help");
     if (help && !help.firstChild) help.append(sideIcon("help"));
   }
@@ -379,7 +377,7 @@
     if (!box) return;
     const r = parseHash();
     const btn = (ic, label, title, onclick, active, count, wide) => el("button", {
-      type: "button", class: "quick-btn" + (active ? " active" : "") + (wide ? " wide" : ""), title, onclick,
+      type: "button", class: "quick-btn q-" + ic + (active ? " active" : "") + (wide ? " wide" : ""), title, onclick,
     }, sideIcon(ic), el("span", {}, label), count ? el("span", { class: "q-count" }, String(count)) : null);
     const hidden = new Set(appearance().hidden || []);
     const show = (key, b) => hidden.has(key) ? null : b;
@@ -408,7 +406,7 @@
     }, el("span", { class: "t-label" }, titleOf(id))));
     const section = (key, ic, title, ids, emptyText) => {
       const open = S.sideOpen[key] !== false;
-      const d = el("details", { class: "side-list", open: open || null },
+      const d = el("details", { class: "side-list side-" + key, open: open || null },
         el("summary", {}, sideIcon(ic), el("span", {}, title), el("span", { class: "t-count" }, String(ids.length))),
         ids.length ? el("ul", {}, ids.map(item)) : el("p", { class: "help t-row" }, emptyText));
       d.addEventListener("toggle", () => { S.sideOpen[key] = d.open; });
@@ -419,7 +417,7 @@
     const marks = trashMarks().filter((id) => S.titles.has(id));
     let trash = null;
     if (marks.length) {  // nur, wenn etwas vorgemerkt ist (V7)
-      trash = section("trash", "trash", "Zum Löschen", marks.slice(0, 8), "");
+      trash = section("trash", "trash", "Zum Löschen", marks.slice(0, 3), "");  // kurz halten, damit der Baum Platz behält
       trash.classList.add("side-trash");
       trash.append(el("a", { class: "t-row side-more", href: "#/loeschen" }, "Löschliste öffnen …"));
     }
@@ -606,8 +604,8 @@
     renderModeNav(r);
     setOutline([]);
     document.querySelectorAll(".side-link").forEach((a) => {
-      a.classList.toggle("active", (a.id === "tb-profile" && r.view === "appearance") || (a.id === "tb-help" && r.view === "help") ||
-        (a.id === "tb-gear" && (r.view === "settings" || r.view === "promptSettings" || r.view === "claudeSettings" || r.view === "paperlessSettings" || r.view === "calendarSettings")));
+      a.classList.toggle("active", (a.id === "tb-help" && r.view === "help") ||
+        (a.id === "tb-profile" && (r.view === "appearance" || r.view === "settings" || r.view === "promptSettings" || r.view === "claudeSettings" || r.view === "paperlessSettings" || r.view === "calendarSettings")));
     });
     if (r.view !== "home") stopOverview();
     S.onFolderPicked = null;
@@ -667,7 +665,9 @@
   }
 
   function setCrumbs(parts) {
-    $("tb-crumbs").replaceChildren(...parts.map((p) => el("li", {}, p)));
+    const box = $("tb-crumbs");
+    box.replaceChildren(...parts.map((p) => el("li", { title: typeof p === "string" ? p : null }, p)));
+    box.title = parts.every((p) => typeof p === "string") ? parts.join(" / ") : "";
   }
 
   function errorBox(msg, withReindex) {
