@@ -984,10 +984,20 @@ private func trashMode(_ path: String) -> Never {
             RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.1))
         }
         if done && failure == nil && !fm.fileExists(atPath: path) {
-            emitJSON(["ok": true, "trashed": moved?.path ?? "", "via": "finder"], 0)
+            emitJSON(["ok": true, "trashed": moved?.path ?? "", "via": "workspace"], 0)
         }
-        let second = failure?.localizedDescription ?? (done ? "Datei liegt noch am alten Platz" : "Finder antwortet nicht")
-        emitJSON(["ok": false, "error": "Papierkorb: \(first) Über den Finder: \(second)"], 1)
+        // Dritter Weg: den Finder selbst bitten. Er darf in den Papierkorb von iCloud Drive, auch wenn die App
+        // es nicht darf. macOS fragt dafür einmal nach der Erlaubnis („The Brain möchte Finder steuern“).
+        let quoted = path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        var info: NSDictionary?
+        let script = NSAppleScript(source: "tell application \"Finder\" to delete (POSIX file \"\(quoted)\" as alias)")
+        _ = script?.executeAndReturnError(&info)
+        if !fm.fileExists(atPath: path) {
+            emitJSON(["ok": true, "trashed": "", "via": "finder"], 0)
+        }
+        let second = failure?.localizedDescription ?? (done ? "Datei liegt noch am alten Platz" : "keine Antwort")
+        let third = (info?[NSAppleScript.errorMessage] as? String) ?? "Datei liegt noch am alten Platz"
+        emitJSON(["ok": false, "error": "Papierkorb: \(first) Über NSWorkspace: \(second) Über den Finder: \(third)"], 1)
     }
 }
 

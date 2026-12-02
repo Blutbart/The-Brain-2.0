@@ -32,6 +32,9 @@ class MacFilesTests(unittest.TestCase):
         # Abnahme 8a: trashItem lehnt manche Dateien in iCloud Drive ab („keine Zugriffsrechte“) -> über den Finder
         swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
         self.assertIn("NSWorkspace.shared.recycle(", swift)
+        # dritter Weg: den Finder selbst bitten (er darf in den Papierkorb von iCloud Drive), mit Begründung im Info.plist
+        self.assertIn('tell application \\"Finder\\" to delete', swift)
+        self.assertIn("NSAppleEventsUsageDescription", (MAC / "Info.plist").read_text(encoding="utf-8"))
         self.assertNotIn("removeItem(", swift.split("private func trashMode", 1)[1].split("let cliArgs", 1)[0])
 
     def test_swift_has_trash_mode(self):
