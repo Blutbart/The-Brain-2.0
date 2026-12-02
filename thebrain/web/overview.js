@@ -50,6 +50,7 @@
     key: [["circle", { cx: 8, cy: 15, r: 4 }], ["path", { d: "M11 12l9-9M17 6l3 3M15 8l2 2" }]],
     // Seitenleiste und Kopfleiste
     plus: [["path", { d: "M12 5v14M5 12h14" }]],
+    trash: [["path", { d: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" }]],
     plan: [["rect", { x: 4, y: 3, width: 16, height: 18, rx: 2 }], ["path", { d: "M8 8l1.5 1.5L12 7M8 14l1.5 1.5L12 13M14 8.5h2M14 14.5h2" }]],
     dice: [["rect", { x: 4, y: 4, width: 16, height: 16, rx: 3 }], ["circle", { cx: 9, cy: 9, r: 1 }], ["circle", { cx: 15, cy: 15, r: 1 }], ["circle", { cx: 12, cy: 12, r: 1 }]],
     star: [["path", { d: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" }]],
@@ -333,12 +334,20 @@
           g.beginPath(); g.arc(x, y, p.s * ds, 0, 7); g.fill();
         }
       });
-      // Punkte, nur sichtbare
+      // Punkte, nur sichtbare; zum Löschen vorgemerkte blass mit kleinem Kreuz (K2)
       const z = zs();
+      const marked = new Set(host.trashMarks ? host.trashMarks() : []);
       d.nodes.forEach((n) => {
         const [x, y] = scr(n.x, n.y);
         if (!vis(x, y, 12)) return;
         const r = n.s * z, col = colorOf(d.clusters[n.c], D);
+        if (marked.has(n.id)) {
+          g.fillStyle = col + "44"; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+          g.strokeStyle = D ? "rgba(255,255,255,.55)" : "rgba(20,30,50,.5)"; g.lineWidth = 1;
+          const q = Math.max(2, r * 0.7);
+          g.beginPath(); g.moveTo(x - q, y - q); g.lineTo(x + q, y + q); g.moveTo(x + q, y - q); g.lineTo(x - q, y + q); g.stroke();
+          return;
+        }
         if (D) {
           g.fillStyle = col + "1c"; g.beginPath(); g.arc(x, y, r * 2.4, 0, 7); g.fill();
           g.fillStyle = col + "dd"; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
@@ -905,6 +914,7 @@
 
     return {
       appearanceChanged,
+      marksChanged: appearanceChanged,
       setMode,
       unmount() {
         remember();

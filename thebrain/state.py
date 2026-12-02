@@ -15,6 +15,7 @@ from .config import load_registry
 MAX_RECENT = 20
 MAX_VAULTS = 50
 MAX_FAVORITES = 500
+MAX_TRASH_MARKS = 500  # „zum Löschen vorgemerkt“ je Tresor (Stufe 8a), wie die Favoriten
 MAX_OPEN_FOLDERS = 2000  # aufgeklappte Ordner je Tresor
 PROFILE_NAME_MAX = 40
 # Darstellung (gilt für alle Tresore): erlaubte Werte, der erste ist der Standard
@@ -60,7 +61,7 @@ def _known_vaults(home: Path):
 
 
 def _clean(data, known=None) -> dict:
-    out = {"active_vault": "", "recent": {}, "favorites": {}, "open_folders": {}, "appearance": _appearance(None),
+    out = {"active_vault": "", "recent": {}, "favorites": {}, "trash_marks": {}, "open_folders": {}, "appearance": _appearance(None),
            "overview_mode": OVERVIEW_MODES[0], "profile": _profile(None)}
     if not isinstance(data, dict):
         return out
@@ -82,6 +83,7 @@ def _clean(data, known=None) -> dict:
                 continue
             out["recent"][vid[:200]] = [i for i in ids if isinstance(i, str)][:MAX_RECENT]
     out["favorites"] = _id_lists(data.get("favorites"), known, MAX_FAVORITES)
+    out["trash_marks"] = _id_lists(data.get("trash_marks"), known, MAX_TRASH_MARKS)
     out["open_folders"] = _id_lists(data.get("open_folders"), known, MAX_OPEN_FOLDERS)
     return out
 
@@ -131,3 +133,13 @@ def save_state(home: Path, data: dict) -> dict:
             os.unlink(tmp)
         raise
     return clean
+
+
+def unmark_trash(home: Path, vid: str, rels) -> dict:
+    """Vormerkung „zum Löschen“ für diese Notizen aufheben (nach dem Löschen). Ändert nur ui-state.json."""
+    data = load_state(home)
+    drop = set(rels)
+    marks = data["trash_marks"].get(vid)
+    if marks is not None:
+        data["trash_marks"][vid] = [r for r in marks if r not in drop]
+    return save_state(home, data)

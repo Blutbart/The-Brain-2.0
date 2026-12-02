@@ -1050,3 +1050,20 @@ mark.find-hit.current { background: var(--c-orange); color: #fff; }
 .cal-dot { --cal: var(--accent); display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--cal); flex: none; }
 .cal-time { color: var(--muted); min-width: 92px; font-variant-numeric: tabular-nums; }
 .cal-choose .check { display: flex; align-items: center; gap: 8px; }
+
+/* Stufe 8a: zum Löschen vorgemerkt */
+.t-row.marked, .hits li.marked .hit-title { opacity: 0.5; text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--c-red) 60%, transparent); }
+.note-act.trash-mark { display: inline-flex; align-items: center; gap: 4px; }
+.note-act.trash-mark svg, .trash-band svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.note-act.trash-mark[aria-pressed="true"] { color: var(--c-red); border-color: color-mix(in srgb, var(--c-red) 50%, var(--line)); }
+.trash-band { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; padding: 6px 10px; border-radius: 8px; font-family: var(--ui);
+  font-size: 13px; color: var(--c-red); background: color-mix(in srgb, var(--c-red) 9%, transparent); }
+.trash-band[hidden] { display: none; }
+.side-trash summary { color: var(--c-red); }
+.side-more { font-size: 12px; color: var(--muted); }
+.trash-band a, .trash-band .hint-btn { color: inherit; font: inherit; }
+.hits li.hit-cmd .hit-title::before { content: "› "; color: var(--accent); }
+.ctx-menu { position: fixed; z-index: 60; min-width: 200px; padding: 4px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--raised); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); display: flex; flex-direction: column; }
+.ctx-menu button { border: 0; background: none; text-align: left; padding: 6px 10px; border-radius: 5px; font: 13px var(--ui); color: var(--ink); }
+.ctx-menu button:hover { background: var(--accent-soft); }

@@ -495,7 +495,8 @@ class StateTests(unittest.TestCase):
             self.assertEqual(state.load_state(home)["overview_mode"], "list")
             self.assertEqual(state.save_state(home, {"overview_mode": "gitter"})["overview_mode"], "cloud")
             self.assertEqual(set(state.load_state(home)),
-                             {"active_vault", "recent", "favorites", "open_folders", "appearance", "overview_mode", "profile"})
+                             {"active_vault", "recent", "favorites", "trash_marks", "open_folders", "appearance", "overview_mode",
+                              "profile"})
 
     def test_state_drops_unknown_vaults_and_caps(self):
         with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as v:

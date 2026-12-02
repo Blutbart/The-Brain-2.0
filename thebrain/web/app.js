@@ -311,6 +311,61 @@
     return list.includes(id);
   }
 
+  // Stufe 8a: „Zum Löschen vormerken“ wie Favoriten, nur in den App-Daten (ui-state.json). Die Notiz bleibt unverändert.
+  function trashMarks() { return (S.ui.trash_marks && S.ui.trash_marks[S.active]) || []; }
+  function isTrashMarked(id) { return trashMarks().includes(id); }
+  function setTrashMarks(list) {
+    if (!S.ui.trash_marks) S.ui.trash_marks = {};
+    S.ui.trash_marks[S.active] = list;
+    saveUi();
+    renderSideLists();
+    renderTree();
+    if (S.overview && S.overview.marksChanged) S.overview.marksChanged();
+  }
+  function toggleTrashMark(id) {
+    const list = trashMarks().filter((x) => x !== id);
+    if (list.length === trashMarks().length) list.unshift(id);
+    setTrashMarks(list);
+    const on = list.includes(id);
+    toast(on ? `„${titleOf(id)}“ zum Löschen vorgemerkt.` : "Vormerkung aufgehoben.");
+    if (S.current && S.current.id === id) markNoteHead(id);
+    return on;
+  }
+  function markIds(ids) {  // K1: mehrere auf einmal vormerken
+    const list = trashMarks().slice();
+    let added = 0;
+    for (const id of ids) if (!list.includes(id)) { list.push(id); added++; }
+    setTrashMarks(list);
+    toast(added ? `${added} zum Löschen vorgemerkt.` : "Schon alle vorgemerkt.");
+  }
+  function unmarkIds(ids) {
+    const drop = new Set(ids);
+    setTrashMarks(trashMarks().filter((x) => !drop.has(x)));
+  }
+  // Knopf und Band im Notizkopf an die Vormerkung anpassen
+  function markNoteHead(id) {
+    const on = isTrashMarked(id);
+    const b = document.querySelector(".note-act.trash-mark");
+    if (b) { b.setAttribute("aria-pressed", on ? "true" : "false"); b.lastChild.textContent = on ? "Vorgemerkt" : "Löschen vormerken"; }
+    const band = document.querySelector(".trash-band");
+    if (band) band.hidden = !on;
+  }
+  // Kleines Menü per Rechtsklick auf eine Notiz in der Seitenleiste
+  function noteMenu(ev, id) {
+    ev.preventDefault();
+    closeNoteMenu();
+    const item = (label, fn) => el("button", { type: "button", role: "menuitem", onclick: () => { closeNoteMenu(); fn(); } }, label);
+    const m = el("div", { class: "ctx-menu", role: "menu", id: "tb-ctx" },
+      item(isTrashMarked(id) ? "Vormerkung aufheben" : "Zum Löschen vormerken", () => toggleTrashMark(id)),
+      item(isFavorite(id) ? "Kein Favorit mehr" : "Als Favorit", () => toggleFavorite(id)),
+      item("Öffnen", () => { location.hash = noteHref(id); }));
+    m.style.left = Math.min(ev.clientX, window.innerWidth - 220) + "px";
+    m.style.top = Math.min(ev.clientY, window.innerHeight - 120) + "px";
+    document.body.append(m);
+    setTimeout(() => document.addEventListener("click", closeNoteMenu, { once: true }), 0);
+  }
+  function closeNoteMenu() { const m = $("tb-ctx"); if (m) m.remove(); }
+
   function randomNote() {
     const ids = [...S.titles.keys()];
     if (!ids.length) { toast("Keine Notizen."); return; }
@@ -361,9 +416,17 @@
     };
     const favs = favorites().filter((id) => S.titles.has(id));
     const recent = (S.ui.recent[S.active] || []).filter((id) => S.titles.has(id)).slice(0, 8);
-    box.replaceChildren(
+    const marks = trashMarks().filter((id) => S.titles.has(id));
+    let trash = null;
+    if (marks.length) {  // nur, wenn etwas vorgemerkt ist (V7)
+      trash = section("trash", "trash", "Zum Löschen", marks.slice(0, 8), "");
+      trash.classList.add("side-trash");
+      trash.append(el("a", { class: "t-row side-more", href: "#/loeschen" }, "Löschliste öffnen …"));
+    }
+    box.replaceChildren(...[
       section("fav", "star", "Favoriten", favs, "Stern an einer Notiz setzen."),
-      section("recent", "clock", "Zuletzt geöffnet", recent, "Noch nichts geöffnet."));
+      trash,
+      section("recent", "clock", "Zuletzt geöffnet", recent, "Noch nichts geöffnet.")].filter(Boolean));
   }
 
   // Aufgeklappte Ordner je Tresor merken (gesammelt, damit schnelles Klicken nicht jedes Mal speichert)
@@ -409,6 +472,7 @@
       return;
     }
     const cur = S.current && S.current.id;
+    const marked = new Set(trashMarks());
     function folder(f) {
       const li = el("li", { class: S.open.has(f.path) ? "open" : "" });
       const btn = el("button", {
@@ -428,8 +492,9 @@
       return el("ul", {},
         node.folders.map(folder),
         node.notes.map((n) => el("li", {}, el("a", {
-          class: "t-row" + (n.id === cur ? " current" : ""), href: noteHref(n.id), title: n.id,
-          "aria-current": n.id === cur ? "page" : null,
+          class: "t-row" + (n.id === cur ? " current" : "") + (marked.has(n.id) ? " marked" : ""), href: noteHref(n.id),
+          title: marked.has(n.id) ? n.id + " · zum Löschen vorgemerkt" : n.id,
+          "aria-current": n.id === cur ? "page" : null, oncontextmenu: (ev) => noteMenu(ev, n.id),
         }, el("span", { class: "t-label" }, n.title)))));
     }
     box.replaceChildren(list(S.tree));
@@ -633,10 +698,21 @@
         star.textContent = on ? "★ Favorit" : "☆ Favorit";
       },
     }, isFavorite(n.id) ? "★ Favorit" : "☆ Favorit");
+    const marked = isTrashMarked(n.id);
+    const trashBtn = el("button", {
+      type: "button", class: "note-act trash-mark", "aria-pressed": marked ? "true" : "false",
+      title: "Zum Löschen vormerken (⌥⌘⌫). Ändert die Notiz nicht; gelöscht wird erst in der Löschliste nach Bestätigung.",
+      onclick: () => toggleTrashMark(n.id),
+    }, sideIcon("trash"), el("span", {}, marked ? "Vorgemerkt" : "Löschen vormerken"));
+    const trashBand = el("div", { class: "trash-band", hidden: !marked || null },
+      sideIcon("trash"), el("span", {}, "Zum Löschen vorgemerkt"), " · ",
+      el("button", { type: "button", class: "hint-btn", onclick: () => toggleTrashMark(n.id) }, "Aufheben"), " · ",
+      el("a", { href: "#/loeschen" }, "Löschliste"));
     const actions = el("div", { class: "note-actions" },
       el("span", { class: "note-read", title: "bei 200 Wörtern pro Minute" },
         `${fmt(n.words)} Wörter · ${n.minutes} Min. Lesezeit`),
       star,
+      trashBtn,
       reviewControl(n),
       el("button", { type: "button", class: "note-act", onclick: () => copyText(n.abs_path, "Pfad") }, "Pfad kopieren"),
       el("button", { type: "button", class: "note-act", onclick: () => copyText(n.link, "Verweis " + n.link) }, "Verweis kopieren"),
@@ -690,7 +766,7 @@
     const back = el("section", { class: "backlinks" },
       el("h2", {}, n.backlinks.length ? "Verweise auf diese Notiz (" + n.backlinks.length + ")" : "Keine Verweise auf diese Notiz"),
       n.backlinks.length ? el("ul", {}, n.backlinks.map((b) => el("li", {}, el("a", { href: noteHref(b.id) }, b.title)))) : null);
-    setView(el("article", { class: "note" }, el("h1", { class: "note-title" }, n.title), actions, fits, checkBox, S.entry.node, S.comments.node, meta, props, calBox, content, back));
+    setView(el("article", { class: "note" }, trashBand, el("h1", { class: "note-title" }, n.title), actions, fits, checkBox, S.entry.node, S.comments.node, meta, props, calBox, content, back));
     setOutline(n.headings);
     scrollToAnchor(anchor);
     scrollToLine(line);
@@ -949,6 +1025,7 @@
       appearance,
       dark: isDark,
       motion: motionOn,
+      trashMarks,
       figureUrl,
       openNote: (id) => { location.hash = noteHref(id); },
       reindex: () => reindex(true, false),
@@ -1862,6 +1939,24 @@
     drawHits(ids.map((id) => ({ id, title: titleOf(id), folder: id.includes("/") ? id.slice(0, id.lastIndexOf("/")) : "", snippet_html: "" })));
   }
 
+  // Stufe 8a: Befehle in ⌘K. Treffer, wenn jedes Suchwort im Namen oder in einem Stichwort vorkommt.
+  function commandHits(q) {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return [];
+    const cmds = [];
+    if (S.current) {
+      const id = S.current.id, on = isTrashMarked(id);
+      cmds.push({ title: on ? "Vormerkung aufheben" : "Zum Löschen vormerken", keys: "löschen vormerken papierkorb", run: () => toggleTrashMark(id) });
+    }
+    cmds.push({ title: "Löschliste öffnen", keys: "löschen löschliste papierkorb vorgemerkt", run: () => { location.hash = "#/loeschen"; } });
+    cmds.push(...extraCommands());
+    return cmds.filter((c) => {
+      const hay = (c.title + " " + c.keys).toLowerCase();
+      return words.every((w) => hay.includes(w));
+    }).map((c) => ({ kind: "cmd", title: c.title, run: c.run, folder: "Befehl" }));
+  }
+  function extraCommands() { return S.extraCommands || []; }
+
   function drawHits(hits) {
     search.hits = hits;
     search.sel = 0;
@@ -1872,8 +1967,11 @@
       snip.innerHTML = h.snippet_html; // vom Kern escaped, nur <mark> eingefügt
       const pdf = h.kind === "pdf";
       const image = h.kind === "image";
+      const marked = h.id && !h.kind && isTrashMarked(h.id);  // K2: vorgemerkte blasser
       return el("li", {
-        role: "option", "aria-selected": i === 0 ? "true" : "false", class: pdf ? "hit-pdf" : image ? "hit-pdf hit-image" : null,
+        role: "option", "aria-selected": i === 0 ? "true" : "false",
+        class: [pdf ? "hit-pdf" : image ? "hit-pdf hit-image" : "", h.kind === "cmd" ? "hit-cmd" : "", marked ? "marked" : ""].filter(Boolean).join(" ") || null,
+        title: marked ? "Zum Löschen vorgemerkt" : null,
         onmousemove: () => selectHit(i), onclick: () => chooseHit(i),
       }, pdf ? el("span", { class: "hit-icon", title: "PDF" }, sideIcon("pdf")) : null,
         image ? el("span", { class: "hit-icon", title: "Bild" }, sideIcon("img")) : null,
@@ -1956,6 +2054,7 @@
     const h = search.hits[i];
     if (!h) return;
     closeSearch();
+    if (h.kind === "cmd") { h.run(); return; }
     if (h.kind === "event") { location.hash = h.event.daily ? noteHref(h.event.daily) : "#/termine/" + h.event.start.slice(0, 10); return; }
     if (h.kind === "paperless") { location.hash = "#/paperless/" + encodeURIComponent(h.id); return; }
     if (h.kind === "paperless-all") { location.hash = "#/paperless?q=" + encodeURIComponent(h.q); return; }
@@ -1975,8 +2074,9 @@
     search.timer = setTimeout(async () => {
       const seq = ++search.seq;
       try {
-        const hits = await api("GET", vpath("search?q=" + encodeURIComponent(q)));
+        const found = await api("GET", vpath("search?q=" + encodeURIComponent(q)));
         if (seq !== search.seq) return;
+        const hits = commandHits(q).concat(found);  // Befehle zuerst (Stufe 8a)
         $("tb-search-hint").textContent = hits.length ? "" : (S.paperless.enabled ? "Keine Treffer in den Notizen." : "Keine Treffer.");
         drawHits(hits);
         paperlessHits(q);
@@ -2068,6 +2168,7 @@
       else if (e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && !shell && S.current) { e.preventDefault(); openFind(); }
       else if (e.metaKey && e.altKey && (e.code === "KeyE") && !shell) { e.preventDefault(); openInEditor(); }
       else if (e.metaKey && e.altKey && e.code === "KeyM" && !shell) { e.preventDefault(); commentSelection(); }
+      else if (e.metaKey && e.altKey && e.key === "Backspace" && !shell && S.current) { e.preventDefault(); toggleTrashMark(S.current.id); }
       else if (e.metaKey && e.shiftKey && !e.altKey && e.code === "KeyE" && !shell && S.current) { e.preventDefault(); openEntry(); }
       else if (e.metaKey && ["1", "2", "3"].includes(e.key) && !e.shiftKey && !e.altKey) {
         e.preventDefault();
@@ -2075,7 +2176,7 @@
       }
       else if (e.metaKey && e.key === "[") { e.preventDefault(); history.back(); }
       else if (e.metaKey && e.key === "]") { e.preventDefault(); history.forward(); }
-      else if (e.key === "Escape") { closeSearch(); $("tb-lightbox").hidden = true; }
+      else if (e.key === "Escape") { closeSearch(); closeNoteMenu(); $("tb-lightbox").hidden = true; }
     });
     document.addEventListener("visibilitychange", () => { if (!document.hidden) maybeReindex(); });
     $("tb-view").addEventListener("mouseover", (e) => {
@@ -2143,6 +2244,7 @@
     openEntry,
     findInNote: () => openFind(),
     comment: () => commentSelection(),
+    trashMark() { if (S.current) toggleTrashMark(S.current.id); else toast("Erst eine Notiz öffnen."); },
     go(hash) { if (/^#\/[a-z]+$/.test(hash)) location.hash = hash; },
     focusCapture() { const t = document.querySelector(".capture-text"); if (t) t.focus(); },
   };

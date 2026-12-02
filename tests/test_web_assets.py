@@ -250,6 +250,15 @@ class WebAssetTests(unittest.TestCase):
         self.assertIn('"Sternschnuppe"', app)
         self.assertIn('stars: "normal", shooting: true', app)
 
+    def test_web_has_trash_mark(self):
+        # Stufe 8a (V5–V7, K2): vormerken wie Favoriten, nur in ui-state.json
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        for needle in ("function toggleTrashMark(", "S.ui.trash_marks", '"Zum Löschen"', "trash-band", '"Zum Löschen vormerken"',
+                       'e.key === "Backspace"', "oncontextmenu", "trashMark()", "function commandHits("):
+            self.assertIn(needle, app)
+        self.assertIn("host.trashMarks", (WEB / "overview.js").read_text(encoding="utf-8"))
+        self.assertIn(".t-row.marked", (WEB / "app.css").read_text(encoding="utf-8"))
+
     def test_vault_in_center_figure_only_decoration(self):
         js = (WEB / "overview.js").read_text(encoding="utf-8")
         # Die Mitte der Wolke ist die Tresor-Wolke; die Figur wird dort nicht mehr gezeichnet
