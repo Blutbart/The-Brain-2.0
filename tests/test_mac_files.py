@@ -25,8 +25,8 @@ class MacFilesTests(unittest.TestCase):
         self.assertEqual(folder[0]["CFBundleTypeRole"], "Viewer")
         self.assertEqual(folder[0]["LSHandlerRank"], "Alternate")
 
-    def test_version_is_0_7_1(self):
-        self.assertEqual(thebrain.__version__, "0.7.1")
+    def test_version_is_0_8_0(self):
+        self.assertEqual(thebrain.__version__, "0.8.0")
 
     def test_swift_has_trash_mode(self):
         # Stufe 8a: Papierkorb über FileManager.trashItem, nie endgültig; Menüs für Vormerken und Löschliste

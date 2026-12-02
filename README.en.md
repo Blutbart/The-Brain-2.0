@@ -2,7 +2,7 @@
 
 [Deutsch](README.md) · **English**
 
-A local second-brain app for Markdown vaults on the Mac. It reads a folder of notes, displays them with tables, images, links and backlinks, and finds them with a keyword search (⌥⌘K from anywhere, ⌘K in the window) – no cloud, no network. On top of that: quick capture, a planning tool and a prompt generator for Claude. Your notes stay plain Markdown files. The app only writes after a click, backs up before changing an existing note, and never deletes anything.
+A local second-brain app for Markdown vaults on the Mac. It reads a folder of notes, displays them with tables, images, links and backlinks, and finds them with a keyword search (⌥⌘K from anywhere, ⌘K in the window) – no cloud, no network. On top of that: quick capture, a planning tool and a prompt generator for Claude. Your notes stay plain Markdown files. The app only writes after a click, backs up before changing an existing note, and deletes only what you confirm in the deletion list, and only to the macOS Trash.
 
 > The app's interface and in-app help are in German. Issues and discussions in English are welcome.
 
@@ -44,6 +44,8 @@ After that the app opens normally. It can start automatically at login via the a
 - **Capture:** quick capture window (⌥⌘J) into your inbox, screenshots via ⌘V. Daily note (⌘D).
 - **Plan and prompt:** think a project through in blocks (heading, text, table, image, code), turn it into a structured prompt, copy it or hand it to Claude Code. Optionally create a project folder with CLAUDE.md, STATUS.md and skills.
 - **Keep it tidy:** maintenance page with duplicate titles, missing front-matter fields, stale pages, broken and ambiguous links, orphans and open contradictions. Optional AI check for contradictions between related notes.
+- **Clean up:** mark notes for deletion (⌥⌘⌫, right-click, ⌘K or from the maintenance page). Nothing happens until you confirm in the deletion list; then the app makes a backup and moves the files to the macOS Trash, with five minutes of undo.
+- **Setup prompt:** the app describes your folder structure (without note contents) and builds a prompt asking Claude to suggest instructions and working folders for your vault.
 - **Comment instead of edit:** select text and comment; comments are stored as Markdown in a separate folder. Claude can turn them into proposed edits, shown as before/after.
 - **Background runs:** hand tasks to Claude Code without a terminal, with permission levels (read only, edit notes, run commands) and a before/after view based on the automatic backup.
 - **Safety net:** before every hand-over to Claude Code the app backs up the Markdown files (kept in the app's data folder, not in your vault); restore single files or all changed ones.
@@ -63,6 +65,7 @@ AI features use your local Claude Code installation (with your own subscription)
 | ⌘N / ⇧⌘P | new plan / planning tool |
 | ⇧⌘E | add an entry to the open note (with AI or appended) |
 | ⌥⌘M | comment on the selected text |
+| ⌥⌘⌫ | mark the open note for deletion |
 | ⌘R | re-index the vault |
 | ⌘1 · ⌘2 · ⌘3 | overview: layers · cloud · list |
 | ⌘[ / ⌘] | back / forward |

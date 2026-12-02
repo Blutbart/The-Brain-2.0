@@ -2,7 +2,7 @@
 
 **Deutsch** · [English](README.en.md)
 
-Lokale Second-Brain-App für Markdown-Tresore auf dem Mac. Sie liest einen Ordner mit Notizen ein, zeigt sie mit Tabellen, Bildern, Verweisen und Rückverweisen an und findet sie über eine Stichwortsuche (⌥⌘K von überall, ⌘K im Fenster) – ohne Cloud und ohne Netz. Dazu kommen Schnellerfassung, Vorplanung und ein Prompt-Generator für Claude. Die Notizen bleiben gewöhnliche Markdown-Dateien. Die App schreibt nur nach einem Klick, legt dabei nur neue Dateien an (Ausnahmen: ihre eigenen Planungen, das Zurückholen aus einer Sicherung, die Zeile der Wiedervorlage, das Abhaken von Aufgaben und eingearbeitete Einträge; vorher sichert sie jeweils) und löscht nie etwas.
+Lokale Second-Brain-App für Markdown-Tresore auf dem Mac. Sie liest einen Ordner mit Notizen ein, zeigt sie mit Tabellen, Bildern, Verweisen und Rückverweisen an und findet sie über eine Stichwortsuche (⌥⌘K von überall, ⌘K im Fenster) – ohne Cloud und ohne Netz. Dazu kommen Schnellerfassung, Vorplanung und ein Prompt-Generator für Claude. Die Notizen bleiben gewöhnliche Markdown-Dateien. Die App schreibt nur nach einem Klick, legt dabei nur neue Dateien an (Ausnahmen: ihre eigenen Planungen, das Zurückholen aus einer Sicherung, die Zeile der Wiedervorlage, das Abhaken von Aufgaben und eingearbeitete Einträge; vorher sichert sie jeweils). Gelöscht wird nur, was du in der Löschliste bestätigst, und nur in den macOS-Papierkorb.
 
 Voraussetzung: Mac mit Apple-Chip (M1 oder neuer), macOS 14 oder neuer.
 
@@ -59,7 +59,7 @@ Unter **Einstellungen → Tresor → Ordner für die App** legst du fest, wohin 
 - nur neue Dateien; eine vorhandene Datei gleichen Namens bekommt nie neuen Inhalt, die neue Datei heißt dann „… 2“;
 - überschrieben werden nur Planungen der App (`typ: vorplanung` im Kopf) und nur, wenn die Datei seit dem Laden unverändert ist. Sonst erscheint ein Hinweis, dass die Datei außerhalb der App geändert wurde, mit der Wahl, die eigene Fassung als Kopie zu speichern oder neu zu laden;
 - seit 0.5/0.6 ändert die App vorhandene Notizen auch an genau festgelegten Stellen: Zeile der Wiedervorlage, Kästchen einer Aufgabe, übernommener Eintrag. Immer erst nach einem Klick, nur wenn die Datei seit dem Anzeigen unverändert ist, und mit Sicherung vorher;
-- gelöscht wird nie etwas.
+- gelöscht wird nur, was du vorgemerkt und in der Löschliste bestätigt hast, und nur in den macOS-Papierkorb, mit Sicherung vorher (ab 0.8).
 
 **Schnellerfassung** (⌥⌘J oder „Erfassen“ in der Seitenleiste): kleines Fenster, Text tippen, Screenshots mit ⌘V einfügen, ⌘↩ legt ab. Es entsteht `<Posteingang>/<JJJJ-MM-TT HHMM> <erste Wörter>.md`, Bilder im Ordner `…-bilder` daneben.
 
@@ -135,6 +135,20 @@ Die App ändert in Paperless nichts und lädt nichts hoch. Ist der Server nicht 
 **Kalender (nur lesen)**: Unter **Einstellungen → Kalender** einschalten und „Zugriff erlauben“; macOS fragt einmal nach. Danach zeigt die Tagesnotiz (Name `JJJJ-MM-TT.md`) oben die Termine des Tages, „Als Liste einfügen“ hängt sie als `- HH:MM Titel` an (vorher gesichert). ⌘K zeigt nach den Notizen eine Gruppe „Termine“ (30 Tage zurück bis 90 Tage voraus). Die App liest nur Titel, Zeit, Ort und Kalender, nie Teilnehmer oder Notizen, und ändert nichts im Kalender. Die Termine liegen nur im Arbeitsspeicher. Ohne Erlaubnis bleibt alles wie bisher; ändern unter *Systemeinstellungen → Datenschutz & Sicherheit → Kalender*. Weil die App nicht bei Apple signiert ist, fragt macOS nach einem Update vermutlich erneut.
 
 **Neue Kürzel**: ⌥⌘M Kommentieren, ⌘↩ Kommentar speichern. *Gehe zu → Pflege* und *Gehe zu → Kommentare*.
+
+## Löschliste, Einrichtungs-Prompt, Sternenhimmel (ab 0.8)
+
+**Zum Löschen vormerken**: Im Notizkopf „Zum Löschen vormerken“, mit ⌥⌘⌫, per Rechtsklick im Baum, über ⌘K oder auf der Seite Pflege (leere Notizen und Notizen ohne Rückverweis, auch „Alle vormerken“). Vormerken ändert nichts an der Notiz; die Vormerkung liegt wie die Favoriten in den App-Daten. Vorgemerkte Notizen zeigen ein Band im Notizkopf und erscheinen in der Wolke blass mit Kreuz.
+
+**Löschliste** (Seitenleiste „Zum Löschen“ oder *Gehe zu → Löschliste*): Tabelle mit Titel, Ordner, Größe, Änderungsdatum und Zahl der Verweise hierher. „Ausgewählte löschen …“ zeigt vorher ein Fenster mit allen Namen, auf Wunsch mit Anhängen, die nur diese Notizen nutzen. Erst „In den Papierkorb“ löscht: Die App legt eine Sicherung an („Vor dem Löschen“) und legt die Dateien über macOS in den Papierkorb. Wurde eine Datei seit dem Anzeigen geändert, bleibt sie liegen. Fünf Minuten lang bietet die App „Zurücknehmen“ an; danach holst du Dateien aus dem Papierkorb oder unter **Sicherungen** zurück. Liegt der Tresor in iCloud Drive, löscht macOS die Datei auch auf deinen anderen Geräten. Löschen geht nur in der Mac-App.
+
+**Einrichtungs-Prompt** (*Einstellungen → Tresor*, nach dem Einrichtungs-Assistenten oder ⌘K „Einrichtungs-Prompt“): Die App beschreibt Ordnerstruktur, Kopf-Felder, häufige Schlagwörter und vorhandene Regeln (CLAUDE.md, AGENTS.md) ohne Notiztexte und baut daraus einen Auftrag für Claude: Struktur ansehen, Anweisungen und Arbeitsordner vorschlagen, nichts anlegen ohne deine Bestätigung je Punkt. Zwei Arten: Erst-Einrichtung und Nachjustieren. Der Text ist vor dem Kopieren bearbeitbar; „In Claude Code öffnen“ übergibt ihn wie die Vorplanung ans Terminal (mit Sicherung vorher).
+
+**Sternenhimmel**: Die Sterne im Überblick füllen jetzt jeden Bildschirm, auch breite Monitore und beim Herauszoomen. Unter *Profil & Darstellung* wählst du wenige, normal oder viele Sterne und schaltest die gelegentliche Sternschnuppe ab.
+
+**Hilfe**: neuer Abschnitt „Was ist ein Second Brain?“, ausführlicher Abschnitt zum Prompt-Generator, Glossar mit Sprungzeile. „?“ neben Löschliste, Vorplanung und Einrichtungs-Prompt springt an die passende Stelle.
+
+**Neue Kürzel**: ⌥⌘⌫ Zum Löschen vormerken (auch *Bearbeiten → Zum Löschen vormerken*), *Gehe zu → Löschliste*.
 
 ## Hilfe
 

@@ -15,7 +15,7 @@ Danke, dass du The Brain 2.0 besser machen willst! *English version below.*
 
 Änderungen sollten zu diesen Grundsätzen passen:
 
-1. **Markdown ist die einzige Wahrheit.** Landkarte, Suche und Überblick sind abgeleitet und jederzeit neu erzeugbar. Die App schreibt nur nach einem Klick, sichert vorher und löscht nie etwas.
+1. **Markdown ist die einzige Wahrheit.** Landkarte, Suche und Überblick sind abgeleitet und jederzeit neu erzeugbar. Die App schreibt nur nach einem Klick und sichert vorher. Gelöscht wird nur, was in der Löschliste bestätigt ist, und nur in den macOS-Papierkorb.
 2. **Lokal.** Keine Cloud, kein Konto, kein Abo. Alles läuft auf dem Mac.
 3. **Externe Dienste nur lesen.** Paperless, Kalender usw. werden gelesen, nie geändert. Senden an andere Dienste ist bewusst nicht vorgesehen.
 4. **Der Mensch entscheidet, die KI liefert.** KI-Vorschläge erscheinen als Vorher/Nachher und werden erst nach Freigabe übernommen.

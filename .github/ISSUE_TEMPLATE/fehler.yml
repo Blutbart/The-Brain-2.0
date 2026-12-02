@@ -14,7 +14,7 @@ body:
     attributes:
       label: App-Version / App version
       description: Menü *The Brain 2.0 → Über The Brain 2.0* / menu *The Brain 2.0 → About*
-      placeholder: z. B. / e.g. 0.7.1
+      placeholder: z. B. / e.g. 0.8.0
     validations:
       required: true
   - type: input

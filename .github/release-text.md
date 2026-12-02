@@ -15,7 +15,7 @@ Lokale Second-Brain-App für Markdown-Notizen auf dem Mac. Voraussetzung: Mac mi
 
    Danach startet die App normal. Nach einem Update kann die Warnung einmal wieder erscheinen.
 
-Ein Update ersetzt nur die App. Notizen, Einstellungen und Sicherungen bleiben erhalten.
+Ein Update ersetzt nur die App. Notizen, Einstellungen und Sicherungen bleiben erhalten. Was neu ist, steht in der App unter *Hilfe* (⌘?) und in der README.
 
 ## English
 
@@ -31,6 +31,6 @@ Local second-brain app for Markdown notes on the Mac. Requires a Mac with Apple 
 
    After that the app opens normally. The warning may appear once more after an update.
 
-Updating only replaces the app. Your notes, settings and backups stay where they are.
+Updating only replaces the app. Your notes, settings and backups stay where they are. See the README for what is new.
 
 ---

@@ -32,4 +32,4 @@ body:
     id: app_version
     attributes:
       label: App-Version / App version
-      placeholder: z. B. / e.g. 0.7.1
+      placeholder: z. B. / e.g. 0.8.0
