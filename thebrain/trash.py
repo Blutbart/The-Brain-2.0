@@ -1,0 +1,253 @@
+"""Löschliste (Stufe 8a): vorgemerkte Notizen nach Bestätigung in den Papierkorb von macOS.
+
+Regeln:
+- nur Notizen, die in den App-Daten zum Löschen vorgemerkt sind (ui-state.json, trash_marks)
+- nur Dateien mit dem Fingerabdruck aus der Vorschau (sonst „inzwischen geändert“, übersprungen)
+- Anhänge nur auf Wunsch und nur, wenn keine andere Notiz sie einbindet oder auf sie verweist
+- vorher eine Sicherung „Vor dem Löschen“; misslingt sie, wird nichts entfernt
+- entfernt wird nur über vaultwrite.move_to_trash (Papierkorb über die Hülle), nie endgültig
+- 5 Minuten lang lässt sich das Löschen zurücknehmen (Dateien werden exklusiv neu angelegt)
+"""
+import json
+import os
+import re
+import secrets
+import subprocess
+import threading
+from pathlib import Path
+
+from . import backup, config, state, vaultwrite
+from .note import parse_note
+from .store import backlinks, load_link_index, note_meta
+
+REASON = "Vor dem Löschen"
+UNDO_SECONDS = 300
+HELPER_TIMEOUT = 30
+_MDLINK = re.compile(r"\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+_UNDO: dict = {}             # Kennung -> {vault, backup, files, ids, at}; nur im Speicher, nur 5 Minuten
+_UNDO_LOCK = threading.Lock()
+
+
+class TrashError(Exception):
+    """Löschen bzw. Zurücknehmen geht nicht (keine Hülle, abgelaufen, …)."""
+
+
+# --- Hülle ------------------------------------------------------------------------------------
+def run_helper(cmd: list, path: str):
+    """Ruft die Hülle mit „--trash <Datei>“ auf. Antwort: (ok, Meldung)."""
+    try:
+        r = subprocess.run(cmd + ["--trash", path], capture_output=True, timeout=HELPER_TIMEOUT, check=False)
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, f"Papierkorb nicht erreichbar: {e}"
+    try:
+        data = json.loads(r.stdout.decode("utf-8", errors="replace") or "{}")
+    except ValueError:
+        data = {}
+    if r.returncode == 0 and data.get("ok") is True:
+        return True, ""
+    return False, str(data.get("error") or "Papierkorb hat die Datei nicht angenommen.")[:300]
+
+
+def helper_runner(env=None):
+    """Runner über die Hülle, wenn THEBRAIN_TRASH_HELPER auf ein ausführbares Programm zeigt; sonst None."""
+    env = os.environ if env is None else env
+    helper = env.get("THEBRAIN_TRASH_HELPER", "")
+    if not helper or not os.path.isabs(helper) or not os.access(helper, os.X_OK):
+        return None
+    return lambda path: run_helper([helper], path)
+
+
+# --- Vorschau ---------------------------------------------------------------------------------
+def _db(home, vid: str) -> Path:
+    return Path(home) / "vaults" / vid / "index.sqlite"
+
+
+def _all_notes(db: Path) -> list:
+    import sqlite3
+    if not db.is_file():
+        return []
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    try:
+        return con.execute("SELECT id, path, title, size, mtime FROM notes ORDER BY id").fetchall()
+    finally:
+        con.close()
+
+
+def _asset_refs(root: Path, v, rel: str, nid: str, index) -> set:
+    """Anhänge, auf die eine Notiz verweist (eingebunden, als Wikilink oder Markdown-Verweis)."""
+    p = root / rel
+    try:
+        raw = p.read_bytes()
+    except OSError:
+        return set()
+    note = parse_note(rel, raw, v.title_keys, v.tag_keys, review_key=v.review_field)
+    targets = list(note.embeds) + [link.target for link in note.links]
+    text = raw.decode("utf-8", errors="replace")
+    targets += [m.group(1) for m in _MDLINK.finditer(text) if "://" not in m.group(1)]
+    out = set()
+    for t in targets:
+        from urllib.parse import unquote
+        a = index.resolve_asset(nid, unquote(t).split("#", 1)[0])
+        if a:
+            out.add(a)
+    return out
+
+
+def _fp(root: Path, rel: str) -> str:
+    try:
+        p = vaultwrite.target(root, rel)
+        return vaultwrite.fingerprint(p) if p.is_file() and not p.is_symlink() else ""
+    except (OSError, ValueError):
+        return ""
+
+
+def _exclusive_assets(root: Path, v, db: Path, chosen: set, rows: list) -> list:
+    """Anhänge, die nur in den gewählten Notizen vorkommen (sonst in keiner Notiz)."""
+    index = load_link_index(db)
+    mine, others = set(), set()
+    for nid, rel, *_ in rows:
+        refs = _asset_refs(root, v, rel, nid, index)
+        (mine if nid in chosen else others).update(refs)
+    return sorted(mine - others)
+
+
+def candidates(home, vid: str, ids) -> dict:
+    """Spalten der Löschliste: Titel, Ordner, Größe, Änderungszeit, Zahl der Notizen, die hierher verweisen,
+    Fingerabdruck; dazu die Anhänge, die nur in diesen Notizen vorkommen."""
+    v = config.get_vault(home, vid)
+    root, db = Path(v.path), _db(home, vid)
+    rows = _all_notes(db)
+    by_id = {r[0]: r for r in rows}
+    chosen = [i for i in dict.fromkeys(ids) if isinstance(i, str) and i in by_id]
+    chosen_set = set(chosen)
+    notes, dangling = [], 0
+    for nid in chosen:
+        _, rel, title, size, mtime = by_id[nid]
+        refs = [b["id"] for b in backlinks(db, nid)]
+        outside = [r for r in refs if r not in chosen_set]
+        dangling += len(outside)
+        notes.append({"id": nid, "path": rel, "title": title, "folder": os.path.dirname(rel), "size": size or 0,
+                      "mtime": mtime or 0, "incoming": len(refs), "incoming_outside": len(outside),
+                      "fp": _fp(root, rel)})
+    attachments = []
+    for a in (_exclusive_assets(root, v, db, chosen_set, rows) if chosen else []):
+        fp = _fp(root, a)
+        if fp:
+            try:
+                size = (root / a).stat().st_size
+            except OSError:
+                size = 0
+            attachments.append({"path": a, "size": size, "fp": fp})
+    return {"notes": notes, "attachments": attachments, "dangling": dangling,
+            "total_size": sum(n["size"] for n in notes), "missing": [i for i in ids if i not in by_id]}
+
+
+# --- Löschen ----------------------------------------------------------------------------------
+def remove(home, vid: str, ids, with_attachments: bool, expected: dict, runner, clock, now) -> dict:
+    """Legt die bestätigten Notizen (und auf Wunsch ihre Anhänge) in den Papierkorb. Ergebnis je Datei:
+    deleted, changed, missing, unmarked, error. clock: Uhr für die Sicherung, now: Sekunden fürs Zurücknehmen."""
+    if runner is None:
+        raise TrashError("In den Papierkorb geht es nur in der Mac-App.")
+    v = config.get_vault(home, vid)
+    root, db = Path(v.path), _db(home, vid)
+    marks = set(state.load_state(home)["trash_marks"].get(vid, []))
+    expected = expected if isinstance(expected, dict) else {}
+    results, todo, keep_ids = [], [], []
+    for nid in dict.fromkeys(ids):
+        meta = note_meta(db, nid)
+        rel = meta["path"] if meta else nid
+        if nid not in marks:
+            results.append({"id": nid, "path": rel, "kind": "note", "status": "unmarked",
+                            "message": "Nicht zum Löschen vorgemerkt."})
+            continue
+        if meta is None or not _fp(root, rel):
+            results.append({"id": nid, "path": rel, "kind": "note", "status": "missing", "message": "Gibt es nicht mehr."})
+            continue
+        if expected.get(rel) != _fp(root, rel):
+            results.append({"id": nid, "path": rel, "kind": "note", "status": "changed",
+                            "message": "Inzwischen geändert, übersprungen."})
+            continue
+        todo.append({"id": nid, "path": rel, "kind": "note", "fp": expected[rel]})
+        keep_ids.append(nid)
+    if todo and with_attachments:
+        for a in _exclusive_assets(root, v, db, set(keep_ids), _all_notes(db)):
+            if a not in expected:
+                continue  # nicht in der bestätigten Vorschau
+            if expected[a] != _fp(root, a):
+                results.append({"id": "", "path": a, "kind": "attachment", "status": "changed",
+                                "message": "Inzwischen geändert, übersprungen."})
+                continue
+            todo.append({"id": "", "path": a, "kind": "attachment", "fp": expected[a]})
+    if not todo:
+        return {"results": results, "deleted": 0, "backup": "", "undo": "", "undo_seconds": UNDO_SECONDS}
+    info = backup.create_files(home, vid, root, [t["path"] for t in todo], REASON, clock)  # Fehler: nichts entfernt
+    saved = {f["path"] for f in info["files"]}
+    protected = (v.comment_dir, v.catalog_path or "")
+    done, done_ids = [], []
+    for t in todo:
+        item = {"id": t["id"], "path": t["path"], "kind": t["kind"]}
+        if t["path"] not in saved:
+            results.append({**item, "status": "error", "message": "Keine Sicherung, nicht gelöscht."})
+            continue
+        try:
+            vaultwrite.move_to_trash(root, t["path"], t["fp"], runner, protected=protected)
+        except vaultwrite.WriteConflict:
+            results.append({**item, "status": "changed", "message": "Inzwischen geändert, übersprungen."})
+            continue
+        except FileNotFoundError:
+            results.append({**item, "status": "missing", "message": "Gibt es nicht mehr."})
+            continue
+        except (OSError, ValueError) as e:
+            results.append({**item, "status": "error", "message": str(e)[:300]})
+            continue
+        results.append({**item, "status": "deleted", "message": ""})
+        done.append(t["path"])
+        if t["id"]:
+            done_ids.append(t["id"])
+    if done_ids:
+        state.unmark_trash(home, vid, done_ids)
+    token = ""
+    if done:
+        token = secrets.token_urlsafe(16)
+        with _UNDO_LOCK:
+            for k in [k for k, e in _UNDO.items() if not 0 <= now() - e["at"] <= UNDO_SECONDS]:
+                _UNDO.pop(k, None)
+            _UNDO[token] = {"vault": vid, "backup": info["id"], "files": done, "ids": done_ids, "at": now()}
+    return {"results": results, "deleted": len(done), "backup": info["id"], "undo": token,
+            "undo_seconds": UNDO_SECONDS}
+
+
+def undo(home, vid: str, token: str, now) -> dict:
+    """Nimmt ein Löschen zurück (höchstens 5 Minuten danach). Legt die Dateien aus der Sicherung nur wieder an,
+    wenn der Pfad frei ist; vorhandene Dateien werden nie überschrieben."""
+    with _UNDO_LOCK:
+        entry = _UNDO.get(token) if isinstance(token, str) else None
+        if entry is None or entry["vault"] != vid:
+            raise TrashError("Zurücknehmen geht nicht mehr. Die Dateien liegen im Papierkorb und unter Sicherungen.")
+        if not 0 <= now() - entry["at"] <= UNDO_SECONDS:
+            _UNDO.pop(token, None)
+            raise TrashError("Die 5 Minuten sind vorbei. Die Dateien liegen im Papierkorb und unter Sicherungen.")
+        _UNDO.pop(token, None)
+    v = config.get_vault(home, vid)
+    root = Path(v.path)
+    data = backup.info(home, vid, entry["backup"])
+    results = []
+    for rel in entry["files"]:
+        try:
+            raw = backup._saved_bytes(home, vid, entry["backup"], backup._entry(data, rel))
+            vaultwrite.create_file(root, rel, raw)
+        except FileExistsError:
+            results.append({"path": rel, "status": "taken", "message": "Der Platz ist schon belegt, nicht angelegt."})
+            continue
+        except (OSError, ValueError, KeyError) as e:
+            results.append({"path": rel, "status": "error", "message": str(e)[:300]})
+            continue
+        results.append({"path": rel, "status": "restored", "message": ""})
+    restored = {r["path"] for r in results if r["status"] == "restored"}
+    back_ids = [nid for nid in entry["ids"] if any(r == nid + ".md" or r.startswith(nid + ".") for r in restored)]
+    if back_ids:
+        st = state.load_state(home)
+        marks = st["trash_marks"].get(vid, [])
+        st["trash_marks"][vid] = marks + [i for i in back_ids if i not in marks]
+        state.save_state(home, st)
+    return {"results": results, "restored": len(restored), "backup": entry["backup"]}

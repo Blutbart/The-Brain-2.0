@@ -4,7 +4,8 @@ Regeln:
 - nur Pfade innerhalb des Tresors, ohne „..“, ohne Symlinks auf dem Weg
 - neue Dateien werden exklusiv angelegt (eine vorhandene Datei wird nie überschrieben)
 - Ersetzen nur mit Fingerabdruck: die Datei muss seit dem Lesen unverändert sein
-- gelöscht wird nie etwas
+- gelöscht wird nur, was in der Löschliste bestätigt ist, und nur in den Papierkorb von macOS (über die Hülle),
+  vorher legt die App eine Sicherung an (Stufe 8a). Endgültig gelöscht wird nie etwas.
 """
 import hashlib
 import os
@@ -333,3 +334,38 @@ def write_comment_file(root: Path, comment_dir: str, rel: str, data: bytes, expe
     if not is_comment_file(p.read_bytes()):
         raise ValueError("Die Datei ist keine Kommentar-Datei (im Kopf fehlt „typ: kommentare“).")
     return replace_file(root, rel, data, expected)
+
+
+TRASH_EXT = (".md", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic", ".pdf")  # Notizen und Anhänge
+
+
+def move_to_trash(root: Path, rel: str, expected: str, helper, protected=()) -> None:
+    """Legt eine Datei des Tresors in den Papierkorb von macOS (Stufe 8a). Nur nach Bestätigung in der Löschliste.
+
+    helper(Pfad) -> (ok, Meldung) ist die Mac-Hülle („--trash“). Nur Dateien (keine Ordner, keine Verknüpfungen),
+    nur Notizen und Anhänge, nichts in versteckten Ordnern oder in protected (Kommentar-Ordner, Katalog).
+    Die Datei muss den erwarteten Fingerabdruck haben. Endgültig gelöscht wird hier nie etwas.
+    """
+    rel = check_rel(rel)
+    if any(part.startswith(".") for part in rel.split("/")):
+        raise ValueError(f"„{rel}“ liegt in einem versteckten Ordner und wird nicht gelöscht.")
+    for prot in protected:
+        prot = (prot or "").strip("/")
+        if prot and (rel == prot or rel.startswith(prot + "/")):
+            raise ValueError(f"„{rel}“ gehört der App und wird nicht gelöscht.")
+    if not rel.lower().endswith(TRASH_EXT):
+        raise ValueError(f"„{rel}“ ist weder Notiz noch Anhang.")
+    p = _walk(root, rel, create=False)
+    if p.is_symlink():
+        raise ValueError(f"„{rel}“ ist eine Verknüpfung und wird nicht gelöscht.")
+    if not p.is_file():
+        raise FileNotFoundError(f"„{rel}“ gibt es nicht (mehr).")
+    if fingerprint(p) != expected:
+        raise WriteConflict(f"„{rel}“ wurde inzwischen geändert.")
+    if helper is None:
+        raise ValueError("In den Papierkorb geht es nur in der Mac-App.")
+    ok, msg = helper(str(p))
+    if not ok:
+        raise OSError(msg or "Der Papierkorb hat die Datei nicht angenommen.")
+    if p.exists() or p.is_symlink():
+        raise OSError(f"„{rel}“ liegt noch am alten Ort.")

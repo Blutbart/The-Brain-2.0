@@ -257,3 +257,26 @@ class CommentFileTests(unittest.TestCase):
         fp2 = vw.write_comment_file(self.root, "Kommentare", "Kommentare/sub/a.md", self.DATA + b"neu\n", fp)
         self.assertNotEqual(fp, fp2)
         self.assertTrue((self.root / "Kommentare/sub/a.md").read_bytes().endswith(b"neu\n"))
+
+
+class MoveToTrashBasics(unittest.TestCase):
+    def test_move_to_trash_uses_helper_only(self):
+        import tempfile
+        from pathlib import Path
+        from thebrain import vaultwrite as vw
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            (root / "a.md").write_text("x", encoding="utf-8")
+            seen = []
+
+            def helper(p):
+                seen.append(p)
+                Path(p).rename(root.parent / (Path(t).name + "-weg.md"))
+                return True, ""
+            with self.assertRaises(ValueError):
+                vw.move_to_trash(root, "a.md", vw.fingerprint(root / "a.md"), None)
+            self.assertTrue((root / "a.md").exists())
+            vw.move_to_trash(root, "a.md", vw.fingerprint(root / "a.md"), helper)
+            self.assertEqual(seen, [str(root / "a.md")])
+            self.assertFalse((root / "a.md").exists())
+            (root.parent / (Path(t).name + "-weg.md")).rename(root / "b.md")

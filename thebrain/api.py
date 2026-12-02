@@ -1498,6 +1498,70 @@ def _task_set(home, vault_id: str, body, clock, done: bool) -> dict:
     return {"fp": fp, "line": body["line"], "backup": b["id"], "path": meta["path"]}
 
 
+# --- Stufe 8a: Löschliste (Papierkorb über die Hülle) -------------------------------------------
+TRASH_RUNNER = "auto"  # für Tests ersetzbar; "auto" = Hülle aus THEBRAIN_TRASH_HELPER, None = keine Hülle
+
+
+def _trash_runner():
+    from . import trash
+    return trash.helper_runner() if TRASH_RUNNER == "auto" else TRASH_RUNNER
+
+
+def _trash_ids(body) -> list:
+    ids = body.get("ids") if isinstance(body, dict) else None
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or len(ids) > 500:
+        raise ApiError(400, "Ungültige Anfrage.")
+    return [_nfc(i) for i in ids]
+
+
+def trash_preview(home, vault_id: str, body) -> dict:
+    """Spalten der Löschliste und Anhänge, die nur in diesen Notizen vorkommen. Ändert nichts."""
+    from . import trash
+    _vault(home, vault_id)
+    _require_index(home, vault_id)
+    res = trash.candidates(home, vault_id, _trash_ids(body))
+    res["available"] = _trash_runner() is not None
+    return res
+
+
+def trash_remove(home, vault_id: str, body, clock=None, now=None) -> dict:
+    """Body: {"ids": [...], "with_attachments": bool, "expected": {Pfad: Fingerabdruck}} aus der bestätigten
+    Vorschau. Vorher Sicherung, dann Papierkorb über die Hülle, danach neu einlesen."""
+    from . import backup, trash
+    ids = _trash_ids(body)
+    if not isinstance(body.get("with_attachments", False), bool) or not isinstance(body.get("expected", {}), dict):
+        raise ApiError(400, "Ungültige Anfrage.")
+    _vault(home, vault_id)
+    _require_index(home, vault_id)
+    try:
+        res = trash.remove(home, vault_id, ids, body.get("with_attachments", False), body.get("expected", {}),
+                           _trash_runner(), clock or _clock(), now or time.monotonic)
+    except trash.TrashError as e:
+        raise ApiError(409, str(e)) from None
+    except backup.BackupTooLarge:
+        raise ApiError(409, "Sicherung zu groß, nichts gelöscht.") from None
+    except (OSError, ValueError) as e:
+        raise ApiError(500, f"Sicherung fehlgeschlagen, nichts gelöscht: {e}") from None
+    if res["deleted"]:
+        reindex(home, vault_id, force=True)
+    return res
+
+
+def trash_undo(home, vault_id: str, body, now=None) -> dict:
+    """Body: {"token": …}. Legt die gelöschten Dateien aus der Sicherung wieder an (nur, wenn der Pfad frei ist)."""
+    from . import trash
+    if not isinstance(body, dict) or not isinstance(body.get("token"), str):
+        raise ApiError(400, "Ungültige Anfrage.")
+    _vault(home, vault_id)
+    try:
+        res = trash.undo(home, vault_id, body["token"], now or time.monotonic)
+    except trash.TrashError as e:
+        raise ApiError(410, str(e)) from None
+    if res["restored"]:
+        reindex(home, vault_id, force=True)
+    return res
+
+
 # --- K7: passende Zielnotiz für eine Notiz im Posteingang (ohne KI) ------------------------------
 SUGGEST_MAX = 3
 SUGGEST_TEXT_MAX = 10_000

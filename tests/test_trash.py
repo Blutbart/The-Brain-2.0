@@ -1,0 +1,283 @@
+"""Stufe 8a: Löschliste – vorgemerkte Notizen nach Bestätigung in den Papierkorb (mit Sicherung, Zurücknehmen)."""
+import inspect
+import os
+import re
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+from thebrain import api, backup, config, state, trash, vaultwrite
+from tests.helpers import make_vault
+
+FAKE = str(Path(__file__).resolve().parent / "fake_trash.py")
+FIXED = lambda: datetime(2026, 1, 15, 10, 30, 0)  # feste Uhr für Sicherungen
+
+
+class Clock:
+    def __init__(self, t=1000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+class TrashBase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.home = base / "home"
+        self.bin = base / "papierkorb"
+        self.root = make_vault(base / "T", {
+            "A/Weg.md": "# Weg\n\n![[nur-hier.png]] ![[geteilt.png]]\n",
+            "A/Zwei.md": "# Zwei\n\nText\n",
+            "B/Bleibt.md": "# Bleibt\n\n[[Weg]] und ![[geteilt.png]]\n",
+            "B/Ohne.md": "# Ohne\n",
+            "A/nur-hier.png": b"\x89PNG-a",
+            "A/geteilt.png": b"\x89PNG-b",
+            "Kommentare/Weg.md": "---\ntyp: kommentare\n---\n",
+        })
+        self.vid = config.add_vault(self.home, self.root).id
+        api.reindex(self.home, self.vid, force=True)
+        os.environ["FAKE_TRASH_DIR"] = str(self.bin)
+        os.environ.pop("FAKE_TRASH_FAIL", None)
+        self.runner = trash.helper_runner({"THEBRAIN_TRASH_HELPER": FAKE})
+        trash._UNDO.clear()
+
+    def tearDown(self):
+        os.environ.pop("FAKE_TRASH_DIR", None)
+        os.environ.pop("FAKE_TRASH_FAIL", None)
+        self.tmp.cleanup()
+
+    def mark(self, *ids):
+        state.save_state(self.home, {"trash_marks": {self.vid: list(ids)}})
+
+    def preview(self, *ids):
+        return trash.candidates(self.home, self.vid, list(ids))
+
+    def expected(self, prev, attachments=False):
+        exp = {n["path"]: n["fp"] for n in prev["notes"]}
+        if attachments:
+            exp.update({a["path"]: a["fp"] for a in prev["attachments"]})
+        return exp
+
+    def remove(self, ids, attachments=False, expected=None, runner="default", clock=None):
+        prev = self.preview(*ids)
+        return trash.remove(self.home, self.vid, list(ids), attachments,
+                            self.expected(prev, attachments) if expected is None else expected,
+                            self.runner if runner == "default" else runner, FIXED, clock or Clock())
+
+
+class CandidateTests(TrashBase):
+    def test_candidates_columns_and_incoming(self):
+        prev = self.preview("A/Weg", "A/Zwei")
+        notes = {n["id"]: n for n in prev["notes"]}
+        self.assertEqual(notes["A/Weg"]["incoming"], 1)  # B/Bleibt verweist darauf
+        self.assertEqual(notes["A/Zwei"]["incoming"], 0)
+        self.assertEqual(notes["A/Weg"]["folder"], "A")
+        self.assertEqual(notes["A/Weg"]["size"], len((self.root / "A/Weg.md").read_bytes()))
+        self.assertIn("mtime", notes["A/Weg"])
+        self.assertEqual(prev["dangling"], 1)
+        self.assertEqual(prev["total_size"], sum(n["size"] for n in prev["notes"]))
+
+    def test_attachments_only_when_exclusive(self):
+        prev = self.preview("A/Weg")
+        self.assertEqual([a["path"] for a in prev["attachments"]], ["A/nur-hier.png"])  # geteilt.png nicht
+        # werden beide Notizen gewählt, die geteilt.png einbinden, ist auch geteilt.png nur hier
+        prev = self.preview("A/Weg", "B/Bleibt")
+        self.assertEqual([a["path"] for a in prev["attachments"]], ["A/geteilt.png", "A/nur-hier.png"])
+
+
+class RemoveTests(TrashBase):
+    def test_remove_backs_up_first(self):
+        self.mark("A/Weg")
+        r = self.remove(["A/Weg"])
+        self.assertEqual([x["status"] for x in r["results"]], ["deleted"])
+        self.assertFalse((self.root / "A/Weg.md").exists())
+        self.assertTrue((self.bin / "Weg.md").exists())  # im Papierkorb, nicht weg
+        info = backup.info(self.home, self.vid, r["backup"])
+        self.assertEqual(info["reason"], trash.REASON)
+        self.assertEqual([f["path"] for f in info["files"]], ["A/Weg.md"])
+        self.assertTrue((self.root / "A/nur-hier.png").exists())  # Anhänge nur auf Wunsch
+
+    def test_backup_failure_removes_nothing(self):
+        self.mark("A/Weg")
+        orig = backup.create_files
+        backup.create_files = lambda *a, **k: (_ for _ in ()).throw(OSError("voll"))
+        try:
+            with self.assertRaises(OSError):
+                self.remove(["A/Weg"])
+        finally:
+            backup.create_files = orig
+        self.assertTrue((self.root / "A/Weg.md").exists())
+
+    def test_remove_skips_changed_fingerprint(self):
+        self.mark("A/Weg", "A/Zwei")
+        prev = self.preview("A/Weg", "A/Zwei")
+        (self.root / "A/Weg.md").write_text("# Weg\n\ngeändert\n", encoding="utf-8")
+        r = trash.remove(self.home, self.vid, ["A/Weg", "A/Zwei"], False, self.expected(prev), self.runner, FIXED, Clock())
+        st = {x["path"]: x["status"] for x in r["results"]}
+        self.assertEqual(st, {"A/Weg.md": "changed", "A/Zwei.md": "deleted"})
+        self.assertTrue((self.root / "A/Weg.md").exists())
+
+    def test_remove_requires_mark(self):
+        self.mark("A/Zwei")
+        r = self.remove(["A/Weg"])
+        self.assertEqual(r["results"][0]["status"], "unmarked")
+        self.assertTrue((self.root / "A/Weg.md").exists())
+        self.assertEqual(r["deleted"], 0)
+        self.assertEqual(r["backup"], "")
+
+    def test_remove_without_confirmation_fp_refused(self):
+        self.mark("A/Weg")
+        r = self.remove(["A/Weg"], expected={})
+        self.assertEqual(r["results"][0]["status"], "changed")
+        self.assertTrue((self.root / "A/Weg.md").exists())
+
+    def test_remove_without_helper_refused(self):
+        self.mark("A/Weg")
+        with self.assertRaises(trash.TrashError):
+            self.remove(["A/Weg"], runner=None)
+        self.assertTrue((self.root / "A/Weg.md").exists())
+        self.assertIsNone(trash.helper_runner({}))
+        self.assertIsNone(trash.helper_runner({"THEBRAIN_TRASH_HELPER": "relativ/pfad"}))
+
+    def test_helper_error_reported(self):
+        self.mark("A/Weg")
+        os.environ["FAKE_TRASH_FAIL"] = "1"
+        r = self.remove(["A/Weg"])
+        self.assertEqual(r["results"][0]["status"], "error")
+        self.assertIn("Papierkorb", r["results"][0]["message"])
+        self.assertTrue((self.root / "A/Weg.md").exists())
+
+    def test_attachments_with_flag(self):
+        self.mark("A/Weg")
+        r = self.remove(["A/Weg"], attachments=True)
+        self.assertFalse((self.root / "A/nur-hier.png").exists())
+        self.assertTrue((self.root / "A/geteilt.png").exists())
+        self.assertIn("A/nur-hier.png", [f["path"] for f in backup.info(self.home, self.vid, r["backup"])["files"]])
+
+    def test_marks_cleared_after_remove(self):
+        self.mark("A/Weg", "A/Zwei", "B/Ohne")
+        self.remove(["A/Weg"])
+        self.assertEqual(state.load_state(self.home)["trash_marks"][self.vid], ["A/Zwei", "B/Ohne"])
+
+    def test_comments_stay(self):
+        self.mark("A/Weg")
+        self.remove(["A/Weg"])
+        self.assertTrue((self.root / "Kommentare/Weg.md").exists())
+        self.assertTrue((self.root / "B/Bleibt.md").read_text(encoding="utf-8").startswith("# Bleibt"))  # unverändert
+
+
+class MoveToTrashTests(TrashBase):
+    def fp(self, rel):
+        return vaultwrite.fingerprint(self.root / rel)
+
+    def test_remove_rejects_outside_vault_symlink_folder(self):
+        outside = Path(self.tmp.name) / "draussen.md"
+        outside.write_text("x", encoding="utf-8")
+        (self.root / "link.md").symlink_to(outside)
+        (self.root / "Ordner").symlink_to(Path(self.tmp.name), target_is_directory=True)
+        for rel in ("../draussen.md", "/etc/passwd", "link.md", "Ordner/draussen.md", "A", "B/"):
+            with self.assertRaises((ValueError, FileNotFoundError), msg=rel):
+                vaultwrite.move_to_trash(self.root, rel, "x", self.runner)
+        self.assertTrue(outside.exists())
+        self.assertTrue((self.root / "A").is_dir())
+
+    def test_remove_rejects_comment_dir(self):
+        rel = "Kommentare/Weg.md"
+        with self.assertRaises(ValueError):
+            vaultwrite.move_to_trash(self.root, rel, self.fp(rel), self.runner, protected=("Kommentare",))
+        self.assertTrue((self.root / rel).exists())
+
+    def test_rejects_hidden_and_other_types(self):
+        make_vault(self.root, {".claude/x.md": "x", "A/daten.json": "{}"})
+        for rel in (".claude/x.md", "A/daten.json"):
+            with self.assertRaises(ValueError, msg=rel):
+                vaultwrite.move_to_trash(self.root, rel, self.fp(rel), self.runner)
+
+    def test_wrong_fingerprint_conflict(self):
+        with self.assertRaises(vaultwrite.WriteConflict):
+            vaultwrite.move_to_trash(self.root, "A/Zwei.md", "falsch", self.runner)
+        self.assertTrue((self.root / "A/Zwei.md").exists())
+
+    def test_helper_must_really_move(self):
+        with self.assertRaises(OSError):  # Hilfsprogramm meldet ok, Datei liegt aber noch da
+            vaultwrite.move_to_trash(self.root, "A/Zwei.md", self.fp("A/Zwei.md"), lambda p: (True, ""))
+        self.assertTrue((self.root / "A/Zwei.md").exists())
+
+    def test_no_unlink_on_vault_files(self):
+        # Es gibt keinen Weg, der eine Tresor-Datei endgültig löscht: nur der Papierkorb über die Hülle
+        bad = re.compile(r"\b(unlink|os\.remove|rmtree|rmdir|shutil\.move)\b")
+        self.assertIsNone(bad.search(inspect.getsource(trash)), "trash.py")
+        self.assertIsNone(bad.search(inspect.getsource(vaultwrite.move_to_trash)), "move_to_trash")
+
+
+class UndoTests(TrashBase):
+    def test_undo_restores_when_free(self):
+        self.mark("A/Weg")
+        clock = Clock()
+        r = self.remove(["A/Weg"], attachments=True, clock=clock)
+        self.assertTrue(r["undo"])
+        clock.t += 299
+        u = trash.undo(self.home, self.vid, r["undo"], clock)
+        self.assertEqual(sorted(x["status"] for x in u["results"]), ["restored", "restored"])
+        self.assertEqual((self.root / "A/Weg.md").read_text(encoding="utf-8").splitlines()[0], "# Weg")
+        self.assertTrue((self.root / "A/nur-hier.png").exists())
+        self.assertEqual(state.load_state(self.home)["trash_marks"][self.vid], ["A/Weg"])  # wieder vorgemerkt
+        with self.assertRaises(trash.TrashError):  # nur einmal
+            trash.undo(self.home, self.vid, r["undo"], clock)
+
+    def test_undo_refuses_when_path_taken(self):
+        self.mark("A/Weg")
+        clock = Clock()
+        r = self.remove(["A/Weg"], clock=clock)
+        (self.root / "A/Weg.md").write_text("neu", encoding="utf-8")
+        u = trash.undo(self.home, self.vid, r["undo"], clock)
+        self.assertEqual(u["results"][0]["status"], "taken")
+        self.assertEqual((self.root / "A/Weg.md").read_text(encoding="utf-8"), "neu")  # nie überschreiben
+
+    def test_undo_expired_fixed_clock(self):
+        self.mark("A/Weg")
+        clock = Clock()
+        r = self.remove(["A/Weg"], clock=clock)
+        clock.t += trash.UNDO_SECONDS + 1
+        with self.assertRaises(trash.TrashError):
+            trash.undo(self.home, self.vid, r["undo"], clock)
+        self.assertFalse((self.root / "A/Weg.md").exists())
+
+    def test_undo_other_vault_refused(self):
+        self.mark("A/Weg")
+        r = self.remove(["A/Weg"])
+        with self.assertRaises(trash.TrashError):
+            trash.undo(self.home, "anderer", r["undo"], Clock())
+
+
+class ApiTrashTests(TrashBase):
+    def test_api_preview_remove_undo(self):
+        self.mark("A/Weg")
+        old = api.TRASH_RUNNER
+        api.TRASH_RUNNER = self.runner
+        try:
+            prev = api.trash_preview(self.home, self.vid, {"ids": ["A/Weg"]})
+            self.assertTrue(prev["available"])
+            r = api.trash_remove(self.home, self.vid, {"ids": ["A/Weg"], "with_attachments": False,
+                                                       "expected": self.expected(prev)}, clock=FIXED)
+            self.assertEqual(r["deleted"], 1)
+            # nach dem Löschen neu eingelesen: die Notiz ist weg
+            self.assertEqual(api.trash_preview(self.home, self.vid, {"ids": ["A/Weg"]})["notes"], [])
+            u = api.trash_undo(self.home, self.vid, {"token": r["undo"]})
+            self.assertEqual(u["restored"], 1)
+            with self.assertRaises(api.ApiError):
+                api.trash_remove(self.home, self.vid, {"ids": "kaputt"})
+            api.TRASH_RUNNER = None
+            self.assertFalse(api.trash_preview(self.home, self.vid, {"ids": ["A/Weg"]})["available"])
+            with self.assertRaises(api.ApiError):
+                api.trash_remove(self.home, self.vid, {"ids": ["A/Weg"], "with_attachments": False, "expected": {}})
+        finally:
+            api.TRASH_RUNNER = old
+
+
+if __name__ == "__main__":
+    unittest.main()

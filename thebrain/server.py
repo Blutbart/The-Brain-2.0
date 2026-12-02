@@ -409,6 +409,12 @@ class Handler(BaseHTTPRequestHandler):
             elif sub == "calendar/append" and m == "POST":
                 res = api.calendar_append(home, vid, q("id"), self._body())
                 return self._json(200, res)
+            elif sub == "trash/preview" and m == "POST":
+                return self._json(200, api.trash_preview(home, vid, self._body()))
+            elif sub == "trash/remove" and m == "POST":
+                return self._json(200, api.trash_remove(home, vid, self._body()))
+            elif sub == "trash/undo" and m == "POST":
+                return self._json(200, api.trash_undo(home, vid, self._body()))
             elif sub == "check" and m == "GET":
                 return self._json(200, api.check_overview(home, vid))
             elif sub == "check/estimate" and m == "POST":
