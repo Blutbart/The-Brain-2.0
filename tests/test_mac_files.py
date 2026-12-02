@@ -28,6 +28,12 @@ class MacFilesTests(unittest.TestCase):
     def test_version_is_0_8_0(self):
         self.assertEqual(thebrain.__version__, "0.8.0")
 
+    def test_swift_trash_falls_back_to_finder(self):
+        # Abnahme 8a: trashItem lehnt manche Dateien in iCloud Drive ab („keine Zugriffsrechte“) -> über den Finder
+        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
+        self.assertIn("NSWorkspace.shared.recycle(", swift)
+        self.assertNotIn("removeItem(", swift.split("private func trashMode", 1)[1].split("let cliArgs", 1)[0])
+
     def test_swift_has_trash_mode(self):
         # Stufe 8a: Papierkorb über FileManager.trashItem, nie endgültig; Menüs für Vormerken und Löschliste
         swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")

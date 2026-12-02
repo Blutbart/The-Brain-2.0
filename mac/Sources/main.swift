@@ -966,12 +966,28 @@ private func trashMode(_ path: String) -> Never {
     if (attrs[.type] as? FileAttributeType) != .typeRegular {
         emitJSON(["ok": false, "error": "Nur einzelne Dateien, keine Ordner oder Verknüpfungen"], 1)
     }
+    let url = URL(fileURLWithPath: path)
     do {
         var result: NSURL?
-        try fm.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: &result)
+        try fm.trashItem(at: url, resultingItemURL: &result)
         emitJSON(["ok": true, "trashed": result?.path ?? ""], 0)
     } catch {
-        emitJSON(["ok": false, "error": "Papierkorb: \(error.localizedDescription)"], 1)
+        // Manche Dateien in iCloud Drive lehnt trashItem ab („keine Zugriffsrechte“). Dann über den Finder,
+        // der auch den Papierkorb von iCloud Drive bedient. Nie endgültig löschen.
+        let first = error.localizedDescription
+        var done = false, moved: URL?, failure: Error?
+        NSWorkspace.shared.recycle([url]) { urls, err in
+            moved = urls[url]; failure = err; done = true
+        }
+        let deadline = Date().addingTimeInterval(20)
+        while !done && Date() < deadline {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.1))
+        }
+        if done && failure == nil && !fm.fileExists(atPath: path) {
+            emitJSON(["ok": true, "trashed": moved?.path ?? "", "via": "finder"], 0)
+        }
+        let second = failure?.localizedDescription ?? (done ? "Datei liegt noch am alten Platz" : "Finder antwortet nicht")
+        emitJSON(["ok": false, "error": "Papierkorb: \(first) Über den Finder: \(second)"], 1)
     }
 }
 
