@@ -9,7 +9,12 @@
   const LIGHT = ["#0b7fb3", "#6d4fd8", "#c42f86", "#b7790a", "#5f8f12", "#0f8f80", "#c8580f", "#2a62d6", "#c93a52", "#1e8f4a", "#8b3fd1", "#a68406"];
   const EL = 1.3, EU = 1.15;          // Nebel längs des Rings und in Richtung Mitte gestreckt (wie layout.py)
   const DUST_MAX = 20000;             // Staubkörner insgesamt
-  const STARS = 1400;
+  // Sternenhimmel: eine Kachel in Bildschirm-Koordinaten, nahtlos wiederholt, füllt jede Fenstergröße
+  const TILE = 1024;                  // Kantenlänge der Kachel in Bildpunkten
+  const STAR_AREA = 2500;             // etwa ein Stern je 2.500 Bildpunkte² (Dichte „normal“)
+  const STAR_DENSITY = { few: 0.5, normal: 1, many: 2 };
+  const STARS_MAX = 4000;             // höchstens so viele Sterne je Bild
+  const STAR_PARALLAX = 0.15;         // Kachel wandert beim Ziehen leicht mit, der Zoom ändert die Sterne nicht
   const FPS = 30;
   const MODES = [["layers", "Schichten"], ["cloud", "Wolke"], ["list", "Liste"]];
   const memory = new Map();           // Tresor -> Ausschnitt, Zoom und Auswahl, für die Sitzung
@@ -154,9 +159,10 @@
         c.lineStar = null; // Sternbild-Linien erst bei Bedarf
       });
       const sr = rng("sterne:" + vid);
-      const stars = new Array(STARS);
-      for (let k = 0; k < STARS; k++) {
-        stars[k] = { x: (sr() - 0.5) * world * 4, y: (sr() - 0.5) * world * 3, a: 0.15 + sr() ** 2 * 0.75, s: 0.4 + sr() ** 3 * 1.4, ph: sr() * 6.3 };
+      const perTile = Math.round(TILE * TILE / STAR_AREA * STAR_DENSITY.many);
+      const stars = new Array(perTile);  // Reihenfolge zufällig, „wenige/normal“ nehmen den Anfang
+      for (let k = 0; k < perTile; k++) {
+        stars[k] = { x: sr() * TILE, y: sr() * TILE, a: 0.15 + sr() ** 2 * 0.75, s: 0.4 + sr() ** 3 * 1.4, ph: sr() * 6.3 };
       }
       return { ...o, out, back, idx, world, center, mid, stars };
     }
@@ -344,6 +350,49 @@
       g.globalCompositeOperation = "source-over";
     }
 
+    // Sterne der Kachel; Anzahl nach Dichte und Fensterfläche, gedeckelt auf STARS_MAX je Bild
+    function starCount(W, H, dens) {
+      const n = Math.round(TILE * TILE / STAR_AREA * (STAR_DENSITY[dens] || 1));
+      const visible = n * W * H / (TILE * TILE);
+      return visible > STARS_MAX ? Math.max(1, Math.floor(n * STARS_MAX / visible)) : n;
+    }
+    function drawStars(d, W, H, mot, t) {
+      const n = Math.min(d.stars.length, starCount(W, H, appearance().stars));
+      const mod = (v) => ((v % TILE) + TILE) % TILE;
+      const ox = mod(st.view.x * STAR_PARALLAX), oy = mod(st.view.y * STAR_PARALLAX);
+      for (let k = 0; k < n; k++) {
+        const s = d.stars[k];
+        const tw = mot ? 0.75 + 0.25 * Math.sin(t * 0.5 + s.ph) : 1;
+        ctx.fillStyle = `rgba(225,232,255,${(s.a * tw).toFixed(3)})`;
+        for (let x = s.x + ox - TILE; x < W + 2; x += TILE) {
+          if (x < -2) continue;
+          for (let y = s.y + oy - TILE; y < H + 2; y += TILE) {
+            if (y < -2) continue;
+            ctx.beginPath(); ctx.arc(x, y, s.s, 0, 7); ctx.fill();
+          }
+        }
+      }
+    }
+    // Sternschnuppe: etwa alle 40–90 Sekunden, Zufall mit festem Startwert, Zeit aus der Bewegungs-Uhr (st.t)
+    function drawShooting(W, H, t) {
+      const sh = st.shoot || (st.shoot = { r: rng("schnuppe:" + vid), at: 0, cur: null });
+      if (!sh.at) sh.at = t + 40 + sh.r() * 50;
+      if (!sh.cur && t >= sh.at) {
+        const ang = (0.15 + sh.r() * 0.35) * Math.PI * (sh.r() < 0.5 ? 1 : -1);
+        sh.cur = { x: W * (0.15 + sh.r() * 0.7), y: H * (0.05 + sh.r() * 0.4), ang, len: 140 + sh.r() * 120, t0: t, dur: 1.1 + sh.r() * 0.6 };
+      }
+      if (!sh.cur) return;
+      const p = (t - sh.cur.t0) / sh.cur.dur;
+      if (p >= 1 || p < 0) { sh.cur = null; sh.at = t + 40 + sh.r() * 50; return; }
+      const c = sh.cur, dist = p * 520, dx = Math.cos(c.ang) * (c.ang > 0 ? 1 : -1), dy = Math.abs(Math.sin(c.ang));
+      const hx = c.x + dx * dist, hy = c.y + dy * dist, tx = hx - dx * c.len, ty = hy - dy * c.len;
+      const alpha = Math.sin(Math.PI * p);
+      const g = ctx.createLinearGradient(tx, ty, hx, hy);
+      g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(1, `rgba(235,242,255,${(0.85 * alpha).toFixed(3)})`);
+      ctx.strokeStyle = g; ctx.lineWidth = 1.6; ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke();
+    }
+
     function draw() {
       if (!st.alive || !st.data || !st.view || st.mode !== "cloud" || !st.W) return;
       const D = isDark(), k = st.view.k, W = st.W, H = st.H, d = st.data, mot = motion();
@@ -353,13 +402,8 @@
       const [cx, cy] = scr(0, 0);
       if (D) {
         ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
-        for (const s of d.stars) {
-          const x = st.view.x + s.x * k * 0.6, y = st.view.y + s.y * k * 0.6;
-          if (x < -2 || y < -2 || x > W + 2 || y > H + 2) continue;
-          const tw = mot ? 0.75 + 0.25 * Math.sin(t * 0.5 + s.ph) : 1;
-          ctx.fillStyle = `rgba(225,232,255,${(s.a * tw).toFixed(3)})`;
-          ctx.beginPath(); ctx.arc(x, y, s.s, 0, 7); ctx.fill();
-        }
+        drawStars(d, W, H, mot, t);
+        if (mot && appearance().shooting) drawShooting(W, H, t);
       } else {
         const bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H));
         bg.addColorStop(0, "#ffffff"); bg.addColorStop(1, "#e6ebf4");

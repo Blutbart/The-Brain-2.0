@@ -24,6 +24,7 @@ APPEARANCE = {
     "glow": ("orange", "blue"),
     "style": ("nebula", "stars"),
     "reading": ("medium", "small", "large"),  # Schriftgröße des Lesetexts
+    "stars": ("normal", "few", "many"),  # Sterndichte im dunklen Himmel der Wolke
 }
 OVERVIEW_MODES = ("cloud", "layers", "list")
 # Knöpfe in der Seitenleiste, die man in den Einstellungen ausblenden kann
@@ -36,6 +37,7 @@ def _appearance(data) -> dict:
     out["motion"] = data["motion"] if isinstance(data.get("motion"), bool) else True
     out["counts"] = data["counts"] if isinstance(data.get("counts"), bool) else False  # Zahlen in der Wolke
     out["random"] = data["random"] if isinstance(data.get("random"), bool) else False  # Knopf „Zufällig“
+    out["shooting"] = data["shooting"] if isinstance(data.get("shooting"), bool) else True  # Sternschnuppe
     hidden = data.get("hidden") if isinstance(data.get("hidden"), list) else []
     out["hidden"] = sorted({h for h in hidden if isinstance(h, str) and h in SIDEBAR_BUTTONS})
     return out

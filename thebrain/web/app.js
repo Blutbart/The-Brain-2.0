@@ -27,7 +27,7 @@
     update: null,        // Hinweis auf neue Version (GitHub), vom Kern höchstens einmal am Tag geprüft
     entry: null,         // Eintrag-Feld der offenen Notiz (entry.js)
   };
-  const APPEARANCE_DEFAULT = { theme: "system", figure: "brain", glow: "orange", style: "nebula", motion: true, counts: false, random: false, reading: "medium", hidden: [] };
+  const APPEARANCE_DEFAULT = { theme: "system", figure: "brain", glow: "orange", style: "nebula", motion: true, counts: false, random: false, reading: "medium", hidden: [], stars: "normal", shooting: true };
   const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
   const mqReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -1677,6 +1677,10 @@
     const readingS = segmented([["small", "Klein"], ["medium", "Mittel"], ["large", "Groß"]], a.reading,
       (v) => setAppearance({ reading: v }), null, "Schriftgröße Lesetext");
     const motionS = segmented([["on", "An"], ["off", "Aus"]], a.motion ? "on" : "off", (v) => setAppearance({ motion: v === "on" }), null, "Bewegung");
+    const starsS = segmented([["few", "Wenige"], ["normal", "Normal"], ["many", "Viele"]], a.stars || "normal",
+      (v) => setAppearance({ stars: v }), null, "Sterne");
+    const shootingS = segmented([["on", "An"], ["off", "Aus"]], a.shooting === false ? "off" : "on",
+      (v) => setAppearance({ shooting: v === "on" }), null, "Sternschnuppe");
 
     setView(el("div", { class: "panel" },
       el("h1", {}, "Einstellungen"),
@@ -1704,6 +1708,10 @@
         el("small", {}, mqReduce.matches
           ? "macOS ist auf „Bewegung reduzieren“ gestellt. Die Wolke bleibt deshalb ruhig."
           : "Sterne funkeln, die Tresor-Wolke leuchtet sanft. Bei „Aus“ zeichnet die Wolke nur nach einer Änderung neu.")),
+      el("div", { class: "field" }, el("span", {}, "Sterne"), starsS.node,
+        el("small", {}, "Wie dicht der Himmel hinter der Wolke im dunklen Modus ist.")),
+      el("div", { class: "field" }, el("span", {}, "Sternschnuppe"), shootingS.node,
+        el("small", {}, "Ab und zu zieht eine Sternschnuppe über den Himmel. Nur bei eingeschalteter Bewegung.")),
       status));
     drawPreviews();
   }

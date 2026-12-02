@@ -237,6 +237,19 @@ class WebAssetTests(unittest.TestCase):
         for v in ("layers", "cloud", "list"):
             self.assertIn(f'"{v}"', js)
 
+    def test_stars_tile_fills_screen(self):
+        # Stufe 8a: Sterne auf einer Kachel in Bildschirm-Koordinaten, nicht mehr in Wolken-Koordinaten
+        js = (WEB / "overview.js").read_text(encoding="utf-8")
+        self.assertIn("TILE = 1024;", js)
+        self.assertIn("STARS_MAX = 4000;", js)
+        self.assertIn("STAR_PARALLAX = 0.15;", js)
+        self.assertNotIn("world * 4", js)
+        self.assertIn("appearance().shooting", js)
+        self.assertIn('rng("schnuppe:"', js)
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        self.assertIn('"Sternschnuppe"', app)
+        self.assertIn('stars: "normal", shooting: true', app)
+
     def test_vault_in_center_figure_only_decoration(self):
         js = (WEB / "overview.js").read_text(encoding="utf-8")
         # Die Mitte der Wolke ist die Tresor-Wolke; die Figur wird dort nicht mehr gezeichnet
