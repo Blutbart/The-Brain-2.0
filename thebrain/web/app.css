@@ -1089,3 +1089,6 @@ mark.find-hit.current { background: var(--c-orange); color: #fff; }
 .tb-modal-box .row { display: flex; gap: 8px; margin-top: 12px; }
 .trash-names { max-height: 220px; overflow: auto; margin: 0 0 10px; padding-left: 18px; font-size: 14px; }
 .warn-line { color: var(--c-red); font-size: 14px; }
+.sp-text { width: 100%; font: 12.5px/1.45 var(--mono); resize: vertical; }
+.sp-intent { width: 100%; resize: vertical; }
+.panel .row .spacer { flex: 1; }

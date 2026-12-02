@@ -409,6 +409,14 @@ class Handler(BaseHTTPRequestHandler):
             elif sub == "calendar/append" and m == "POST":
                 res = api.calendar_append(home, vid, q("id"), self._body())
                 return self._json(200, res)
+            elif sub == "setup-prompt" and m == "POST":
+                return self._json(200, api.setup_prompt_preview(home, vid, self._body()))
+            elif sub == "setup-prompt/last" and m == "GET":
+                return self._json(200, api.setup_prompt_last(home, vid))
+            elif sub == "setup-prompt/remember" and m == "POST":
+                return self._json(200, api.setup_prompt_remember(home, vid, self._body()))
+            elif sub == "setup-prompt/handoff" and m == "POST":
+                return self._json(200, api.setup_prompt_handoff(home, vid, self._body(), self.server.runner))
             elif sub == "trash/preview" and m == "POST":
                 return self._json(200, api.trash_preview(home, vid, self._body()))
             elif sub == "trash/remove" and m == "POST":

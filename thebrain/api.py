@@ -1562,6 +1562,63 @@ def trash_undo(home, vault_id: str, body, now=None) -> dict:
     return res
 
 
+# --- Stufe 8a: Einrichtungs-Prompt für Claude Code ----------------------------------------------
+def setup_prompt_preview(home, vault_id: str, body) -> dict:
+    """Body: {"mode": first|followup, "intent"?: Text}. Sammelt lokal ohne KI, enthält keine Notiztexte."""
+    from . import setup_prompt
+    if not isinstance(body, dict) or body.get("mode") not in setup_prompt.MODES \
+            or not isinstance(body.get("intent", ""), str):
+        raise ApiError(400, "Ungültige Anfrage.")
+    v = _vault(home, vault_id)
+    root = Path(v.path)
+    if not root.is_dir():
+        raise ApiError(404, "Tresor-Ordner nicht gefunden.")
+    c = setup_prompt.collect(root, v, _db(home, vault_id), body["mode"], _graph(home, vault_id))
+    res = setup_prompt.build(c, body["mode"], body.get("intent", ""))
+    res["has_last"] = bool(setup_prompt.load_last(home, vault_id))
+    return res
+
+
+def setup_prompt_last(home, vault_id: str) -> dict:
+    from . import setup_prompt
+    _vault(home, vault_id)
+    return setup_prompt.load_last(home, vault_id)
+
+
+def setup_prompt_remember(home, vault_id: str, body) -> dict:
+    """Merkt den (evtl. bearbeiteten) Prompt in den App-Daten, nie im Tresor (K7)."""
+    from . import setup_prompt
+    if not isinstance(body, dict):
+        raise ApiError(400, "Ungültige Anfrage.")
+    _vault(home, vault_id)
+    try:
+        setup_prompt.save_last(home, vault_id, body.get("prompt"), body.get("mode"))
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    return {"ok": True}
+
+
+def setup_prompt_handoff(home, vault_id: str, body, runner=None) -> dict:
+    """Body: {"prompt", "mode", "skip_backup"?}. Öffnet Claude Code im Terminal im Tresor-Ordner (wie die Übergabe
+    aus der Vorplanung). Vorher Sicherung, wenn im Tresor eingeschaltet. Claude legt erst nach deinem Ja etwas an."""
+    from . import backup, keychain, prompt
+    setup_prompt_remember(home, vault_id, body)
+    v = _vault(home, vault_id)
+    root = Path(v.path)
+    before = None if body.get("skip_backup") else _backup_before(home, v, root, "", "vor Einrichtungs-Prompt")
+
+    def default_runner(args):
+        code, _ = keychain.run(args)
+        if code != 0:
+            raise prompt.HandoffError("Das Terminal konnte nicht geöffnet werden.")
+    try:
+        res = _prompt_call(prompt.handoff, home, root, body.get("prompt"), runner or default_runner, before)
+    except backup.BackupTooLarge as e:
+        return {"ask": "too_large", "size": e.size, "count": e.count}
+    res["mode"] = "terminal"
+    return res
+
+
 # --- K7: passende Zielnotiz für eine Notiz im Posteingang (ohne KI) ------------------------------
 SUGGEST_MAX = 3
 SUGGEST_TEXT_MAX = 10_000

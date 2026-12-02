@@ -104,10 +104,81 @@
       step(3, "Vorlage", "Die Vorlage bestimmt die Ordner. Die App stellt danach ein, wohin Schnellerfassung, Planungen und Projekte gehen.",
         el("div", { class: "tpl-grid" }, cards)),
       step(4, "CLAUDE.md", "Diese Datei liest Claude Code zuerst. Sie beschreibt den Aufbau und die Regeln. Du kannst sie hier anpassen; gibt es schon eine, bleibt sie, wie sie ist.", claude),
-      step(5, "Vorschau", "Danach wird der Tresor eingebunden und eingelesen. Dabei legt die App den Katalog INDEX.md an (abschaltbar in den Einstellungen).",
+      step(5, "Vorschau", "Danach wird der Tresor eingebunden und eingelesen. Dabei legt die App den Katalog INDEX.md an (abschaltbar in den Einstellungen). Zum Schluss bietet die App den Einrichtungs-Prompt für Claude Code an.",
         rootLine, items, el("div", { class: "row" }, go), status)));
     refresh();
   }
 
-  window.TBSetup = { show };
+
+  // --- Einrichtungs-Prompt (Stufe 8a) ----------------------------------------------------
+  // Die App sammelt lokal (ohne KI, ohne Notiztexte) einen Überblick und baut einen Auftrag an Claude Code.
+  // Du siehst genau, was rausgeht, kannst ihn bearbeiten, kopieren oder im Terminal an Claude Code geben.
+  async function promptPage(view, ctx) {
+    const { el, api, vpath, segmented } = ctx;
+    ctx.setCrumbs(["Einstellungen", "Einrichtungs-Prompt"]);
+    document.title = "Einrichtungs-Prompt – The Brain 2.0";
+    let mode = "first", timer = 0, edited = false;
+    const intent = el("textarea", { class: "sp-intent", rows: "3", maxlength: "4000",
+      placeholder: "Optional, z. B. „Ich will Rezepte, Reisen und Arbeitsnotizen getrennt sammeln.“" });
+    const text = el("textarea", { class: "sp-text", rows: "22", spellcheck: "false", "aria-label": "Fertiger Prompt" });
+    const count = el("span", { class: "muted" });
+    const status = el("div", { class: "status", role: "status" });
+    const lastBtn = el("button", { type: "button", class: "btn", hidden: true }, "Letzten Prompt zeigen");
+    const modeSeg = segmented([["first", "Erst-Einrichtung"], ["followup", "Nachjustieren"]], mode,
+      (m) => { mode = m; edited = false; refresh(); }, null, "Art des Prompts");
+    function showCount() { count.textContent = text.value.length.toLocaleString("de-DE") + " Zeichen"; }
+    async function refresh() {
+      status.textContent = "Wird gesammelt …";
+      try {
+        const r = await api("POST", vpath("setup-prompt"), { mode, intent: intent.value });
+        if (!edited) text.value = r.prompt;
+        lastBtn.hidden = !r.has_last;
+        showCount();
+        status.textContent = r.cut ? "Der Überblick war sehr groß und wurde gekürzt." : "";
+      } catch (e) { status.textContent = e.message; }
+    }
+    intent.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { edited = false; refresh(); }, 400); });
+    text.addEventListener("input", () => { edited = true; showCount(); });
+    lastBtn.addEventListener("click", async () => {
+      try {
+        const r = await api("GET", vpath("setup-prompt/last"));
+        if (!r.prompt) { status.textContent = "Noch kein Prompt gemerkt."; return; }
+        text.value = r.prompt; edited = true; showCount();
+        status.textContent = "Der zuletzt verwendete Prompt.";
+      } catch (e) { status.textContent = e.message; }
+    });
+    const copy = el("button", { type: "button", class: "btn", onclick: async () => {
+      await ctx.copyText(text.value, "Prompt");
+      api("POST", vpath("setup-prompt/remember"), { prompt: text.value, mode }).then(() => { lastBtn.hidden = false; }, () => {});
+    } }, "Kopieren");
+    async function handoff(skip) {
+      status.textContent = "Terminal wird geöffnet …";
+      try {
+        const r = await api("POST", vpath("setup-prompt/handoff"), { prompt: text.value, mode, skip_backup: !!skip });
+        if (r.ask === "too_large") {
+          status.replaceChildren(el("span", {}, "Die Sicherung vorher wäre sehr groß. "),
+            el("button", { type: "button", class: "hint-btn", onclick: () => handoff(true) }, "Ohne Sicherung öffnen"));
+          return;
+        }
+        lastBtn.hidden = false;
+        status.textContent = "Claude Code startet im Terminal im Tresor-Ordner. Claude macht Vorschläge und legt erst nach deinem Ja etwas an.";
+      } catch (e) { status.textContent = e.message; }
+    }
+    const open = el("button", { type: "button", class: "btn primary", onclick: () => handoff(false) }, "In Claude Code öffnen");
+    const help = el("a", { class: "help-q", href: "#/hilfe/einrichtungs-prompt", title: "Hilfe zum Einrichtungs-Prompt", "aria-label": "Hilfe zum Einrichtungs-Prompt" }, "?");
+    view.replaceChildren(el("div", { class: "panel wide" },
+      el("p", {}, el("a", { href: "#/einstellungen" }, "‹ Einstellungen")),
+      el("div", { class: "row trash-head" }, el("h1", {}, "Einrichtungs-Prompt"), help),
+      el("p", { class: "lead" }, "Ein Auftrag an Claude Code: den Tresor ansehen und Anweisungen, Ordner, Vorlagen, Skills und Einstellungen vorschlagen. Claude legt erst etwas an, wenn du zustimmst."),
+      el("div", { class: "field" }, el("span", {}, "Art"), modeSeg.node,
+        el("small", {}, "Erst-Einrichtung: Tresor neu oder unaufgeräumt. Nachjustieren: vorhandene CLAUDE.md und AGENTS.md prüfen und verbessern (ihr Text geht dann mit).")),
+      el("label", { class: "field" }, el("span", {}, "Was ich vorhabe"), intent),
+      el("div", { class: "field" }, el("span", {}, "Vorschau (bearbeitbar)"), text,
+        el("small", {}, "Enthält keine Notiztexte, nur Ordner, Namen, Zahlen und Einstellungen. Keine Zugangsdaten.")),
+      el("div", { class: "row" }, count, el("span", { class: "spacer" }), lastBtn, copy, open),
+      status));
+    refresh();
+  }
+
+  window.TBSetup = { show, promptPage };
 })();

@@ -529,6 +529,7 @@
     if (h.startsWith("#/einstellungen/kalender")) return { view: "calendarSettings" };
     if (/^#\/termine\/\d{4}-\d{2}-\d{2}$/.test(h)) return { view: "calendarDay", date: h.slice("#/termine/".length) };
     if (h.startsWith("#/einstellungen")) return { view: "settings" };
+    if (h.startsWith("#/einrichtungs-prompt")) return { view: "setupPrompt" };
     if (h.startsWith("#/einrichtung/assistent")) return { view: "wizard" };
     if (h.startsWith("#/einrichtung")) return { view: "setup" };
     if (h.startsWith("#/hilfe")) return { view: "help" };
@@ -648,6 +649,7 @@
     if (r.view === "calendarDay") { setView(el("p", { class: "help" }, "Wird geladen …")); return window.TBCalendar.dayPage($("tb-view"), calendarCtx(), r.date); }
     if (r.view === "setup") return showSetup();
     if (r.view === "wizard") return showWizard();
+    if (r.view === "setupPrompt") return window.TBSetup.promptPage($("tb-view"), pagesCtx());
     return showHome();
   }
 
@@ -1428,7 +1430,7 @@
         await loadVaults();
         await loadTree();
         toast("Tresor „" + v.name + "“ angelegt und eingebunden.");
-        location.hash = "#/";
+        location.hash = "#/einrichtungs-prompt";  // letzter Schritt: Vorschläge von Claude Code (Stufe 8a)
       },
     });
   }
@@ -1550,6 +1552,9 @@
       el("p", { class: "lead" }, "Gilt für den Tresor „" + v.name + "“."),
       el("label", { class: "field" }, el("span", {}, "Name"), name),
       el("div", { class: "field" }, el("span", {}, "Ordner"), el("small", {}, v.path)),
+      el("h2", {}, "Einrichtungs-Prompt"),
+      el("p", { class: "help" }, "Ein Auftrag an Claude Code: Tresor ansehen, Anweisungen, Ordner, Vorlagen und Skills vorschlagen. Ohne Notiztexte, Anlegen erst nach deinem Ja."),
+      el("div", { class: "row" }, el("a", { class: "btn", href: "#/einrichtungs-prompt" }, "Einrichtungs-Prompt …")),
       el("h2", {}, "Ausschlüsse"),
       el("p", { class: "help" }, "Ausgeschlossene Ordner und Dateien werden nicht eingelesen. „/Archiv/“ meint einen Ordner direkt im Tresor, „.git/“ einen Ordnernamen überall, „*.tmp.md“ ein Muster für Dateinamen."),
       ruleList,
@@ -1964,7 +1969,9 @@
       return words.every((w) => hay.includes(w));
     }).map((c) => ({ kind: "cmd", title: c.title, run: c.run, folder: "Befehl" }));
   }
-  function extraCommands() { return S.extraCommands || []; }
+  function extraCommands() {
+    return [{ title: "Einrichtungs-Prompt", keys: "claude code einrichten anweisungen vorschläge claude.md", run: () => { location.hash = "#/einrichtungs-prompt"; } }];
+  }
 
   function drawHits(hits) {
     search.hits = hits;

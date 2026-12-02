@@ -272,6 +272,18 @@ class WebAssetTests(unittest.TestCase):
         self.assertIn("Alle vormerken", care)
         self.assertIn("ctx.markIds(", care)
 
+    def test_web_has_setup_prompt(self):
+        # Stufe 8a (V15–V19, K7): Einrichtungs-Prompt in Einstellungen, Assistent und ⌘K
+        setup = (WEB / "setup.js").read_text(encoding="utf-8")
+        for needle in ("async function promptPage(", 'vpath("setup-prompt")', 'vpath("setup-prompt/handoff")',
+                       'vpath("setup-prompt/last")', "Letzten Prompt zeigen", "In Claude Code öffnen", "Kopieren",
+                       "Erst-Einrichtung", "Nachjustieren", "#/hilfe/einrichtungs-prompt"):
+            self.assertIn(needle, setup)
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        self.assertIn('href: "#/einrichtungs-prompt"', app)
+        self.assertIn('location.hash = "#/einrichtungs-prompt";  // letzter Schritt', app)
+        self.assertIn('title: "Einrichtungs-Prompt"', app)
+
     def test_vault_in_center_figure_only_decoration(self):
         js = (WEB / "overview.js").read_text(encoding="utf-8")
         # Die Mitte der Wolke ist die Tresor-Wolke; die Figur wird dort nicht mehr gezeichnet
