@@ -28,6 +28,18 @@ class MacFilesTests(unittest.TestCase):
     def test_version_is_0_7_1(self):
         self.assertEqual(thebrain.__version__, "0.7.1")
 
+    def test_swift_has_trash_mode(self):
+        # Stufe 8a: Papierkorb über FileManager.trashItem, nie endgültig; Menüs für Vormerken und Löschliste
+        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
+        for part in ('cliValue("--trash")', "fm.trashItem(at:", 'env["THEBRAIN_TRASH_HELPER"] = exe',
+                     'item("Zum Löschen vormerken", #selector(trashMark), "\\u{8}", [.command, .option])',
+                     'item("Löschliste", #selector(openTrash))', "window.TheBrain.go('#/loeschen')",
+                     "window.TheBrain.trashMark()"):
+            self.assertIn(part, swift)
+        self.assertNotIn("removeItem(", swift)
+        smoke = (MAC / "smoke.sh").read_text(encoding="utf-8")
+        self.assertIn("--trash", smoke)
+
     def test_shell_stage_6_menus(self):
         swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
         for part in ('item("Eintrag …", #selector(openEntry), "e", [.command, .shift])',

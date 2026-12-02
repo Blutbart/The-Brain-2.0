@@ -329,5 +329,158 @@
         : el("p", { class: "help" }, "Keine Änderungen in diesem Zeitraum.")));
   }
 
-  window.TBPages = { backups, review, tasks, enableTasks, recent, fmtDate, fmtStamp, fmtSize };
+
+  // --- Löschliste (Stufe 8a) -------------------------------------------------------
+  // Vorgemerkte Notizen ansehen und nach Bestätigung in den Papierkorb von macOS legen. Vorher Sicherung,
+  // 5 Minuten lang zurücknehmbar. Ohne Mac-App (Hülle) geht nur Vormerken und Aufheben.
+  function fmtTime(sec) {
+    if (!sec) return "";
+    const d = new Date(sec * 1000), p = (n) => String(n).padStart(2, "0");
+    return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`;
+  }
+  async function trashList(view, ctx) {
+    const { el, api, vpath, errorBox } = ctx;
+    ctx.setCrumbs(["Löschliste"]);
+    document.title = "Löschliste – The Brain 2.0";
+    const ids = ctx.trashMarks();
+    let d;
+    try { d = await api("POST", vpath("trash/preview"), { ids }); }
+    catch (e) { view.replaceChildren(errorBox(e.message, e.status === 409)); return; }
+    const status = el("div", { class: "status", role: "status" });
+    const help = el("a", { class: "help-q", href: "#/hilfe/loeschen", title: "Hilfe zur Löschliste", "aria-label": "Hilfe zur Löschliste" }, "?");
+    const head = el("div", { class: "row trash-head" }, el("h1", {}, "Löschliste"), help);
+    if (!d.notes.length) {
+      if (d.missing.length) ctx.unmarkIds(d.missing);  // Vormerkungen für Notizen, die es nicht mehr gibt
+      view.replaceChildren(el("div", { class: "panel wide" }, head,
+        el("p", { class: "lead" }, "Nichts vorgemerkt. Vormerken geht im Kopf jeder Notiz (Papierkorb-Zeichen), mit ⌥⌘⌫, per Rechtsklick in der Seitenleiste oder unter Pflege."),
+        status));
+      return;
+    }
+    const sel = new Set(d.notes.map((n) => n.id));
+    const boxes = new Map();
+    const delBtn = el("button", { type: "button", class: "btn danger solid", disabled: !d.available || null });
+    const unBtn = el("button", { type: "button", class: "btn" }, "Vormerkung aufheben");
+    const sum = el("span", { class: "muted" });
+    function update() {
+      const chosen = d.notes.filter((n) => sel.has(n.id));
+      delBtn.textContent = `Ausgewählte löschen (${chosen.length}) …`;
+      delBtn.disabled = !d.available || !chosen.length || null;
+      unBtn.disabled = !chosen.length || null;
+      sum.textContent = `${fmtNum(d.notes.length)} vorgemerkt · ausgewählt ${fmtNum(chosen.length)} · ${fmtSize(chosen.reduce((a, n) => a + n.size, 0))}`;
+      all.checked = chosen.length === d.notes.length;
+      all.indeterminate = chosen.length > 0 && chosen.length < d.notes.length;
+    }
+    const all = el("input", { type: "checkbox", "aria-label": "Alle auswählen" });
+    all.addEventListener("change", () => {
+      d.notes.forEach((n) => { if (all.checked) sel.add(n.id); else sel.delete(n.id); boxes.get(n.id).checked = all.checked; });
+      update();
+    });
+    const rows = d.notes.map((n) => {
+      const box = el("input", { type: "checkbox", checked: true, "aria-label": "„" + n.title + "“ auswählen" });
+      boxes.set(n.id, box);
+      box.addEventListener("change", () => { if (box.checked) sel.add(n.id); else sel.delete(n.id); update(); });
+      return el("tr", {},
+        el("td", {}, box),
+        el("td", {}, el("a", { href: ctx.noteHref(n.id), title: n.path }, n.title)),
+        el("td", { class: "muted" }, n.folder || "–"),
+        el("td", { class: "num" }, fmtSize(n.size)),
+        el("td", { class: "num" }, fmtTime(n.mtime)),
+        el("td", { class: "num", title: "Notizen, die hierher verweisen" }, n.incoming ? fmtNum(n.incoming) : "–"));
+    });
+    const table = el("table", { class: "trash-table" },
+      el("thead", {}, el("tr", {}, el("th", {}, all), el("th", {}, "Titel"), el("th", {}, "Ordner"), el("th", { class: "num" }, "Größe"),
+        el("th", { class: "num" }, "Geändert"), el("th", { class: "num", title: "Zahl der Notizen, die hierher verweisen" }, "Verweise hierher"))),
+      el("tbody", {}, rows));
+    unBtn.addEventListener("click", () => {
+      const chosen = [...sel];
+      ctx.unmarkIds(chosen);
+      ctx.toast(chosen.length === 1 ? "Vormerkung aufgehoben." : `${fmtNum(chosen.length)} Vormerkungen aufgehoben.`);
+      trashList(view, ctx);
+    });
+    delBtn.addEventListener("click", () => confirmRemove(view, ctx, [...sel]));
+    update();
+    view.replaceChildren(el("div", { class: "panel wide" }, head,
+      el("p", { class: "lead" }, "Die App löscht nur, was du hier bestätigst, und nur in den Papierkorb. Vorher legt sie eine Sicherung an."),
+      table,
+      el("div", { class: "row trash-foot" }, sum, el("span", { class: "spacer" }), unBtn, delBtn),
+      d.available ? null : el("p", { class: "help" }, "In den Papierkorb nur in der Mac-App. Vormerken und Aufheben gehen auch hier."),
+      status));
+  }
+
+  // Bestätigungsfenster (kein Browser-Dialog). Die Bestätigung gilt nur für genau diese Auswahl.
+  async function confirmRemove(view, ctx, ids) {
+    const { el, api, vpath } = ctx;
+    let d;
+    try { d = await api("POST", vpath("trash/preview"), { ids }); } catch (e) { ctx.toast(e.message); return; }
+    if (!d.notes.length) { ctx.toast("Nichts mehr da."); return; }
+    const withAtt = el("input", { type: "checkbox" });
+    const go = el("button", { type: "button", class: "btn danger solid" }, "In den Papierkorb");
+    const cancel = el("button", { type: "button", class: "btn" }, "Abbrechen");
+    const shade = el("div", { class: "tb-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "tb-trash-title" });
+    const close = () => { shade.remove(); document.removeEventListener("keydown", onKey); };
+    function onKey(e) { if (e.key === "Escape") { e.preventDefault(); close(); } }
+    document.addEventListener("keydown", onKey);
+    cancel.addEventListener("click", close);
+    shade.addEventListener("click", (e) => { if (e.target === shade) close(); });
+    const n = d.notes.length;
+    shade.append(el("div", { class: "tb-modal-box" },
+      el("h2", { id: "tb-trash-title" }, n === 1 ? "1 Notiz in den Papierkorb legen?" : `${fmtNum(n)} Notizen in den Papierkorb legen?`),
+      el("ul", { class: "trash-names" }, d.notes.map((x) => el("li", {}, x.title, el("span", { class: "muted" }, x.folder ? "  " + x.folder : "")))),
+      d.dangling ? el("p", { class: "warn-line" }, d.dangling === 1 ? "1 Verweis aus einer anderen Notiz zeigt danach ins Leere." : `${fmtNum(d.dangling)} Verweise aus anderen Notizen zeigen danach ins Leere.`) : null,
+      d.attachments.length ? el("label", { class: "check" }, withAtt,
+        el("span", {}, d.attachments.length === 1 ? "Auch 1 Anhang löschen, der nur hier eingebunden ist" : `Auch ${fmtNum(d.attachments.length)} Anhänge löschen, die nur hier eingebunden sind`,
+          el("small", { class: "muted" }, " (" + d.attachments.map((a) => a.path.split("/").pop()).join(", ") + ")"))) : null,
+      el("p", { class: "help" }, "Vorher legt die App eine Sicherung an. 5 Minuten lang kannst du das Löschen zurücknehmen, danach über den Papierkorb oder die Sicherungen. Verweise in anderen Notizen bleiben, wie sie sind."),
+      el("div", { class: "row" }, el("span", { class: "spacer" }), cancel, go)));
+    document.body.append(shade);
+    go.focus();
+    go.addEventListener("click", async () => {
+      go.disabled = true; cancel.disabled = true; go.textContent = "Wird gelöscht …";
+      const expected = {};
+      d.notes.forEach((x) => { expected[x.path] = x.fp; });
+      if (withAtt.checked) d.attachments.forEach((a) => { expected[a.path] = a.fp; });
+      let r;
+      try {
+        r = await api("POST", vpath("trash/remove"), { ids: d.notes.map((x) => x.id), with_attachments: withAtt.checked, expected });
+      } catch (e) { close(); ctx.toast(e.message); return; }
+      close();
+      await ctx.syncState();
+      const skipped = r.results.filter((x) => x.status !== "deleted");
+      const notes = r.results.filter((x) => x.status === "deleted" && x.kind === "note").length;
+      const att = r.deleted - notes;
+      const msg = (notes === 1 ? "1 Notiz gelöscht" : `${fmtNum(notes)} Notizen gelöscht`) + (att ? (att === 1 ? " (und 1 Anhang)" : ` (und ${fmtNum(att)} Anhänge)`) : "");
+      if (r.deleted) trashUndo(ctx, msg, r.undo, () => trashList(view, ctx)); else ctx.toast("Nichts gelöscht.");
+      await trashList(view, ctx);
+      if (skipped.length) {
+        const st = view.querySelector(".status");
+        if (st) st.replaceChildren(el("p", {}, "Nicht gelöscht:"), el("ul", {}, skipped.map((x) => el("li", {}, x.path + ": " + x.message))));
+      }
+    });
+  }
+
+  // „3 Notizen gelöscht · Zurücknehmen“, 5 Minuten lang (der Kern prüft die Frist selbst)
+  let trashUndoTimer = 0;
+  function trashUndo(ctx, msg, token, after) {
+    const { el, api, vpath } = ctx;
+    let box = document.getElementById("tb-undo");
+    if (!box) { box = el("div", { id: "tb-undo", class: "undo-toast", role: "status" }); document.body.append(box); }
+    clearTimeout(trashUndoTimer);
+    const hide = () => { box.hidden = true; clearTimeout(trashUndoTimer); };
+    box.replaceChildren(el("span", {}, msg + ". "),
+      el("button", { type: "button", class: "link-btn", onclick: async () => {
+        hide();
+        try {
+          const r = await api("POST", vpath("trash/undo"), { token });
+          const taken = r.results.filter((x) => x.status !== "restored");
+          ctx.toast(taken.length ? `Zurückgenommen, ${fmtNum(taken.length)} nicht (Platz belegt).` : "Zurückgenommen.");
+          await ctx.syncState();
+          if (after && location.hash.startsWith("#/loeschen")) after();
+        } catch (e) { ctx.toast(e.message); }
+      } }, "Zurücknehmen"),
+      el("button", { type: "button", class: "act-btn", "aria-label": "Hinweis schließen", onclick: hide }, "✕"));
+    box.hidden = false;
+    trashUndoTimer = setTimeout(hide, 5 * 60 * 1000);
+  }
+
+  window.TBPages = { backups, review, tasks, enableTasks, recent, trashList, fmtDate, fmtStamp, fmtSize };
 })();

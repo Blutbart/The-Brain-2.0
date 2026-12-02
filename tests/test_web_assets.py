@@ -259,6 +259,19 @@ class WebAssetTests(unittest.TestCase):
         self.assertIn("host.trashMarks", (WEB / "overview.js").read_text(encoding="utf-8"))
         self.assertIn(".t-row.marked", (WEB / "app.css").read_text(encoding="utf-8"))
 
+    def test_web_has_trash_page(self):
+        # Stufe 8a (V8–V13, K1): Löschliste mit eigenem Bestätigungsfenster, ohne Browser-Dialog
+        pages = (WEB / "pages.js").read_text(encoding="utf-8")
+        for needle in ("async function trashList(", 'vpath("trash/preview")', 'vpath("trash/remove")', 'vpath("trash/undo")',
+                       "tb-modal", "In den Papierkorb", "Zurücknehmen", "nur in der Mac-App",
+                       "with_attachments", "Verweise hierher", "#/hilfe/loeschen"):
+            self.assertIn(needle, pages)
+        self.assertNotRegex(strip_comments(pages, ".js"), r"\b(confirm|alert|prompt)\(")
+        self.assertIn('"#/loeschen"', (WEB / "app.js").read_text(encoding="utf-8"))
+        care = (WEB / "care.js").read_text(encoding="utf-8")
+        self.assertIn("Alle vormerken", care)
+        self.assertIn("ctx.markIds(", care)
+
     def test_vault_in_center_figure_only_decoration(self):
         js = (WEB / "overview.js").read_text(encoding="utf-8")
         # Die Mitte der Wolke ist die Tresor-Wolke; die Figur wird dort nicht mehr gezeichnet

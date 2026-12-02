@@ -348,7 +348,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         var env = ProcessInfo.processInfo.environment
         env["THEBRAIN_TOKEN"] = token
         env["THEBRAIN_PARENT_PID"] = String(getpid()) // Kern beendet sich, wenn die App hart beendet wird
-        if let exe = Bundle.main.executablePath { env["THEBRAIN_PDF_HELPER"] = exe } // PDF-Text über --pdf-text
+        if let exe = Bundle.main.executablePath {
+            env["THEBRAIN_PDF_HELPER"] = exe   // PDF-Text über --pdf-text
+            env["THEBRAIN_TRASH_HELPER"] = exe // Papierkorb über --trash (Stufe 8a)
+        }
         p.environment = env
 
         let out = Pipe()
@@ -704,6 +707,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             .separator(),
             item("Suchen in Notiz", #selector(findInNote), "f"),
             item("Kommentieren", #selector(commentSelection), "m", [.command, .option]),
+            .separator(),
+            item("Zum Löschen vormerken", #selector(trashMark), "\u{8}", [.command, .option]),
         ]))
 
         main.addItem(submenu("Darstellung", [
@@ -725,6 +730,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             item("Waisen", #selector(openOrphans)),
             item("Pflege", #selector(openCare)),
             item("Kommentare", #selector(openComments)),
+            item("Löschliste", #selector(openTrash)),
             NSMenuItem.separator(),
             item("Schichten", #selector(show_layers), "1"),
             item("Wolke", #selector(show_cloud), "2"),
@@ -800,6 +806,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     @objc private func openCare() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/pflege')") }
     @objc private func openComments() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/kommentare')") }
     @objc private func commentSelection() { showWindow(); js("window.TheBrain && window.TheBrain.comment && window.TheBrain.comment()") }
+    @objc private func trashMark() { showWindow(); js("window.TheBrain && window.TheBrain.trashMark && window.TheBrain.trashMark()") }
+    @objc private func openTrash() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/loeschen')") }
 }
 
 // MARK: PDF-Text und Texterkennung (ohne Fenster)
@@ -946,6 +954,27 @@ private func calendarMode(from: String?, to: String?, ids: String?) -> Never {
     emitJSON(["status": "ok", "events": events, "calendars": calendars], 0)
 }
 
+// MARK: Papierkorb (ohne Fenster, Stufe 8a)
+// Aufruf: TheBrain --trash <Datei> → {"ok": true, "trashed": "Pfad im Papierkorb"} oder {"ok": false, "error": "…"}
+// Nur einzelne Dateien, keine Ordner, keine Verknüpfungen. Legt in den Papierkorb, löscht nie endgültig.
+// Der Kern prüft vorher Tresor, Fingerabdruck und Bestätigung und legt eine Sicherung an.
+private func trashMode(_ path: String) -> Never {
+    let fm = FileManager.default
+    guard let attrs = try? fm.attributesOfItem(atPath: path) else {
+        emitJSON(["ok": false, "error": "Datei nicht gefunden"], 1)
+    }
+    if (attrs[.type] as? FileAttributeType) != .typeRegular {
+        emitJSON(["ok": false, "error": "Nur einzelne Dateien, keine Ordner oder Verknüpfungen"], 1)
+    }
+    do {
+        var result: NSURL?
+        try fm.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: &result)
+        emitJSON(["ok": true, "trashed": result?.path ?? ""], 0)
+    } catch {
+        emitJSON(["ok": false, "error": "Papierkorb: \(error.localizedDescription)"], 1)
+    }
+}
+
 let cliArgs = CommandLine.arguments
 func cliValue(_ flag: String) -> String? {
     guard let i = cliArgs.firstIndex(of: flag) else { return nil }
@@ -954,6 +983,9 @@ func cliValue(_ flag: String) -> String? {
 }
 if cliArgs.contains("--calendar") {
     calendarMode(from: cliValue("--from"), to: cliValue("--to"), ids: cliValue("--calendars"))
+}
+if let path = cliValue("--trash") {
+    trashMode(path)
 }
 if let path = cliValue("--image-text") {
     imageTextMode(path)

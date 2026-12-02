@@ -156,6 +156,22 @@ cat "$WORK/cal.json"
 grep -Eq '"status":"(ok|denied|notDetermined)"' "$WORK/cal.json" || { echo "Kalender: kein gültiger Status." >&2; exit 1; }
 echo "Kalender-Modus klappt."
 
+echo "Papierkorb (--trash)"
+printf 'Wegwerf-Datei' > "$WORK/wegwerf.md"
+"$APP/Contents/MacOS/TheBrain" --trash "$WORK/wegwerf.md" > "$WORK/trash.json"
+cat "$WORK/trash.json"
+grep -q '"ok":true' "$WORK/trash.json" || { echo "Papierkorb hat die Datei nicht angenommen." >&2; exit 1; }
+[ ! -e "$WORK/wegwerf.md" ] || { echo "Datei liegt noch am alten Ort." >&2; exit 1; }
+TRASHED=$(sed -n 's/.*"trashed":"\([^"]*\)".*/\1/p' "$WORK/trash.json" | sed 's#\\/#/#g')
+[ -n "$TRASHED" ] && [ -e "$TRASHED" ] || { echo "Datei nicht im Papierkorb gefunden." >&2; exit 1; }
+mkdir "$WORK/ordner"
+if "$APP/Contents/MacOS/TheBrain" --trash "$WORK/ordner" > "$WORK/trash2.json"; then
+  echo "Ordner wurde angenommen." >&2; exit 1
+fi
+[ -d "$WORK/ordner" ] || { echo "Ordner ist weg." >&2; exit 1; }
+rm -f "$TRASHED"
+echo "Papierkorb klappt."
+
 echo "Tests mit eingebautem Python"
 cd "$REPO"
 "$PY" -I -B -m unittest discover -s tests -t .

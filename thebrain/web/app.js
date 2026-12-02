@@ -551,6 +551,7 @@
     if (h.startsWith("#/wiedervorlage")) return { view: "review" };
     if (h.startsWith("#/aufgaben")) return { view: "tasks" };
     if (h.startsWith("#/zuletzt")) return { view: "recent" };
+    if (h.startsWith("#/loeschen")) return { view: "trash" };
     if (h.startsWith("#/sicherungen")) {
       const rest = h.slice("#/sicherungen".length).replace(/^\//, "");
       let id = "";
@@ -629,6 +630,7 @@
     if (r.view === "review") return showPage("review");
     if (r.view === "tasks") return showPage("tasks");
     if (r.view === "recent") return showPage("recent");
+    if (r.view === "trash") return showPage("trashList");
     if (r.view === "capture") return showCapture(r.mini);
     if (r.view === "run" || r.view === "runs") return showRun(r);
     if (r.view === "paperless" || r.view === "paperlessDoc") {
@@ -1187,6 +1189,13 @@
       vault: () => S.vaults.find((x) => x.id === S.active) || {},
       vaultId: S.active,
       refresh: () => refreshCounts(),
+      // Stufe 8a: Löschliste
+      trashMarks, markIds, unmarkIds, isTrashMarked, titleOf, shellPresent: !!shell,
+      syncState: async () => {
+        try { S.ui = await api("GET", "/api/state"); } catch (e) { /* bleibt */ }
+        await loadTree();
+        if (S.overview && S.overview.marksChanged) S.overview.marksChanged();
+      },
     };
   }
   async function showPage(name, arg) {

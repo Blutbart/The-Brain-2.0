@@ -53,11 +53,27 @@
     }
     if (kind === "missing") return items.map((n) => el("li", {}, noteLink(ctx, n, "fehlt: " + n.missing.join(", ")), commentLink(ctx, n)));
     if (kind === "stale") return items.map((n) => el("li", {}, noteLink(ctx, n, `${window.TBPages ? window.TBPages.fmtDate(n.date) : n.date} · vor ${n.months} Monaten`), commentLink(ctx, n)));
-    if (kind === "empty") return items.map((n) => el("li", {}, noteLink(ctx, n, n.chars + " Zeichen")));
+    if (kind === "empty") return items.map((n) => el("li", {}, noteLink(ctx, n, n.chars + " Zeichen"), markBtn(ctx, n)));
     if (kind === "conflicts") return items.map((c) => conflictItem(ctx, c));
     if (kind === "broken") return items.map((r) => el("li", {}, noteLink(ctx, r, "→ " + r.target)));
     if (kind === "ambiguous") return items.map((r) => el("li", {}, noteLink(ctx, r, `→ ${r.target}: gewählt ${r.chosen}`)));
+    if (kind === "orphans") return items.map((r) => el("li", {}, noteLink(ctx, r), markBtn(ctx, r)));
     return items.map((r) => el("li", {}, noteLink(ctx, r)));
+  }
+
+  // Stufe 8a (K1): Löschkandidaten vormerken. Gelöscht wird erst in der Löschliste nach Bestätigung.
+  function markBtn(ctx, n) {
+    if (!ctx.markIds) return null;
+    const on = ctx.isTrashMarked(n.id);
+    return ctx.el("button", { type: "button", class: "link-btn care-mark", disabled: on || null,
+      title: "Zum Löschen vormerken (ändert nichts an der Notiz)",
+      onclick: (e) => { ctx.markIds([n.id]); e.target.disabled = true; e.target.textContent = "Vorgemerkt"; } }, on ? "Vorgemerkt" : "Vormerken");
+  }
+  function markAll(ctx, kind, data) {
+    if (!ctx.markIds || !data || data.off || !(data.items || []).length || (kind !== "empty" && kind !== "orphans")) return null;
+    return ctx.el("button", { type: "button", class: "btn care-mark-all",
+      title: "Alle Notizen dieser Liste zum Löschen vormerken. Gelöscht wird erst in der Löschliste.",
+      onclick: () => { ctx.markIds(data.items.map((n) => n.id)); } }, "Alle vormerken");
   }
 
   function conflictItem(ctx, c) {
@@ -79,6 +95,7 @@
     return el("details", { class: "care-sec", id: "care-" + kind, open: open || null },
       el("summary", {}, el("span", {}, title), el("span", { class: "chip" + (data && data.count && !off ? " warn" : "") }, count)),
       el("p", { class: "help" }, off ? "Aus: In den Einstellungen sind keine Pflichtfelder eingetragen." : help),
+      markAll(ctx, kind, data),
       off ? el("a", { href: "#/einstellungen", class: "btn" }, "Einstellungen") :
         items.length ? el("ul", { class: "care-list" }, items) : el("p", { class: "help" }, "Keine."),
       more);
