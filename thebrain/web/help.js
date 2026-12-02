@@ -35,12 +35,23 @@
     });
   }
 
-  async function page(view, scroller) {
+  // Stufe 8a (K6): #/hilfe/<abschnitt> springt direkt an die passende Stelle, z. B. aus der Löschliste
+  const ALIAS = { "einrichtungs-prompt": "einrichtung", vorplanung: "prompt", "second-brain": "secondbrain" };
+  function targetId(section) {
+    const name = String(section || "").toLowerCase().replace(/[^a-z0-9-]/g, "");
+    return name ? "m-" + (ALIAS[name] || name) : "";
+  }
+
+  async function page(view, scroller, section) {
     const art = document.importNode(await load(), true);
     wireAnchors(art, scroller);
     view.replaceChildren(art);
     if (scroller) scroller.scrollTop = 0;
+    const id = targetId(section);
+    const target = id ? art.querySelector("[id='" + id + "']") : null;
+    // nach dem Aufbau der Seite springen (sonst verschiebt das Nachladen von Schrift und Grafik das Ziel)
+    if (target) requestAnimationFrame(() => requestAnimationFrame(() => target.scrollIntoView({ block: "start", behavior: "instant" })));
   }
 
-  window.TBHelp = { page, load };
+  window.TBHelp = { page, load, targetId };
 })();

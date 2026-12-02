@@ -62,18 +62,20 @@
   <h2>Inhalt</h2>
   <ol>
     <li><a href="#m-worum">1. Worum es geht</a></li>
-    <li><a href="#m-ziel">2. Ziel: wofür es die App gibt</a></li>
-    <li><a href="#m-grundsaetze">3. Die Grundsätze</a></li>
-    <li><a href="#m-ablauf">4. So funktioniert es</a></li>
-    <li><a href="#m-aufgaben">5. Was die App kann</a></li>
-    <li><a href="#m-tag">6. Ein Tag mit The Brain</a></li>
-    <li><a href="#m-ki">7. Die Rolle der KI</a></li>
-    <li><a href="#m-daten">8. Wo deine Daten liegen</a></li>
-    <li><a href="#m-nicht">9. Was die App bewusst nicht tut</a></li>
-    <li><a href="#m-start">10. Erste Schritte</a></li>
-    <li><a href="#m-kuerzel">11. Tastenkürzel</a></li>
-    <li><a href="#m-begriffe">12. Begriffe</a></li>
-    <li><a href="#m-fragen">13. Häufige Fragen</a></li>
+    <li><a href="#m-secondbrain">2. Was ist ein Second Brain?</a></li>
+    <li><a href="#m-ziel">3. Ziel: wofür es die App gibt</a></li>
+    <li><a href="#m-grundsaetze">4. Die Grundsätze</a></li>
+    <li><a href="#m-ablauf">5. So funktioniert es</a></li>
+    <li><a href="#m-aufgaben">6. Was die App kann</a></li>
+    <li><a href="#m-prompt">7. Vom Gedanken zum Prompt</a></li>
+    <li><a href="#m-tag">8. Ein Tag mit The Brain</a></li>
+    <li><a href="#m-ki">9. Die Rolle der KI</a></li>
+    <li><a href="#m-daten">10. Wo deine Daten liegen</a></li>
+    <li><a href="#m-nicht">11. Was die App bewusst nicht tut</a></li>
+    <li><a href="#m-start">12. Erste Schritte</a></li>
+    <li><a href="#m-kuerzel">13. Tastenkürzel</a></li>
+    <li><a href="#m-begriffe">14. Begriffe</a></li>
+    <li><a href="#m-fragen">15. Häufige Fragen</a></li>
   </ol>
 </nav>
 
@@ -93,8 +95,64 @@
   <p>The Brain 2.0 ist das Fenster auf diesen Wissensbestand und zugleich die Werkstatt dafür. Es zeigt den Tresor übersichtlich an, findet alles schnell, meldet, wo aufgeräumt werden sollte, und bereitet Aufträge für die KI so vor, dass gute Ergebnisse herauskommen.</p>
 </section>
 
+<section class="m-sec" id="m-secondbrain">
+  <h2>2. Was ist ein Second Brain?</h2>
+  <p class="m-intro">Ein „zweites Gehirn“ ist kein Programm, sondern eine Arbeitsweise: Du lagerst aus, was du dir merken willst, und kannst dich auf das Denken konzentrieren.</p>
+  <div class="m-two">
+    <div>
+      <h3>Was es ist</h3>
+      <p>Ein ausgelagertes Gedächtnis: ein Ordner mit Notizen, die aufeinander verweisen. Jede Notiz hält einen Gedanken, ein Thema oder ein Ergebnis fest. Über Verweise wie <code>[[Heizung]]</code> entsteht ein Netz, in dem Zusammenhänge sichtbar werden, die in einzelnen Dokumenten verborgen bleiben.</p>
+    </div>
+    <div>
+      <h3>Wozu</h3>
+      <ul>
+        <li><strong>Entlastung:</strong> Du musst nichts im Kopf behalten, was aufgeschrieben ist.</li>
+        <li><strong>Wiederfinden:</strong> Das Wissen von vor drei Jahren ist in Sekunden da.</li>
+        <li><strong>Zusammenhänge sehen:</strong> Verweise und Rückverweise zeigen, was zusammengehört.</li>
+        <li><strong>Vorhaben vorbereiten:</strong> Neue Projekte starten mit allem, was du schon weißt.</li>
+      </ul>
+    </div>
+  </div>
+  <h3>Wie es funktioniert</h3>
+  <div class="m-flow" aria-label="Vier Schritte: Erfassen, Einsortieren, Verdichten, Nutzen">
+    <div class="m-step">
+      <div class="m-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></div>
+      <h3>Erfassen</h3>
+      <p>Ideen, Mitschriften und Fundstücke schnell festhalten, ohne zu sortieren.</p>
+      <span class="m-where">Posteingang, ⌥⌘J</span>
+    </div>
+    <div class="m-step">
+      <div class="m-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5V18a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9.5a2 2 0 0 0-2-2h-7l-2-2.5H5a2 2 0 0 0-2 2.5z"/></svg></div>
+      <h3>Einsortieren</h3>
+      <p>Später in den passenden Ordner legen oder in eine vorhandene Notiz einarbeiten.</p>
+      <span class="m-where">„＋ Eintrag“, Ordner</span>
+    </div>
+    <div class="m-step">
+      <div class="m-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg></div>
+      <h3>Verdichten</h3>
+      <p>Aus vielen Rohnotizen werden wenige gute Wiki-Seiten. Doppeltes und Veraltetes fliegt raus.</p>
+      <span class="m-where">Pflege, Claude</span>
+    </div>
+    <div class="m-step">
+      <div class="m-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></div>
+      <h3>Nutzen</h3>
+      <p>Finden, lesen, verknüpfen und daraus neue Vorhaben planen.</p>
+      <span class="m-where">⌘K, Wolke, Vorplanung</span>
+    </div>
+  </div>
+  <h3>Vorteile</h3>
+  <div class="m-cards">
+    <div class="m-card"><h3>Gehört dir</h3><p>Gewöhnliche Textdateien in deinem Ordner. Kein Anbieter kann sie sperren, ändern oder verlieren.</p></div>
+    <div class="m-card"><h3>Wächst mit</h3><p>Jede Notiz macht die anderen wertvoller, weil neue Verbindungen entstehen.</p></div>
+    <div class="m-card"><h3>KI-tauglich</h3><p>Klare Textdateien mit Verweisen kann eine KI gut lesen, prüfen und verdichten, wenn du sie lässt.</p></div>
+    <div class="m-card"><h3>Zukunftssicher</h3><p>Markdown lässt sich auch in zwanzig Jahren noch mit jedem Programm öffnen.</p></div>
+  </div>
+  <h3>Was es nicht ist</h3>
+  <p>Kein Ablagestapel, in dem alles landet und nichts mehr gefunden wird: Ein Second Brain lebt davon, dass du ab und zu einsortierst und verdichtest. Und kein Ersatz fürs Denken: Es hält fest, was du verstanden hast, und bringt es dir im richtigen Moment wieder.</p>
+</section>
+
 <section class="m-sec" id="m-ziel">
-  <h2>2. Ziel: wofür es die App gibt</h2>
+  <h2>3. Ziel: wofür es die App gibt</h2>
   <p class="m-intro">The Brain soll ein klassisches Notizprogramm wie Obsidian ganz ersetzen und dabei zwei Dinge können, die dort fehlen.</p>
   <div class="m-two">
     <div>
@@ -110,12 +168,12 @@
 </section>
 
 <section class="m-sec" id="m-grundsaetze">
-  <h2>3. Die Grundsätze</h2>
+  <h2>4. Die Grundsätze</h2>
   <p class="m-motto">Der Mensch entscheidet, die KI liefert.<small>Die KI macht Vorschläge, du siehst vorher und nachher und gibst frei. Nichts ändert sich ohne deinen Klick.</small></p>
   <div class="m-cards">
     <div class="m-card"><h3><b>1</b>Markdown ist die einzige Wahrheit</h3><p>Dein Wissen steckt nur in deinen Textdateien. Alles, was die App sonst speichert, kann sie jederzeit neu daraus erzeugen.</p></div>
     <div class="m-card"><h3><b>2</b>Ganz lokal</h3><p>Die App braucht kein Konto, keine Cloud und kein Abo. Finden, Lesen, Überblick und Prüfen laufen ohne Internet.</p></div>
-    <div class="m-card"><h3><b>3</b>Schreiben nur nach Klick</h3><p>Die App schreibt nur, wenn du es auslöst. Vor jeder Änderung an einer Notiz legt sie eine Sicherung an. Gelöscht wird nie etwas.</p></div>
+    <div class="m-card"><h3><b>3</b>Schreiben nur nach Klick</h3><p>Die App schreibt nur, wenn du es auslöst. Vor jeder Änderung an einer Notiz legt sie eine Sicherung an. Die App löscht nur, was du in der Löschliste bestätigst, und nur in den Papierkorb. Vorher legt sie eine Sicherung an.</p></div>
     <div class="m-card"><h3><b>4</b>Auslesen getrennt vom Anzeigen</h3><p>Ein eigener Teil liest den Tresor ein und erzeugt daraus Landkarte und Katalog. Die Anzeige liest nur diese Ergebnisse. Von Hand bearbeitet wird davon nichts.</p></div>
     <div class="m-card"><h3><b>5</b>Andere Dienste nur lesen</h3><p>Paperless und der Kalender werden gelesen, nie verändert. Die App schickt nichts an fremde Dienste, außer du beauftragst Claude.</p></div>
     <div class="m-card"><h3><b>6</b>Schlüssel nur im Schlüsselbund</h3><p>Zugangsdaten wie ein API-Schlüssel liegen ausschließlich im Schlüsselbund von macOS, nie in einer Datei, nie im Tresor.</p></div>
@@ -123,7 +181,7 @@
 </section>
 
 <section class="m-sec" id="m-ablauf">
-  <h2>4. So funktioniert es</h2>
+  <h2>5. So funktioniert es</h2>
   <p class="m-intro">Vom Ordner zur Ansicht in vier Schritten. Deine Dateien bleiben dabei, wie sie sind.</p>
   <div class="m-flow">
     <div class="m-step">
@@ -164,7 +222,7 @@
 </section>
 
 <section class="m-sec" id="m-aufgaben">
-  <h2>5. Was die App kann</h2>
+  <h2>6. Was die App kann</h2>
   <p class="m-intro">Fünf Kernaufgaben, dazu einige Helfer für den Alltag.</p>
   <div class="m-tasks">
     <div class="m-task">
@@ -202,11 +260,54 @@
         <li><strong>Sicherungen</strong> mit Vergleich und Zurückholen</li>
       </ul>
     </div>
+    <div class="m-task" id="m-loeschen">
+      <h3>Aufräumen: die Löschliste</h3>
+      <p>Notizen, die weg können, merkst du <strong>zum Löschen vor</strong>: mit dem Papierkorb-Zeichen im Kopf der Notiz, mit <kbd>⌥⌘⌫</kbd>, per Rechtsklick in der Seitenleiste oder unter <strong>Pflege</strong> bei leeren Notizen und Notizen ohne Rückverweis. Vormerken ändert die Notiz nicht. Vorgemerkte erscheinen blasser.</p>
+      <p>Die <strong>Löschliste</strong> zeigt Größe, Ordner, Datum und wie viele Notizen hierher verweisen. Erst nach deiner Bestätigung legt die App die Dateien in den Papierkorb von macOS, vorher sichert sie sie. Anhänge, die nur dort eingebunden sind, löscht sie nur, wenn du das Häkchen setzt. Fünf Minuten lang kannst du alles zurücknehmen. Endgültig löscht die App nie, das geht nur über den Papierkorb.</p>
+      <p class="m-keys"><kbd>⌥⌘⌫</kbd> vormerken · Seitenleiste „Zum Löschen“ · Menü <em>Gehe zu → Löschliste</em></p>
+    </div>
   </div>
 </section>
 
+<section class="m-sec" id="m-prompt">
+  <h2>7. Vom Gedanken zum Prompt</h2>
+  <p class="m-intro">Die Vorplanung hilft dir, aus einer Idee einen klaren Auftrag für Claude zu machen. Je besser der Auftrag, desto besser das Ergebnis.</p>
+  <div class="m-two">
+    <div>
+      <h3>Blöcke statt Fließtext</h3>
+      <p>Eine Planung besteht aus <strong>Blöcken</strong>, die du anlegst und am Griff <span aria-hidden="true">⋮⋮</span> per Ziehen sortierst. Es gibt <strong>Text</strong> für Gedanken und Ziele, <strong>Überschriften</strong> zum Gliedern, <strong>Tabellen</strong> für Vergleiche, <strong>Bilder</strong> für Screenshots (einfach mit <kbd>⌘V</kbd> einfügen oder hineinziehen) und <strong>Code</strong> für Befehle. Die Planung ist eine gewöhnliche Markdown-Datei im Ordner für Vorplanungen.</p>
+      <h3>Profile</h3>
+      <p>Ein <strong>Profil</strong> legt fest, wie der Prompt gegliedert ist: Einleitung, Grenzen, „Fertig, wenn …“ und ein Schluss. Profile passt du unter <em>Einstellungen → Prompt-Profile</em> an. Sie gelten für alle Tresore.</p>
+    </div>
+    <div>
+      <h3>Quellen aus dem Tresor</h3>
+      <p>Jedes Profil kann <strong>Quellen</strong> nennen, etwa <code>CLAUDE.md</code> oder die <code>STATUS.md</code> des Projekts. Ihr Text geht mit in den Prompt (je Quelle höchstens 20.000 Zeichen), deine übrigen Notizen nicht. Die Vorschau zeigt, welche Quellen gefunden wurden.</p>
+      <h3>Schärfen per KI</h3>
+      <p>„Mit Claude schärfen“ schickt den Entwurf samt Quellen an die Claude-API und bekommt eine klarere Fassung zurück. Dafür brauchst du einen eigenen API-Schlüssel, die Kosten richten sich nach dem Verbrauch. Ohne Schlüssel gehen Kopieren und Übergeben trotzdem.</p>
+      <h3>Weitergeben</h3>
+      <p>Den fertigen Prompt kopierst du oder übergibst ihn an <strong>Claude Code</strong>: im Terminal zum Mitlesen oder im Hintergrund als Lauf. Auf Wunsch legt die App vorher einen <strong>Projektordner</strong> mit CLAUDE.md und STATUS.md aus deinen Vorlagen an.</p>
+    </div>
+  </div>
+  <h3>Ein kurzes Beispiel</h3>
+  <ol class="m-chain" aria-label="Vom Gedanken zum Prompt">
+    <li class="m-you">Notiz „Gartenbewässerung“ mit drei Ideen</li><li class="m-arrow" aria-hidden="true">→</li>
+    <li class="m-you">Neue Planung: Text „Ziel“, Tabelle mit Beeten, Foto vom Garten</li><li class="m-arrow" aria-hidden="true">→</li>
+    <li>Profil gliedert, CLAUDE.md geht als Quelle mit</li><li class="m-arrow" aria-hidden="true">→</li>
+    <li>Mit Claude schärfen (wahlweise)</li><li class="m-arrow" aria-hidden="true">→</li>
+    <li class="m-you">In Claude Code öffnen oder kopieren</li>
+  </ol>
+  <h3 id="m-einrichtung">Der Einrichtungs-Prompt</h3>
+  <p>Unter <em>Einstellungen → Tresor → Einrichtungs-Prompt …</em> (auch am Ende des Einrichtungs-Assistenten und in <kbd>⌘K</kbd>) baut die App einen Auftrag, mit dem Claude Code deinen Tresor ansieht und Vorschläge macht: Anweisungen (CLAUDE.md oder AGENTS.md), Ordner und Vorlagen, eigene Arbeitsordner und Skills für Claude sowie passende Einstellungen für The Brain.</p>
+  <ul>
+    <li><strong>Erst-Einrichtung</strong> für einen neuen oder unaufgeräumten Tresor, <strong>Nachjustieren</strong>, um vorhandene Anweisungen zu prüfen. Dann geht der Text deiner CLAUDE.md und AGENTS.md mit.</li>
+    <li>Die App sammelt Ordner, Namen, Zahlen und Einstellungen, aber <strong>keine Notiztexte</strong> und keine Zugangsdaten. Du siehst den ganzen Prompt vorher und kannst ihn bearbeiten.</li>
+    <li>„In Claude Code öffnen“ startet das Terminal im Tresor-Ordner. Claude legt erst etwas an, wenn du den einzelnen Vorschlag bestätigst. Einstellungen der App trägst du selbst ein.</li>
+    <li>Der zuletzt verwendete Prompt bleibt in den App-Daten und lässt sich mit „Letzten Prompt zeigen“ wieder öffnen.</li>
+  </ul>
+</section>
+
 <section class="m-sec" id="m-tag">
-  <h2>6. Ein Tag mit The Brain</h2>
+  <h2>8. Ein Tag mit The Brain</h2>
   <p class="m-intro">Ein Beispiel, wie die Teile zusammenspielen.</p>
   <ol class="m-day">
     <li><time>08:00</time><p><kbd>⌘D</kbd> öffnet die Tagesnotiz. Oben stehen die Termine aus dem Kalender, die Seite <strong>Wiedervorlage</strong> zeigt, was heute fällig ist.</p></li>
@@ -219,7 +320,7 @@
 </section>
 
 <section class="m-sec" id="m-ki">
-  <h2>7. Die Rolle der KI</h2>
+  <h2>9. Die Rolle der KI</h2>
   <p class="m-intro">Die App funktioniert ohne KI. Finden, Lesen, Überblick, Erfassen und die Pflege-Prüfung brauchen keine. Die KI kommt dazu, wenn du sie rufst.</p>
   <div class="m-two">
     <div>
@@ -245,7 +346,7 @@
 </section>
 
 <section class="m-sec" id="m-daten">
-  <h2>8. Wo deine Daten liegen</h2>
+  <h2>10. Wo deine Daten liegen</h2>
   <p class="m-intro">Alles bleibt auf deinem Mac. Das hier liegt wo:</p>
   <div class="m-scroll">
     <table>
@@ -269,7 +370,7 @@
 </section>
 
 <section class="m-sec" id="m-nicht">
-  <h2>9. Was die App bewusst nicht tut</h2>
+  <h2>11. Was die App bewusst nicht tut</h2>
   <p class="m-intro">Manche Lücken sind Absicht. Sie halten die App einfach und deine Daten sicher.</p>
   <div class="m-cards">
     <div class="m-card"><h3>Kein freier Editor</h3><p>Notizen werden gelesen und kommentiert. Für Tippfehler öffnet <kbd>⌥⌘E</kbd> die Datei in deinem gewohnten Programm.</p></div>
@@ -277,12 +378,12 @@
     <div class="m-card"><h3>Keine Mail</h3><p>E-Mails werden nicht angebunden, auch nicht als Verweis.</p></div>
     <div class="m-card"><h3>Keine eigene Cloud</h3><p>Abgleich zwischen Geräten übernimmt, wenn du willst, dein Ordner selbst, etwa über iCloud Drive.</p></div>
     <div class="m-card"><h3>Nur der Mac</h3><p>Eine Fassung fürs iPhone ist vorstellbar, gehört aber nicht zur jetzigen Version.</p></div>
-    <div class="m-card"><h3>Nichts löschen</h3><p>Die App löscht weder Notizen noch Kommentare. Neue Dateien bekommen bei Namensgleichheit einen eigenen Namen.</p></div>
+    <div class="m-card"><h3>Nicht endgültig löschen</h3><p>Die App löscht nur, was du in der Löschliste bestätigst, und nur in den Papierkorb. Vorher legt sie eine Sicherung an. Kommentare und Verweise in anderen Notizen bleiben, wie sie sind. Neue Dateien bekommen bei Namensgleichheit einen eigenen Namen.</p></div>
   </div>
 </section>
 
 <section class="m-sec" id="m-start">
-  <h2>10. Erste Schritte</h2>
+  <h2>12. Erste Schritte</h2>
   <p class="m-intro">Voraussetzung ist ein Mac mit Apple-Chip (M1 oder neuer) und macOS 14 oder neuer.</p>
   <div class="m-two">
     <div>
@@ -306,7 +407,7 @@
 </section>
 
 <section class="m-sec" id="m-kuerzel">
-  <h2>11. Tastenkürzel</h2>
+  <h2>13. Tastenkürzel</h2>
   <div class="m-scroll">
     <table class="m-keytab">
       <thead><tr><th>Kürzel</th><th>Wirkung</th></tr></thead>
@@ -320,6 +421,7 @@
         <tr><td><kbd>⇧⌘E</kbd></td><td>Eintrag in die geöffnete Notiz schreiben</td></tr>
         <tr><td><kbd>⌥⌘M</kbd></td><td>markierte Stelle kommentieren</td></tr>
         <tr><td><kbd>⌥⌘E</kbd></td><td>Notiz im Standardprogramm für Markdown öffnen</td></tr>
+        <tr><td><kbd>⌥⌘⌫</kbd></td><td>geöffnete Notiz zum Löschen vormerken oder Vormerkung aufheben</td></tr>
         <tr><td><kbd>⇧⌘R</kbd></td><td>zufällige Notiz</td></tr>
         <tr><td><kbd>⌘R</kbd></td><td>Tresor neu einlesen</td></tr>
         <tr><td><kbd>⌘1</kbd> · <kbd>⌘2</kbd> · <kbd>⌘3</kbd></td><td>Schichten · Wolke · Liste</td></tr>
@@ -332,27 +434,32 @@
 </section>
 
 <section class="m-sec" id="m-begriffe">
-  <h2>12. Begriffe</h2>
+  <h2>14. Begriffe</h2>
+  <p class="m-jump"><a href="#m-begriff-tresor">Tresor</a> · <a href="#m-begriff-markdown">Markdown</a> · <a href="#m-begriff-wikilink">Wikilink</a> · <a href="#m-begriff-rueckverweis">Rückverweis</a> · <a href="#m-begriff-bereich">Bereich (Cluster)</a> · <a href="#m-begriff-kopf">Kopf</a> · <a href="#m-begriff-posteingang">Posteingang</a> · <a href="#m-begriff-wikiseite">Wiki-Seite</a> · <a href="#m-begriff-quelle">Quelle</a> · <a href="#m-begriff-landkarte">Landkarte</a> · <a href="#m-begriff-katalog">Katalog</a> · <a href="#m-begriff-waise">Waise</a> · <a href="#m-begriff-widerspruch">Widerspruch</a> · <a href="#m-begriff-prompt">Prompt</a> · <a href="#m-begriff-claudecode">Claude Code</a> · <a href="#m-begriff-lauf">Lauf</a> · <a href="#m-begriff-sicherung">Sicherung</a> · <a href="#m-begriff-loeschliste">Löschliste</a></p>
   <dl class="m-terms">
-    <div><dt>Tresor</dt><dd>Ein Ordner mit deinen Notizen, den die App eingebunden hat. Es können mehrere sein.</dd></div>
-    <div><dt>Markdown</dt><dd>Einfaches Textformat: <code>#</code> für Überschriften, <code>-</code> für Listen. Lesbar mit jedem Programm.</dd></div>
-    <div><dt>Verweis und Rückverweis</dt><dd>Ein Link auf eine andere Notiz, etwa <code>[[Name]]</code>. Der Rückverweis zeigt, wer auf eine Notiz verweist.</dd></div>
-    <div><dt>Bereich</dt><dd>Eine Gruppe von Notizen, gebildet aus Ordnern oder Tags. In der Wolke ein farbiger Nebel.</dd></div>
-    <div><dt>Kopf</dt><dd>Angaben ganz oben in einer Notiz zwischen <code>---</code>, etwa Titel, Tags oder Datum.</dd></div>
-    <div><dt>Landkarte</dt><dd>Abgeleitete Übersicht aller Notizen und Verbindungen. Wird bei jedem Einlesen neu erzeugt.</dd></div>
-    <div><dt>Katalog</dt><dd>Die Datei <code>INDEX.md</code> im Tresor mit allen Notizen nach Bereichen. Wahlweise.</dd></div>
-    <div><dt>Posteingang</dt><dd>Ordner für schnell Erfasstes, das später einsortiert wird.</dd></div>
-    <div><dt>Waise</dt><dd>Eine Notiz, auf die keine andere verweist.</dd></div>
-    <div><dt>Widerspruch</dt><dd>Zwei Stellen, die sich inhaltlich nicht vertragen. Gefunden von der Pflege-Prüfung oder von Claude.</dd></div>
-    <div><dt>Prompt</dt><dd>Ein schriftlicher Auftrag an eine KI. Die Vorplanung erzeugt ihn gegliedert.</dd></div>
-    <div><dt>Claude Code</dt><dd>Programm von Anthropic, mit dem Claude direkt in Ordnern auf deinem Mac arbeiten kann.</dd></div>
-    <div><dt>Lauf</dt><dd>Ein Auftrag, den Claude Code im Hintergrund erledigt. Ergebnis auf der Seite „Läufe“.</dd></div>
-    <div><dt>Sicherung</dt><dd>Kopie deiner Notizen vor einer Änderung, abgelegt in den App-Daten, nicht im Tresor.</dd></div>
+    <div id="m-begriff-tresor"><dt>Tresor</dt><dd>Ein Ordner mit deinen Notizen, den die App eingebunden hat. Es können mehrere sein.</dd></div>
+    <div id="m-begriff-markdown"><dt>Markdown</dt><dd>Einfaches Textformat: <code>#</code> für Überschriften, <code>-</code> für Listen. Lesbar mit jedem Programm.</dd></div>
+    <div id="m-begriff-wikilink"><dt>Wikilink</dt><dd>Ein Verweis auf eine andere Notiz in doppelten eckigen Klammern, etwa <code>[[Heizung]]</code>. Mit <code>![[Bild.png]]</code> bindest du ein Bild ein.</dd></div>
+    <div id="m-begriff-rueckverweis"><dt>Rückverweis</dt><dd>Zeigt, welche anderen Notizen auf die geöffnete Notiz verweisen. Steht unten in jeder Notiz.</dd></div>
+    <div id="m-begriff-bereich"><dt>Bereich (Cluster)</dt><dd>Eine Gruppe von Notizen, gebildet aus Ordnern oder Tags. In der Wolke ein farbiger Nebel.</dd></div>
+    <div id="m-begriff-kopf"><dt>Kopf</dt><dd>Angaben ganz oben in einer Notiz zwischen <code>---</code>, etwa Titel, Tags oder Datum.</dd></div>
+    <div id="m-begriff-posteingang"><dt>Posteingang</dt><dd>Ordner für schnell Erfasstes, das später einsortiert wird.</dd></div>
+    <div id="m-begriff-wikiseite"><dt>Wiki-Seite</dt><dd>Eine verdichtete, gepflegte Notiz zu einem Thema. Sie fasst zusammen, was in vielen Rohnotizen verstreut war, und verweist auf ihre Quellen.</dd></div>
+    <div id="m-begriff-quelle"><dt>Quelle</dt><dd>Rohes Material, aus dem eine Wiki-Seite entsteht: Mitschrift, Export, PDF. In der Vorplanung heißen auch die angehängten Notizen so.</dd></div>
+    <div id="m-begriff-landkarte"><dt>Landkarte</dt><dd>Abgeleitete Übersicht aller Notizen und Verbindungen. Wird bei jedem Einlesen neu erzeugt.</dd></div>
+    <div id="m-begriff-katalog"><dt>Katalog</dt><dd>Die Datei <code>INDEX.md</code> im Tresor mit allen Notizen nach Bereichen. Wahlweise.</dd></div>
+    <div id="m-begriff-waise"><dt>Waise</dt><dd>Eine Notiz, auf die keine andere verweist.</dd></div>
+    <div id="m-begriff-widerspruch"><dt>Widerspruch</dt><dd>Zwei Stellen, die sich inhaltlich nicht vertragen. Gefunden von der Pflege-Prüfung oder von Claude.</dd></div>
+    <div id="m-begriff-prompt"><dt>Prompt</dt><dd>Ein schriftlicher Auftrag an eine KI. Die Vorplanung erzeugt ihn gegliedert, der Einrichtungs-Prompt beschreibt deinen Tresor.</dd></div>
+    <div id="m-begriff-claudecode"><dt>Claude Code</dt><dd>Programm von Anthropic, mit dem Claude direkt in Ordnern auf deinem Mac arbeiten kann.</dd></div>
+    <div id="m-begriff-lauf"><dt>Lauf</dt><dd>Ein Auftrag, den Claude Code im Hintergrund erledigt. Ergebnis auf der Seite „Läufe“.</dd></div>
+    <div id="m-begriff-sicherung"><dt>Sicherung</dt><dd>Kopie deiner Notizen vor einer Änderung oder vor dem Löschen, abgelegt in den App-Daten, nicht im Tresor.</dd></div>
+    <div id="m-begriff-loeschliste"><dt>Löschliste</dt><dd>Notizen, die du zum Löschen vorgemerkt hast. Gelöscht wird erst nach Bestätigung, und nur in den Papierkorb.</dd></div>
   </dl>
 </section>
 
 <section class="m-sec m-faq" id="m-fragen">
-  <h2>13. Häufige Fragen</h2>
+  <h2>15. Häufige Fragen</h2>
   <details><summary>Brauche ich ein Claude-Abo, um die App zu nutzen?</summary><p>Nein. Finden, Lesen, Überblick, Erfassen, Planen und die Pflege-Prüfung funktionieren ohne KI. Erst für Prompt schärfen, Kommentare umsetzen, Einträge einarbeiten und die Widerspruchsprüfung brauchst du Claude Code oder einen API-Schlüssel.</p></details>
   <details><summary>Was kostet die App?</summary><p>Die App selbst kostet nichts und hat kein Abo. Sie ist freie Software unter der MIT-Lizenz: Du darfst sie nutzen, weitergeben und verändern. Kosten entstehen nur bei der KI: über Claude Code mit deinem bestehenden Abo, oder über die API nach Verbrauch.</p></details>
   <details><summary>Was passiert mit meinen Notizen, wenn ich die App lösche?</summary><p>Nichts. Sie liegen weiter als normale Dateien in deinem Ordner. Die App-Daten unter <code>~/Library/Application Support/The Brain 2.0</code> kannst du danach von Hand entfernen.</p></details>
@@ -360,6 +467,7 @@
   <details><summary>Funktioniert ein Ordner in iCloud Drive?</summary><p>Ja. Dateien, die gerade nur in der Cloud liegen und noch nicht geladen sind, überspringt die App beim Lesen von PDFs und Bildern.</p></details>
   <details><summary>Sieht jemand anderes meine Notizen?</summary><p>Nein. Die App hat keinen eigenen Server. Notizen verlassen den Mac nur, wenn du Claude beauftragst, und dann nur die Notizen, die für diesen Auftrag nötig sind.</p></details>
   <details><summary>Ich habe aus Versehen etwas übernommen. Wie hole ich es zurück?</summary><p>Nach dem Umsetzen von Kommentaren bietet die App fünf Minuten lang „Zurücknehmen“ an. Danach findest du auf der Seite <strong>Sicherungen</strong> die Stände vor der Änderung, mit Vergleich und „Zurückholen“.</p></details>
+  <details><summary>Wie lösche ich eine Notiz?</summary><p>Merke sie zum Löschen vor (Papierkorb-Zeichen im Kopf der Notiz oder <kbd>⌥⌘⌫</kbd>) und bestätige in der <strong>Löschliste</strong>. Die Datei landet im Papierkorb von macOS, vorher legt die App eine Sicherung an. Fünf Minuten lang geht „Zurücknehmen“, danach holst du sie aus dem Papierkorb oder unter <strong>Sicherungen</strong> zurück. Liegt der Tresor in iCloud Drive, findest du gelöschte Dateien auch unter „Zuletzt gelöscht“ von iCloud.</p></details>
 </section>
 
 <footer class="m-foot">

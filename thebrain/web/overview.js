@@ -779,7 +779,7 @@
             c.name, conIcon(c), { onclick: () => showCon(c), title: c.status, off: c.ok === null && !c.href }))), conX.box),
         layer(glow, "", "", el("div", { class: "ov-base" }, baseFig, el("div", {},
           el("h6", { class: "ov-lay-title" }, "Fundament: Markdown-Tresor"),
-          el("p", { class: "ov-meta" }, `${fmt(L.base.notes)} Notizen in ${fmt(L.base.clusters)} Bereichen · Markdown ist die einzige Wahrheit · die App schreibt nur, wenn du es auslöst, und löscht nie`)))));
+          el("p", { class: "ov-meta" }, `${fmt(L.base.notes)} Notizen in ${fmt(L.base.clusters)} Bereichen · Markdown ist die einzige Wahrheit · die App schreibt nur, wenn du es auslöst, und löscht nur nach Bestätigung in den Papierkorb`)))));
       drawColumns(bub, L.clusters, pal, D);
       const bg = baseFig.getContext("2d");
       const a = appearance();

@@ -218,3 +218,7 @@
   .m-hero { break-inside: avoid; }
   .m-sec { break-inside: auto; }
 }
+
+/* Stufe 8a: Sprungmarken im Glossar */
+.m-jump { font: 14px/1.9 var(--m-ui); color: var(--m-muted); }
+.m-jump a { white-space: nowrap; }

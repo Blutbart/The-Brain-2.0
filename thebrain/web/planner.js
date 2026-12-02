@@ -37,7 +37,8 @@
     title.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); create(); } });
     const label = Object.fromEntries(STATUS);
     view.replaceChildren(el("div", { class: "panel wide" },
-      el("h1", {}, "Vorplanung"),
+      el("div", { class: "row trash-head" }, el("h1", {}, "Vorplanung"),
+        el("a", { class: "help-q", href: "#/hilfe/vorplanung", title: "Hilfe zur Vorplanung", "aria-label": "Hilfe zur Vorplanung" }, "?")),
       el("p", { class: "lead" }, "Vorhaben in Blöcken durchdenken: Text, Tabellen, Screenshots. Daraus entsteht mit einem Klick ein Prompt für Claude. Jede Planung ist eine Markdown-Datei in „" + d.folder + "“."),
       el("div", { class: "row" }, title, el("button", { type: "button", class: "btn primary", onclick: create }, "Neue Planung")),
       status,
@@ -394,7 +395,8 @@
       title: settings.key ? "Schickt den Entwurf an die Claude-API" : "Erst einen API-Schlüssel in den Einstellungen eintragen" }, "Mit Claude schärfen");
     view.replaceChildren(el("div", { class: "panel wide" },
       el("p", {}, el("a", { href: planHref }, "‹ Zur Planung")),
-      el("h1", {}, "Prompt erzeugen"),
+      el("div", { class: "row trash-head" }, el("h1", {}, "Prompt erzeugen"),
+        el("a", { class: "help-q", href: "#/hilfe/vorplanung", title: "Hilfe: vom Gedanken zum Prompt", "aria-label": "Hilfe: vom Gedanken zum Prompt" }, "?")),
       el("p", { class: "lead" }, "Aus deiner Planung und einem Profil entsteht ein gegliederter Prompt: Ziel, Kontext, Aufgabe, Grenzen, Fertig wenn, Offene Punkte."),
       el("div", { class: "row" }, el("label", { class: "field inline" }, el("span", {}, "Profil"), profileSel),
         el("a", { href: "#/einstellungen/prompt", class: "help" }, "Profile anpassen")),

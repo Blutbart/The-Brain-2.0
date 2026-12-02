@@ -82,7 +82,7 @@ class HilfeTests(unittest.TestCase):
         self.assertLess(refs.index("/static/help.js"), refs.index("/static/app.js"))
         self.assertIn('id="tb-help" href="#/hilfe"', index)
         app = (WEB / "app.js").read_text(encoding="utf-8")
-        self.assertIn('if (h.startsWith("#/hilfe")) return { view: "help" };', app)
+        self.assertIn('if (h.startsWith("#/hilfe")) return { view: "help", section:', app)
         self.assertIn('r.view !== "help") { location.replace("#/einrichtung")', app)  # auch ohne Tresor
         self.assertIn("window.TBHelp.page(", app)
         self.assertIn('el("a", { href: "#/hilfe" }', app)  # Hinweis auf der Willkommensseite
@@ -90,6 +90,43 @@ class HilfeTests(unittest.TestCase):
         self.assertIn('fetch("/static/hilfe.html"', js)
         self.assertIn("DOMParser", js)
         self.assertIn("preventDefault", js)  # Sprungmarken lösen keine App-Navigation aus
+
+    def test_hilfe_has_second_brain_section(self):
+        self.assertIn('id="m-secondbrain"', self.html)
+        self.assertIn('href="#m-secondbrain"', self.html)
+        for words in ("Was ist ein Second Brain?", "Was es ist", "Wozu", "Wie es funktioniert", "Vorteile",
+                      "Was es nicht ist", "Erfassen", "Einsortieren", "Verdichten", "Nutzen"):
+            self.assertIn(words, self.html)
+
+    def test_hilfe_has_prompt_section(self):
+        self.assertIn('id="m-prompt"', self.html)
+        self.assertIn('id="m-einrichtung"', self.html)
+        for words in ("Vom Gedanken zum Prompt", "Profile", "Quellen aus dem Tresor", "Mit Claude schärfen",
+                      "Projektordner", "Ein kurzes Beispiel", "Der Einrichtungs-Prompt", "keine Notiztexte"):
+            self.assertIn(words, self.html)
+
+    def test_hilfe_glossary_anchors(self):
+        ids = set(re.findall(r'id="(m-[a-z-]+)"', self.html))
+        for a in re.findall(r'href="#(m-[a-z-]+)"', self.html):
+            self.assertIn(a, ids)
+        for term in ("tresor", "wikilink", "rueckverweis", "bereich", "posteingang", "wikiseite", "quelle", "prompt",
+                     "claudecode", "lauf", "sicherung"):
+            self.assertIn(f'id="m-begriff-{term}"', self.html)
+            self.assertIn(f'href="#m-begriff-{term}"', self.html)
+        # Sprungziele aus der App (K6): #/hilfe/<abschnitt>
+        js = (WEB / "help.js").read_text(encoding="utf-8")
+        self.assertIn('"einrichtungs-prompt": "einrichtung"', js)
+        self.assertIn("vorplanung: \"prompt\"", js)
+        for target in ("m-loeschen", "m-einrichtung", "m-prompt"):
+            self.assertIn(f'id="{target}"', self.html)
+        self.assertIn("#/hilfe/vorplanung", (WEB / "planner.js").read_text(encoding="utf-8"))
+
+    def test_hilfe_mentions_trash_rule(self):
+        rule = "Die App löscht nur, was du in der Löschliste bestätigst, und nur in den Papierkorb. Vorher legt sie eine Sicherung an."
+        self.assertGreaterEqual(self.html.count(rule), 2)  # Grundsatz 3 und Karte „Nicht endgültig löschen“
+        self.assertNotIn("Gelöscht wird nie etwas", self.html)
+        self.assertNotIn("Die App löscht weder Notizen", self.html)
+        self.assertIn("<kbd>⌥⌘⌫</kbd>", self.html)
 
     def test_shell_help_menu(self):
         swift = (ROOT / "mac" / "Sources" / "main.swift").read_text(encoding="utf-8")

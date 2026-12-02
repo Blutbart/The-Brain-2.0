@@ -532,7 +532,7 @@
     if (h.startsWith("#/einrichtungs-prompt")) return { view: "setupPrompt" };
     if (h.startsWith("#/einrichtung/assistent")) return { view: "wizard" };
     if (h.startsWith("#/einrichtung")) return { view: "setup" };
-    if (h.startsWith("#/hilfe")) return { view: "help" };
+    if (h.startsWith("#/hilfe")) return { view: "help", section: h.startsWith("#/hilfe/") ? h.slice("#/hilfe/".length) : "" };
     if (h.startsWith("#/waisen")) return { view: "orphans" };
     if (h.startsWith("#/pflege/widersprueche")) return { view: "conflicts" };
     if (h.startsWith("#/pruefung/")) {
@@ -623,7 +623,7 @@
     }
     S.current = null;
     renderTree();
-    if (r.view === "help") return showHelp();
+    if (r.view === "help") return showHelp(r.section);
     if (r.view === "orphans") return showOrphans();
     if (r.view === "care" || r.view === "conflicts" || r.view === "checkReport") return showCare(r);
     if (r.view === "comments") { setView(el("p", { class: "help" }, "Wird geladen …")); return window.TBComments.page($("tb-view"), commentsCtx(), r.status); }
@@ -1409,11 +1409,11 @@
   }
 
   // --- Hilfe (help.js, Inhalt in hilfe.html) ------------------------------------------
-  function showHelp() {
+  function showHelp(section) {
     document.title = "Hilfe – The Brain 2.0";
     setCrumbs(["Hilfe"]);
     setView(el("p", { class: "help" }, "Wird geladen …"));
-    return window.TBHelp.page($("tb-view"), $("tb-scroller")).catch((e) => setView(errorBox(e.message)));
+    return window.TBHelp.page($("tb-view"), $("tb-scroller"), section).catch((e) => setView(errorBox(e.message)));
   }
 
   // --- Einrichtungs-Assistent (setup.js) ----------------------------------------------
@@ -1567,7 +1567,7 @@
       el("label", { class: "check" }, watchBox, el("span", {}, "Bei Dateiänderungen automatisch neu einlesen",
         el("br"), el("small", { class: "help" }, "Die App schaut alle paar Sekunden auf Änderungszeiten, ohne Inhalte zu lesen."))),
       el("h2", {}, "Ordner für die App"),
-      el("p", { class: "help" }, "In diese Ordner schreibt die App, aber nur nach einem Klick von dir. Sie legt nur neue Dateien an und löscht nie etwas. Fehlt ein Ordner, wird er beim ersten Mal angelegt. Pfade gelten relativ zum Tresor, z. B. „00 Posteingang“."),
+      el("p", { class: "help" }, "In diese Ordner schreibt die App, aber nur nach einem Klick von dir. Sie legt nur neue Dateien an. Gelöscht wird nur, was du in der Löschliste bestätigst, und nur in den Papierkorb. Fehlt ein Ordner, wird er beim ersten Mal angelegt. Pfade gelten relativ zum Tresor, z. B. „00 Posteingang“."),
       el("div", { class: "folder-grid" }, FOLDERS.map(([k, label, help]) => el("label", { class: "field" },
         el("span", {}, label), folderInputs[k], el("small", {}, help))),
         el("label", { class: "field" }, el("span", {}, "Tagesnotizen"), dailyDir,

@@ -339,7 +339,7 @@ class AbnahmeStufe4Tests(unittest.TestCase):
     def test_a11_base_text_honest_about_writing(self):
         ov = self.js("overview.js")
         self.assertNotIn("liest nur und ändert nichts", ov)
-        self.assertIn("schreibt nur, wenn du es auslöst, und löscht nie", ov)
+        self.assertIn("schreibt nur, wenn du es auslöst, und löscht nur nach Bestätigung in den Papierkorb", ov)
 
     def test_a1_random_button_optional(self):
         app = self.js()
