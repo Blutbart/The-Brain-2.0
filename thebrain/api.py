@@ -2067,9 +2067,33 @@ def entry_propose(home, vault_id: str, note_id: str, body, runner=None, urlopen=
     if ask is None:
         return {"ask": "no_claude", "key": keychain.has_key(runner or keychain.run)}
     res = _entry_call(entry.propose, home, v.id, Path(v.path), meta["path"], body.get("entry"),
-                      body.get("with_time") is True, ask, clock or _clock())
+                      body.get("with_time") is True, ask, clock or _clock(), v.intake_heading)
     res["engine"] = engine
     return res
+
+
+def intake_view(home, vault_id: str, note_id=None, folder=None) -> dict:
+    """Stufe 8b (9): Aufnahmeregel für eine Notiz bzw. einen Ordner (nächstgelegene CLAUDE.md/AGENTS.md).
+    Ohne Notiz: Ordner der Schnellerfassung (Posteingang). Ergebnis: {heading, text, path} oder {} (aus/fehlt)."""
+    from . import entry, vaultwrite
+    v = _vault(home, vault_id)
+    if not v.intake_heading:
+        return {"off": True}
+    if isinstance(note_id, str) and note_id:
+        db = _require_index(home, vault_id)
+        meta = note_meta(db, _nfc(note_id))
+        if meta is None:
+            raise ApiError(404, STALE)
+        rel = meta["path"]
+    else:
+        base = folder if isinstance(folder, str) and folder.strip() else v.inbox_dir
+        try:
+            base = vaultwrite.check_folder(base) if base.strip().strip("/") else ""
+        except ValueError:
+            raise ApiError(400, "Ungültiger Ordner.") from None
+        rel = f"{base}/_.md" if base else "_.md"
+    found = entry.intake_section(entry.rules_for(Path(v.path), rel), v.intake_heading)
+    return found or {"missing": True, "heading": v.intake_heading}
 
 
 def entry_accept(home, vault_id: str, note_id: str, body, clock=None) -> dict:

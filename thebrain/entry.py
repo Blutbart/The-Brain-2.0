@@ -11,8 +11,10 @@ Regeln (Stufe 6, E5, V4–V10):
 """
 import difflib
 import json
+import re
 import secrets
 import threading
+import unicodedata
 from pathlib import Path
 
 from . import backup
@@ -42,6 +44,12 @@ SCHEMA = {
             },
         },
         "hinweis": {"type": "string"},
+        "aufnahme": {  # Stufe 8b: Einschätzung nach der Aufnahmeregel des Tresors (nur ein Hinweis)
+            "type": "object",
+            "properties": {"passt": {"type": "boolean"}, "grund": {"type": "string"}},
+            "required": ["passt", "grund"],
+            "additionalProperties": False,
+        },
     },
     "required": ["einfuegungen", "hinweis"],
     "additionalProperties": False,
@@ -56,6 +64,13 @@ SYSTEM = (
     "\"hinweis\": \"kurze Begründung auf Deutsch\"}. nach_zeile ist die Zeilennummer, nach der eingefügt wird; "
     "0 heißt ganz oben (nach dem Kopfbereich)."
 )
+INTAKE_SYSTEM = (
+    " Steht im Auftrag eine Aufnahmeregel, prüfe den Eintrag dagegen und antworte zusätzlich mit "
+    "\"aufnahme\": {\"passt\": true/false, \"grund\": \"ein kurzer Satz\"}. Schlage die Einfügung trotzdem vor; "
+    "der Mensch entscheidet."
+)
+INTAKE_MAX = 4000
+_ATX = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t#]*$")
 
 
 class EntryError(Exception):
@@ -92,6 +107,35 @@ def rules_for(root, rel: str) -> list:
     return out
 
 
+def intake_section(rules: list, heading: str):
+    """Stufe 8b (9): Abschnitt der Aufnahmeregel aus den Regel-Dateien (erste Fundstelle, nächstgelegene zuerst).
+    Überschrift enthält `heading` (ohne Groß/Klein). Rückgabe: {path, heading, text} oder None."""
+    want = unicodedata.normalize("NFC", heading or "").strip().casefold()
+    if not want:
+        return None
+    for path, text in rules:
+        lines = text.replace("\r\n", "\n").split("\n")
+        in_code = False
+        for i, ln in enumerate(lines):
+            if ln.lstrip().startswith(("```", "~~~")):
+                in_code = not in_code
+            m = None if in_code else _ATX.match(ln)
+            if not m or want not in unicodedata.normalize("NFC", m.group(2)).casefold():
+                continue
+            level, body, code = len(m.group(1)), [], False
+            for nxt in lines[i + 1:]:
+                if nxt.lstrip().startswith(("```", "~~~")):
+                    code = not code
+                n2 = None if code else _ATX.match(nxt)
+                if n2 and len(n2.group(1)) <= level:
+                    break
+                body.append(nxt)
+            content = "\n".join(body).strip()
+            if content:
+                return {"path": path, "heading": m.group(2).strip(), "text": content[:INTAKE_MAX]}
+    return None
+
+
 def _decode(raw: bytes):
     bom = BOM if raw.startswith(BOM) else b""
     try:
@@ -122,13 +166,16 @@ def with_time_prefix(entry: str, when) -> str:
     return f"{when.strftime('%H:%M')} – {entry}"
 
 
-def build_request(note_text: str, entry: str, rules: list) -> str:
-    """Auftrag an die KI: Regeln des Tresors, Notiz mit Zeilennummern, Eintrag."""
+def build_request(note_text: str, entry: str, rules: list, intake=None) -> str:
+    """Auftrag an die KI: Regeln des Tresors, (Stufe 8b) Aufnahmeregel, Notiz mit Zeilennummern, Eintrag."""
     lines = note_text.splitlines()
     head = header_lines(note_text.splitlines(keepends=True))
     parts = []
     for path, text in rules:
         parts.append(f"## Regeln aus {path}\n\n{text.strip()}")
+    if intake:
+        parts.append(f"## Aufnahmeregel (aus {intake['path']}, „{intake['heading']}“)\n\n{intake['text']}\n\n"
+                     "Prüfe, ob der Eintrag danach ins Brain gehört, und sag es im Feld „aufnahme“.")
     numbered = "\n".join(f"{i:>4}| {ln}" for i, ln in enumerate(lines, 1))
     info = (f"Die Zeilen 1 bis {head} sind der Kopfbereich (zwischen ---): dort nicht einfügen, "
             f"also nach_zeile 0 oder mindestens {head}.") if head else "Die Notiz hat keinen Kopfbereich."
@@ -261,7 +308,7 @@ def _read(root: Path, rel: str):
     return raw, vw.fingerprint(p)
 
 
-def propose(home, vault_id: str, root, rel: str, entry, with_time: bool, ask, clock) -> dict:
+def propose(home, vault_id: str, root, rel: str, entry, with_time: bool, ask, clock, intake_heading: str = "") -> dict:
     """ask(prompt, schema, system, cwd) → Antwort der KI als dict. Liefert {id, diff, hinweis, expected}."""
     root = Path(root)
     rel = vw.check_rel(rel)
@@ -273,15 +320,21 @@ def propose(home, vault_id: str, root, rel: str, entry, with_time: bool, ask, cl
     now = clock()
     if with_time:
         entry = with_time_prefix(entry, now)
-    prompt = build_request(text, entry, rules_for(root, rel))
+    rules = rules_for(root, rel)
+    intake = intake_section(rules, intake_heading)
+    prompt = build_request(text, entry, rules, intake)
     folder = (root / rel).parent
-    answer = ask(prompt, SCHEMA, SYSTEM, folder)
+    answer = ask(prompt, SCHEMA, SYSTEM + (INTAKE_SYSTEM if intake else ""), folder)
     if not isinstance(answer, dict):
         raise EntryError("Die Antwort der KI ist ungültig.")
     new = apply_inserts(raw, answer.get("einfuegungen"))
     hint = answer.get("hinweis") if isinstance(answer.get("hinweis"), str) else ""
     pid = remember(vault_id, rel, fp, new, now)
-    return {"id": pid, "diff": diff_lines(raw, new), "hinweis": hint[:2000], "expected": fp, "entry": entry}
+    res = {"id": pid, "diff": diff_lines(raw, new), "hinweis": hint[:2000], "expected": fp, "entry": entry}
+    a = answer.get("aufnahme")
+    if intake and isinstance(a, dict) and isinstance(a.get("passt"), bool):
+        res["aufnahme"] = {"passt": a["passt"], "grund": str(a.get("grund") or "")[:500], "path": intake["path"]}
+    return res
 
 
 def cancel(proposal_id) -> None:
