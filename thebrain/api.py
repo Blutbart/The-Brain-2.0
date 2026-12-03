@@ -550,7 +550,7 @@ def satellites_view(home, vault_id: str) -> dict:
     """Stufe 8b (4): Skills und MCP-Server als Satelliten (nur Namen und Beschreibungen, nur gelesen)."""
     from . import satellites
     v = _vault(home, vault_id)
-    items = satellites.discover(Path(v.path), SATELLITE_HOME)
+    items = satellites.discover(Path(v.path), SATELLITE_HOME, v.exclude)
     return {"items": items, "skills": sum(1 for i in items if i["kind"] == "skill"),
             "mcp": sum(1 for i in items if i["kind"] == "mcp")}
 

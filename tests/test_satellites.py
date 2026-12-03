@@ -38,6 +38,33 @@ class DiscoverTests(unittest.TestCase):
             self.assertNotIn("geheim", json.dumps(items))
             self.assertNotIn("npx", json.dumps(items))
 
+    def test_project_folders_symlinks_and_exclude(self):
+        """Skills und MCP-Server in Unterordnern (Projektordner) zählen mit; verknüpfte Skill-Ordner auch, ein über
+        Verknüpfungen mehrfach liegender Skill erscheint einmal mit allen Herkünften."""
+        import os
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            root = make_vault(t / "v", {
+                "20 Dienst/.claude/skills/funk/SKILL.md": "---\nname: funk\ndescription: Digitalfunk.\n---\n",
+                "10 Projekte/Digitalfunk/notiz.md": "# N",
+                "10 Projekte/Digitalfunk/.mcp.json": json.dumps({"mcpServers": {"omni": {"command": "x"}}}),
+                "10 Projekte/Digitalfunk/eigen.skill": "zip",
+                "Archiv/.claude/skills/alt/SKILL.md": "---\nname: alt\n---\n",
+                "a/b/c/d/e/.claude/skills/tief/SKILL.md": "---\nname: tief\n---\n",
+            })
+            sk = root / "10 Projekte/Digitalfunk/.claude/skills"
+            sk.mkdir(parents=True)
+            os.symlink("../../../../20 Dienst/.claude/skills/funk", sk / "funk")
+            pdir = str((root / "10 Projekte/Digitalfunk").resolve())
+            home = make_vault(t / "h", {".claude.json": json.dumps(
+                {"projects": {pdir: {"mcpServers": {"projekt-db": {"command": "y"}}}}})})
+            items = satellites.discover(root, home, ["/Archiv/"])
+            names = [(i["kind"], i["name"], i["origin"]) for i in items]
+            self.assertEqual(names, [
+                ("skill", "funk", "Ordner 10 Projekte/Digitalfunk · Ordner 20 Dienst"),
+                ("mcp", "omni", "Ordner 10 Projekte/Digitalfunk (.mcp.json)"),
+                ("mcp", "projekt-db", "Claude Code (Ordner 10 Projekte/Digitalfunk)")])
+
     def test_nothing_found_and_broken_files(self):
         with tempfile.TemporaryDirectory() as t:
             root = make_vault(Path(t) / "v", {".mcp.json": "kaputt", "a.md": "# A"})

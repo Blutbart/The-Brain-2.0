@@ -3,8 +3,12 @@ Mitte der Wolke.
 
 Nur lesen, nur Namen und Beschreibungen. Befehle, Argumente, Adressen und Umgebungsvariablen der MCP-Server werden
 nie gelesen oder weitergegeben (dort stehen oft Schlüssel). Quellen:
-- Skills: <Tresor>/.claude/skills/*/SKILL.md und ~/.claude/skills/*/SKILL.md (Name und Beschreibung aus dem Kopf)
-- MCP: <Tresor>/.mcp.json, ~/.claude.json (allgemein und für diesen Tresor), Konfiguration der Claude-App
+- Skills: <Tresor>/.claude/skills/*/SKILL.md, dasselbe in Unterordnern des Tresors (z. B. ein Projektordner mit
+  eigenen Skills, höchstens SUB_DEPTH Ebenen tief, ohne ausgeschlossene und versteckte Ordner) und
+  ~/.claude/skills/*/SKILL.md. Skill-Ordner dürfen Verknüpfungen sein. Name und Beschreibung aus dem Kopf.
+- MCP: <Tresor>/.mcp.json und in Unterordnern, ~/.claude.json (allgemein, für den Tresor und für Ordner darin),
+  Konfiguration der Claude-App
+Ein Skill, der über Verknüpfungen an mehreren Stellen liegt, erscheint einmal mit allen Herkünften.
 """
 import json
 import os
@@ -12,12 +16,16 @@ import unicodedata
 from pathlib import Path
 
 from .note import parse_frontmatter
+from .scan import rule_matcher
 
 MAX_ITEMS = 120
 HEAD_READ = 16 * 1024
 JSON_MAX = 20 * 1024 * 1024  # ~/.claude.json kann groß werden
 DESC_MAX = 300
 NAME_MAX = 80
+SUB_DEPTH = 4
+WALK_MAX_DIRS = 5000
+SKIP_DIRS = {"node_modules", "__pycache__"}
 DESKTOP_CONFIG = ("Library", "Application Support", "Claude", "claude_desktop_config.json")
 
 
@@ -46,22 +54,44 @@ def _skills(folder: Path, origin: str) -> list:
     except OSError:
         return out
     for e in entries:
-        if e.name.startswith(".") or not e.is_dir(follow_symlinks=False):
+        if e.name.startswith("."):
             continue
-        f = Path(e.path) / "SKILL.md"
         try:
-            if not f.is_file() or f.is_symlink():
+            if not e.is_dir():  # Verknüpfungen auf Skill-Ordner sind erlaubt (nur gelesen)
+                continue
+            f = Path(e.path) / "SKILL.md"
+            if not f.is_file():
                 continue
             with open(f, "rb") as fh:
                 head = fh.read(HEAD_READ).decode("utf-8", errors="replace")
+            real = os.path.realpath(f)
         except OSError:
             continue
-        fm, _, _ = parse_frontmatter(head.lstrip("﻿"))
+        fm, _, _ = parse_frontmatter(head.lstrip("\ufeff"))
         name = _clean(fm.get("name") or e.name, NAME_MAX)
         desc = fm.get("description")
         out.append({"kind": "skill", "name": name, "origin": origin,
-                    "desc": _clean(desc if isinstance(desc, str) else "", DESC_MAX)})
+                    "desc": _clean(desc if isinstance(desc, str) else "", DESC_MAX), "_real": real})
     return out
+
+
+def _subfolders(root: Path, exclude) -> list:
+    """Unterordner des Tresors (relativ, ohne die Wurzel), in denen .claude/skills oder .mcp.json liegt."""
+    match = rule_matcher(exclude or [])
+    found, seen_dirs = [], 0
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        rel = os.path.relpath(dirpath, root)
+        rel = "" if rel == "." else Path(rel).as_posix()
+        depth = 0 if not rel else rel.count("/") + 1
+        seen_dirs += 1
+        if rel and (".mcp.json" in filenames or os.path.isdir(os.path.join(dirpath, ".claude", "skills"))):
+            found.append(rel)
+        if depth >= SUB_DEPTH or seen_dirs >= WALK_MAX_DIRS:
+            dirnames[:] = []
+            continue
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in SKIP_DIRS
+                             and not match(f"{rel}/{d}/x" if rel else f"{d}/x"))
+    return found
 
 
 def _servers(data, origin: str) -> list:
@@ -79,15 +109,21 @@ def _servers(data, origin: str) -> list:
     return out
 
 
-def discover(vault_root, home_dir=None) -> list:
-    """Alle Satelliten (Skills zuerst, dann MCP-Server), ohne Doppelte (gleiche Art, gleicher Name, gleiche
-    Herkunft), höchstens MAX_ITEMS. home_dir: Benutzerordner (für Tests einstellbar)."""
+def discover(vault_root, home_dir=None, exclude=None) -> list:
+    """Alle Satelliten (Skills zuerst, dann MCP-Server), höchstens MAX_ITEMS. Gleiche Art und gleicher Name aus
+    derselben Datei (oder bei MCP derselben Herkunft) erscheinen einmal. home_dir: Benutzerordner (für Tests
+    einstellbar). exclude: Ausschlüsse des Tresors (diese Ordner werden nicht durchsucht)."""
     root = Path(vault_root)
     home = Path(home_dir) if home_dir is not None else Path.home()
+    subs = _subfolders(root, exclude) if root.is_dir() else []
     items = []
     items += _skills(root / ".claude" / "skills", "Tresor")
+    for rel in subs:
+        items += _skills(root / rel / ".claude" / "skills", "Ordner " + rel)
     items += _skills(home / ".claude" / "skills", "Persönlich")
     items += _servers(_read_json(root / ".mcp.json"), "Tresor (.mcp.json)")
+    for rel in subs:
+        items += _servers(_read_json(root / rel / ".mcp.json"), f"Ordner {rel} (.mcp.json)")
     cfg = _read_json(home / ".claude.json")
     items += _servers(cfg, "Claude Code")
     if isinstance(cfg, dict) and isinstance(cfg.get("projects"), dict):
@@ -95,14 +131,21 @@ def discover(vault_root, home_dir=None) -> list:
             key = str(root.resolve())
         except OSError:
             key = str(root)
-        proj = cfg["projects"].get(key)
-        items += _servers(proj, "Claude Code (dieser Tresor)")
+        items += _servers(cfg["projects"].get(key), "Claude Code (dieser Tresor)")
+        for pkey in sorted(k for k in cfg["projects"] if isinstance(k, str)):
+            if pkey.startswith(key.rstrip("/") + "/"):
+                rel = _nfc(pkey[len(key.rstrip("/")) + 1:])
+                items += _servers(cfg["projects"][pkey], f"Claude Code (Ordner {rel})")
     items += _servers(_read_json(home.joinpath(*DESKTOP_CONFIG)), "Claude-App")
-    seen, out = set(), []
+    index, out = {}, []
     for it in items:
-        k = (it["kind"], it["name"].casefold(), it["origin"])
-        if k in seen:
+        real = it.pop("_real", None)
+        k = (it["kind"], it["name"].casefold(), real or it["origin"])
+        if k in index:
+            prev = index[k]
+            if it["origin"] not in prev["origin"].split(" · "):
+                prev["origin"] += " · " + it["origin"]
             continue
-        seen.add(k)
+        index[k] = it
         out.append(it)
     return out[:MAX_ITEMS]

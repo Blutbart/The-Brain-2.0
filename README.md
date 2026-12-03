@@ -152,7 +152,7 @@ Die App ändert in Paperless nichts und lädt nichts hoch. Ist der Server nicht 
 
 ## Pflege schärfen, Aufnahmeregel, Heute, Satelliten (ab 0.9)
 
-**Gebrauchsdateien** (*Pflege → Einstellungen*, Vorgabe `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `STATUS.md`, `README.md`, `UEBERGABE.md`, `ENTSCHEIDUNGEN.md`, `IDEEN.md`): bleiben durchsuchbar, erscheinen aber in keiner Pflege-Liste und sind in der Löschliste „geschützt“. **Pflege-Ausschlüsse** (gleiche Schreibweise wie die Ausschlussregeln, etwa `raw/`) blenden Ordner oder Dateien nur aus der Pflege aus; Suche, Karte und Sicherung sehen sie weiter.
+**Gebrauchsdateien** (*Einstellungen → Tresor → Pflege*, Vorgabe `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `STATUS.md`, `README.md`, `UEBERGABE.md`, `ENTSCHEIDUNGEN.md`, `IDEEN.md`): bleiben durchsuchbar, erscheinen aber in keiner Pflege-Liste und sind in der Löschliste „geschützt“. **Pflege-Ausschlüsse** (gleiche Schreibweise wie die Ausschlussregeln, etwa `raw/`) blenden Ordner oder Dateien nur aus der Pflege aus; Suche, Karte und Sicherung sehen sie weiter.
 
 **Neue Pflege-Listen**: dünne Hauptseiten (weniger als 400 Zeichen Text bei mindestens 5 Rückverweisen), fehlende Seiten (Verweisziele ohne Notiz, auf die mindestens 3 Notizen zeigen), tote Quellenangaben (Einträge im Kopf-Feld `quellen`, die wie Pfade aussehen und weder neben der Notiz noch in einem Ordner darüber bis zur Tresor-Wurzel zu finden sind) und „Projektwissen nicht nachgeführt“ (Projektordner mit `STATUS.md`, zu denen keine Brain-Seite außerhalb des Ordners verweist oder deren Statusdatei mehr als einen Tag neuer ist). Alle Grenzen und Namen sind einstellbar, leer schaltet die Prüfung ab. Jeder Fund lässt sich **ausblenden** (gemerkt in den App-Daten, „wieder zeigen“ je Liste).
 
@@ -164,7 +164,7 @@ Die App ändert in Paperless nichts und lädt nichts hoch. Ist der Server nicht 
 
 **Heute**: Die App merkt sich in den App-Daten (`growth.json`), wann sie eine Notiz zuerst gesehen hat, und Tageszahlen. Die Tafel in der Wolke zeigt neue und geänderte Notizen, den Wörter-Zuwachs, den Verlauf nach Stunden und die letzten 14 Tage. Auf Wunsch leuchten heute neue Notizen gold, geänderte bekommen einen Ring. Der erste Lauf gilt als Ausgangsstand.
 
-**Satelliten**: Skills (`.claude/skills/*/SKILL.md` im Tresor und im Benutzerordner) und MCP-Server (`.mcp.json` im Tresor, `~/.claude.json`, Konfiguration der Claude-App) kreisen als kleine Zeichen um die Mitte der Wolke. Gelesen werden nur Namen und Beschreibungen, nie Befehle, Argumente oder Umgebungsvariablen. Darüberfahren oder Klick zeigt Name, Art und Herkunft. Abschaltbar unter *Profil & Darstellung*.
+**Satelliten**: Skills (`.claude/skills/*/SKILL.md` im Tresor, in Unterordnern wie Projektordnern und im Benutzerordner, auch als Verknüpfung) und MCP-Server (`.mcp.json` im Tresor, `~/.claude.json`, Konfiguration der Claude-App) kreisen als kleine Zeichen um die Mitte der Wolke. Gelesen werden nur Namen und Beschreibungen, nie Befehle, Argumente oder Umgebungsvariablen. Darüberfahren oder Klick zeigt Name, Art und Herkunft. Abschaltbar unter *Profil & Darstellung*.
 
 ## Hilfe
 
