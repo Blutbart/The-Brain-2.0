@@ -543,6 +543,18 @@ def overview_view(home, vault_id: str) -> dict:
             "clusters": lay["clusters"], "nodes": nodes, "edges": edges}
 
 
+SATELLITE_HOME = None  # für Tests ersetzbar (Benutzerordner); None = echter Benutzerordner
+
+
+def satellites_view(home, vault_id: str) -> dict:
+    """Stufe 8b (4): Skills und MCP-Server als Satelliten (nur Namen und Beschreibungen, nur gelesen)."""
+    from . import satellites
+    v = _vault(home, vault_id)
+    items = satellites.discover(Path(v.path), SATELLITE_HOME)
+    return {"items": items, "skills": sum(1 for i in items if i["kind"] == "skill"),
+            "mcp": sum(1 for i in items if i["kind"] == "mcp")}
+
+
 def growth_view(home, vault_id: str, today=None) -> dict:
     """Stufe 8b (3): Wissenszuwachs heute und der letzten 14 Tage (aus den Einlese-Läufen)."""
     from datetime import date

@@ -495,6 +495,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, api.comments_all(home, vid, q("status")))
                 if sub == "care":
                     return self._json(200, api.care_view(home, vid))
+                if sub == "satellites":
+                    return self._json(200, api.satellites_view(home, vid))
                 if sub == "growth":
                     return self._json(200, api.growth_view(home, vid))
                 if sub == "intake":
