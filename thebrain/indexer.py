@@ -50,7 +50,7 @@ PROGRESS_STEP = 50
 
 
 def run_index(home: Path, vault_id: str,
-              progress: Optional[Callable[[int, int], None]] = None) -> IndexReport:
+              progress: Optional[Callable[[int, int], None]] = None, today=None) -> IndexReport:
     """Liest den Tresor ein. progress(gelesen, gesamt) kommt am Anfang, alle PROGRESS_STEP Notizen und am Ende."""
     start = time.perf_counter()
     vault = get_vault(home, vault_id)
@@ -92,6 +92,12 @@ def run_index(home: Path, vault_id: str,
     _write_if_changed(data_dir / "layout.json", dump_json(compute_layout(graph)))
     clusters = cluster_map(notes, vault)
     build_store(data_dir / "index.sqlite", notes, clusters, edges=res.edges, assets=scan.assets)
+    try:  # Stufe 8b: Wissenszuwachs (abgeleitet, nur App-Daten); ein Fehler darf das Einlesen nicht stören
+        from datetime import date
+        from . import growth
+        growth.update(home, vault.id, [(n.id, n.words) for n in notes], len(res.edges), today or date.today())
+    except (OSError, ValueError):
+        warnings.append("Wissenszuwachs konnte nicht gespeichert werden")
 
     catalog = "nicht gewünscht"
     if vault.catalog_path:

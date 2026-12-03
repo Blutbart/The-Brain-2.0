@@ -1,0 +1,119 @@
+"""Wissenszuwachs (Stufe 8b, Punkt 3): was heute dazukam, abgeleitet aus den Einlese-Läufen.
+
+Beim Einlesen merkt sich die App in den App-Daten (vaults/<Tresor>/growth.json), an welchem Tag sie eine Notiz
+zum ersten Mal sah, und die Tageszahlen (Notizen, Wörter, Verweise). Der erste Lauf ist der Ausgangsstand und
+zählt nicht als „neu“. Die Datei ist abgeleitet, wird nie von Hand bearbeitet und ändert nichts im Tresor.
+„Heute“ kommt immer als Parameter (Tests hängen nicht von der Uhr ab).
+"""
+import json
+import os
+import sqlite3
+import tempfile
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+VERSION = 1
+KEEP_DAYS = 400
+HISTORY_DAYS = 14
+LIST_MAX = 200
+
+
+def _file(home, vid: str) -> Path:
+    return Path(home) / "vaults" / vid / "growth.json"
+
+
+def load(home, vid: str) -> dict:
+    try:
+        data = json.loads(_file(home, vid).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or data.get("version") != VERSION:
+        return {}
+    fs, days = data.get("first_seen"), data.get("days")
+    if not isinstance(fs, dict) or not isinstance(days, dict):
+        return {}
+    return {"version": VERSION, "baseline": str(data.get("baseline") or ""),
+            "first_seen": {k: v for k, v in fs.items() if isinstance(k, str) and isinstance(v, str)},
+            "days": {k: v for k, v in days.items() if isinstance(k, str) and isinstance(v, dict)}}
+
+
+def _save(home, vid: str, data: dict) -> None:
+    f = _file(home, vid)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=f.parent, prefix=".growth-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        os.replace(tmp, f)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+def update(home, vid: str, notes, links: int, today: date) -> dict:
+    """notes: [(Kennung, Wörter)]. Merkt neue Kennungen mit dem heutigen Tag und die Tageszahlen."""
+    old = load(home, vid)
+    day = today.isoformat()
+    first = not old
+    seen = old.get("first_seen", {})
+    ids = [(i, w) for i, w in notes if isinstance(i, str)]
+    fs = {i: seen.get(i, "" if first else day) for i, _ in ids}
+    days = dict(old.get("days", {}))
+    days[day] = {"notes": len(ids), "words": sum(int(w or 0) for _, w in ids), "links": int(links or 0)}
+    cutoff = (today - timedelta(days=KEEP_DAYS)).isoformat()
+    days = {k: v for k, v in days.items() if k >= cutoff}
+    data = {"version": VERSION, "baseline": old.get("baseline") or day, "first_seen": fs, "days": days}
+    _save(home, vid, data)
+    return data
+
+
+def _local_day(ts: float) -> date:
+    return datetime.fromtimestamp(ts).date()
+
+
+def view(home, vid: str, db: Path, today: date, day_of=_local_day, hour_of=None) -> dict:
+    """Zahlen für die Tafel „Heute“ und das Leuchten in der Wolke."""
+    hour_of = hour_of or (lambda ts: datetime.fromtimestamp(ts).hour)
+    data = load(home, vid)
+    day = today.isoformat()
+    rows = []
+    if Path(db).is_file():
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        try:
+            rows = con.execute("SELECT id, title, mtime FROM notes ORDER BY id").fetchall()
+        finally:
+            con.close()
+    fs = data.get("first_seen", {})
+    new, changed, hours = [], [], [0] * 24
+    for nid, title, mtime in rows:
+        is_new = fs.get(nid) == day
+        touched = bool(mtime) and day_of(mtime) == today
+        if is_new:
+            new.append({"id": nid, "title": title})
+        elif touched:
+            changed.append({"id": nid, "title": title})
+        if (is_new or touched) and mtime and day_of(mtime) == today:
+            hours[hour_of(mtime)] += 1
+    days = data.get("days", {})
+    prev = [k for k in days if k < day]
+    base = days[max(prev)] if prev else None
+    cur = days.get(day)
+    new_by_day: dict = {}
+    for d in fs.values():
+        if d:
+            new_by_day[d] = new_by_day.get(d, 0) + 1
+    history = []
+    for k in range(HISTORY_DAYS - 1, -1, -1):
+        d = (today - timedelta(days=k)).isoformat()
+        e = days.get(d)
+        history.append({"date": d, "notes": e.get("notes") if e else None, "words": e.get("words") if e else None,
+                        "new": new_by_day.get(d, 0)})
+    return {
+        "today": day, "baseline": data.get("baseline", ""), "tracked": bool(data),
+        "new": new[:LIST_MAX], "changed": changed[:LIST_MAX], "new_count": len(new), "changed_count": len(changed),
+        "hours": hours,
+        "words_delta": (cur["words"] - base["words"]) if cur and base else 0,
+        "notes_delta": (cur["notes"] - base["notes"]) if cur and base else 0,
+        "days": history,
+    }

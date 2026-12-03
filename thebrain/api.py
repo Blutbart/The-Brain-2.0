@@ -364,8 +364,33 @@ def note_view(home, vault_id: str, note_id: str) -> dict:
         "warnings": note.warnings + r.warnings,
         "review": note.review, "review_field": v.review_field, "fp": _note_fp(v, note.path),
         "daily": _is_daily(v, note.path), "tasks": [list(x) for x in note.tasks],
+        "sources": _note_sources(db, v, note), "sources_field": v.care_sources_field,
         **_note_updated(v, note),
     }
+
+
+def _note_sources(db: Path, v, note) -> list:
+    """Stufe 8b (b): Einträge des Quellen-Felds für den Leser. kind: note (öffnen), file (Anhang öffnen),
+    found (gibt es, aber nicht eingelesen, z. B. Ordner), missing (fehlt), text (kein Pfad)."""
+    from . import care
+    field = (v.care_sources_field or "").casefold()
+    if not field or field not in note.frontmatter:
+        return []
+    root, out = Path(v.path), []
+    for e in care.source_entries(note.frontmatter.get(field))[:50]:
+        if not care.is_path_like(e):
+            out.append({"text": e, "kind": "text"})
+            continue
+        rel = care.resolve_source(root, note.path, e)
+        if rel is None:
+            out.append({"text": e, "kind": "missing"})
+        elif rel.lower().endswith(".md") and note_meta(db, rel[:-3]) is not None:
+            out.append({"text": e, "kind": "note", "id": rel[:-3]})
+        elif asset_exists(db, rel):
+            out.append({"text": e, "kind": "file", "path": rel})
+        else:
+            out.append({"text": e, "kind": "found", "path": rel})
+    return out
 
 
 def _note_updated(v, note) -> dict:
@@ -516,6 +541,14 @@ def overview_view(home, vault_id: str) -> dict:
     edges = [[n_index[s], n_index[t]] for s, t in g.get("edges", []) if s in n_index and t in n_index]
     return {"indexed": True, "name": v.name, "stats": g.get("stats"), "center_r": lay["center_r"],
             "clusters": lay["clusters"], "nodes": nodes, "edges": edges}
+
+
+def growth_view(home, vault_id: str, today=None) -> dict:
+    """Stufe 8b (3): Wissenszuwachs heute und der letzten 14 Tage (aus den Einlese-Läufen)."""
+    from datetime import date
+    from . import growth
+    _vault(home, vault_id)
+    return growth.view(home, vault_id, _db(home, vault_id), today or date.today())
 
 
 def _excerpt(body_html: str) -> str:

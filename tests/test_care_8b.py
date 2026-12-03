@@ -230,3 +230,24 @@ class CareVaultTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(fts5_available(), "SQLite ohne FTS5")
+class NoteSourcesTests(unittest.TestCase):
+    def test_sources_in_note_view(self):
+        with tempfile.TemporaryDirectory() as t:
+            home = Path(t) / "home"
+            root = make_vault(Path(t) / "v", {
+                "b/wiki/s.md": "---\nquellen: [raw/a.md, raw/weg.md, bild.png, raw/, paperless#3]\n---\n# S\n",
+                "b/raw/a.md": "# A\n", "b/wiki/bild.png": b"\x89PNG",
+            })
+            vid = add_vault(home, root).id
+            api.reindex(home, vid, force=True)
+            n = api.note_view(home, vid, "b/wiki/s")
+            self.assertEqual([(x["text"], x["kind"]) for x in n["sources"]],
+                             [("raw/a.md", "note"), ("raw/weg.md", "missing"), ("bild.png", "file"),
+                              ("raw/", "found"), ("paperless#3", "text")])
+            self.assertEqual(n["sources"][0]["id"], "b/raw/a")
+            self.assertEqual(n["sources"][2]["path"], "b/wiki/bild.png")
+            update_vault(home, vid, stage8b={"care_sources_field": ""})
+            self.assertEqual(api.note_view(home, vid, "b/wiki/s")["sources"], [])
