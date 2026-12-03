@@ -150,6 +150,22 @@ Die App ändert in Paperless nichts und lädt nichts hoch. Ist der Server nicht 
 
 **Neue Kürzel**: ⌥⌘⌫ Zum Löschen vormerken (auch *Bearbeiten → Zum Löschen vormerken*), *Gehe zu → Löschliste*.
 
+## Pflege schärfen, Aufnahmeregel, Heute, Satelliten (ab 0.9)
+
+**Gebrauchsdateien** (*Pflege → Einstellungen*, Vorgabe `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `STATUS.md`, `README.md`, `UEBERGABE.md`, `ENTSCHEIDUNGEN.md`, `IDEEN.md`): bleiben durchsuchbar, erscheinen aber in keiner Pflege-Liste und sind in der Löschliste „geschützt“. **Pflege-Ausschlüsse** (gleiche Schreibweise wie die Ausschlussregeln, etwa `raw/`) blenden Ordner oder Dateien nur aus der Pflege aus; Suche, Karte und Sicherung sehen sie weiter.
+
+**Neue Pflege-Listen**: dünne Hauptseiten (weniger als 400 Zeichen Text bei mindestens 5 Rückverweisen), fehlende Seiten (Verweisziele ohne Notiz, auf die mindestens 3 Notizen zeigen), tote Quellenangaben (Einträge im Kopf-Feld `quellen`, die wie Pfade aussehen und weder neben der Notiz noch in einem Ordner darüber bis zur Tresor-Wurzel zu finden sind) und „Projektwissen nicht nachgeführt“ (Projektordner mit `STATUS.md`, zu denen keine Brain-Seite außerhalb des Ordners verweist oder deren Statusdatei mehr als einen Tag neuer ist). Alle Grenzen und Namen sind einstellbar, leer schaltet die Prüfung ab. Jeder Fund lässt sich **ausblenden** (gemerkt in den App-Daten, „wieder zeigen“ je Liste).
+
+**Verwaiste Kommentare**: Beim Löschen verwirft die App offene Kommentare zu den gelöschten Notizen mit (Häkchen, Standard an); „Zurücknehmen“ öffnet sie wieder. In der Kommentarliste räumt „Alle verwerfen“ Kommentare zu fehlenden Notizen auf. Kommentar-Dateien werden nie gelöscht.
+
+**Aufnahmeregel**: Gibt es in der nächstgelegenen `CLAUDE.md` oder `AGENTS.md` über dem Ziel einen Abschnitt „Was ins Brain gehört“ (Überschrift einstellbar), zeigt die App ihn beim Einarbeiten und bei der Schnellerfassung aufklappbar an und gibt ihn Claude mit. Claude meldet dann auch „passt nicht ins Brain, weil …“, als Hinweis, nicht als Sperre.
+
+**Quellen im Leser**: Die Einträge im Kopf-Feld `quellen` erscheinen über dem Text als Verweise (Notiz, Datei oder „fehlt“).
+
+**Heute**: Die App merkt sich in den App-Daten (`growth.json`), wann sie eine Notiz zuerst gesehen hat, und Tageszahlen. Die Tafel in der Wolke zeigt neue und geänderte Notizen, den Wörter-Zuwachs, den Verlauf nach Stunden und die letzten 14 Tage. Auf Wunsch leuchten heute neue Notizen gold, geänderte bekommen einen Ring. Der erste Lauf gilt als Ausgangsstand.
+
+**Satelliten**: Skills (`.claude/skills/*/SKILL.md` im Tresor und im Benutzerordner) und MCP-Server (`.mcp.json` im Tresor, `~/.claude.json`, Konfiguration der Claude-App) kreisen als kleine Zeichen um die Mitte der Wolke. Gelesen werden nur Namen und Beschreibungen, nie Befehle, Argumente oder Umgebungsvariablen. Darüberfahren oder Klick zeigt Name, Art und Herkunft. Abschaltbar unter *Profil & Darstellung*.
+
 ## Hilfe
 
 Die Seite **Hilfe** erklärt Sinn, Ziel und Zweck der App für alle, die sie noch nicht kennen: Grundsätze, Ablauf, Kernaufgaben, Rolle der KI, Datenablage, erste Schritte, Kürzel, Begriffe und häufige Fragen. Sie öffnet über das Menü *Hilfe → The Brain 2.0 Hilfe* (⌘?), das Fragezeichen unten in der Seitenleiste oder den Hinweis auf der Willkommensseite und funktioniert ohne Internet.

@@ -28,7 +28,11 @@
     ["duplicates", "Doppelte Titel", "Gleicher Titel (ohne Groß/Klein) in mehreren Notizen."],
     ["missing", "Kopf-Felder fehlen", "Pflichtfelder legst du in den Einstellungen fest."],
     ["stale", "Veraltet", "Datumsfeld älter als die Frist. Notizen ohne das Feld zählen nicht."],
-    ["empty", "Leere Notizen", "Weniger als 20 Zeichen Text ohne Kopf."],
+    ["empty", "Leere Notizen", "Weniger als 20 Zeichen Text ohne Kopf. Gebrauchsdateien wie CLAUDE.md zählen nie."],
+    ["thin", "Dünne Hauptseiten", "Wenig Text, aber viele Notizen verweisen hierher. Grenzen stellst du in den Einstellungen ein."],
+    ["missing_pages", "Fehlende Seiten", "Mehrere Notizen verweisen auf eine Seite, die es nicht gibt (z. B. eine Person oder ein Gerät)."],
+    ["sources", "Tote Quellenangaben", "Pfade im Quellen-Feld, die es im Tresor nicht (mehr) gibt."],
+    ["flow", "Projektwissen nicht nachgeführt", "Die Statusdatei eines Projekts ist neuer als die Brain-Seiten dazu, oder es gibt keine."],
     ["broken", "Verweise ins Leere", "Verweise auf Notizen, die es nicht gibt."],
     ["ambiguous", "Mehrdeutige Verweise", "Der Name passt auf mehrere Notizen."],
     ["orphans", "Ohne Rückverweis", "Keine andere Notiz verweist hierher."],
@@ -43,9 +47,39 @@
     return ctx.el("a", { class: "care-com", href: ctx.commentHref(r.id, line), title: "Kommentar zu dieser Stelle schreiben" }, "Kommentieren");
   }
 
+  // Stufe 8b (a): jeder Fund lässt sich ausblenden
+  function hideBtn(ctx, kind, item) {
+    if (!ctx.hideFinding || !item || !item.hide) return null;
+    return ctx.el("button", { type: "button", class: "link-btn care-hide", title: "Diesen Fund nicht mehr zeigen (merkt sich die App, ändert nichts im Tresor)",
+      onclick: async () => { await ctx.hideFinding(kind, item.hide); if (ctx.reload) ctx.reload(); } }, "Ausblenden");
+  }
+  const fmtDays = (n) => n === 1 ? "1 Tag" : n + " Tage";
+
   function rows(ctx, kind, data) {
+    return baseRows(ctx, kind, data).map((li, i) => {
+      const b = hideBtn(ctx, kind, (data.items || [])[i]);
+      if (b && li) li.append(b);
+      return li;
+    });
+  }
+
+  function baseRows(ctx, kind, data) {
     const el = ctx.el;
     const items = data.items || [];
+    if (kind === "thin") return items.map((n) => el("li", {}, noteLink(ctx, n, `${fmt(n.chars)} Zeichen · ${fmt(n.mentions)} Rückverweise`), commentLink(ctx, n)));
+    if (kind === "missing_pages") {
+      return items.map((g) => el("li", {}, el("b", {}, g.target), " ",
+        el("span", { class: "help" }, `(${fmt(g.count)} Notizen verweisen darauf)`),
+        el("ul", {}, g.notes.map((n) => el("li", {}, noteLink(ctx, n))))));
+    }
+    if (kind === "sources") return items.map((n) => el("li", {}, noteLink(ctx, n, "fehlt: " + n.source), commentLink(ctx, n)));
+    if (kind === "flow") {
+      return items.map((p) => el("li", {}, el("b", {}, p.title), " ",
+        el("a", { href: ctx.noteHref(p.id), title: p.id }, "Statusdatei"), " ",
+        el("span", { class: "help" }, p.kind === "no_page" ? "· keine Brain-Seite gefunden"
+          : `· ${fmtDays(p.days)} neuer als die Brain-Seite`),
+        p.pages.length ? el("ul", {}, p.pages.map((n) => el("li", {}, noteLink(ctx, n)))) : null));
+    }
     if (kind === "duplicates") {
       return items.map((g) => el("li", {}, el("b", {}, g.title), " ",
         el("span", { class: "help" }, `(${g.notes.length})`),
@@ -94,12 +128,19 @@
       ? el("p", { class: "help" }, `Die ersten ${fmt(items.length)} von ${fmt(data.count)}.`) : null;
     return el("details", { class: "care-sec", id: "care-" + kind, open: open || null },
       el("summary", {}, el("span", {}, title), el("span", { class: "chip" + (data && data.count && !off ? " warn" : "") }, count)),
-      el("p", { class: "help" }, off ? "Aus: In den Einstellungen sind keine Pflichtfelder eingetragen." : help),
+      el("p", { class: "help" }, off ? OFF_TEXT[kind] || "Aus: in den Einstellungen abgeschaltet." : help),
       markAll(ctx, kind, data),
       off ? el("a", { href: "#/einstellungen", class: "btn" }, "Einstellungen") :
         items.length ? el("ul", { class: "care-list" }, items) : el("p", { class: "help" }, "Keine."),
-      more);
+      more,
+      data && data.hidden && ctx.unhideKind ? el("p", { class: "help" }, `${fmt(data.hidden)} ausgeblendet · `,
+        el("button", { type: "button", class: "link-btn", onclick: async () => { await ctx.unhideKind(kind); if (ctx.reload) ctx.reload(); } }, "wieder zeigen")) : null);
   }
+  const OFF_TEXT = {
+    missing: "Aus: In den Einstellungen sind keine Pflichtfelder eingetragen.",
+    sources: "Aus: In den Einstellungen ist kein Feld für Quellen eingetragen.",
+    flow: "Aus: In den Einstellungen ist keine Statusdatei eingetragen.",
+  };
 
   // --- Seite #/pflege -----------------------------------------------------------------
   async function page(view, ctx, open) {
@@ -152,7 +193,17 @@
       word: el("input", { type: "text", value: v.care_conflict_word || "Widerspr" }),
       comments: el("input", { type: "text", value: v.comment_dir || "Kommentare" }),
       checkMax: el("input", { type: "number", min: "5", max: "100", value: String(v.check_max || 20) }),
+      // Stufe 8b
+      usage: el("input", { type: "text", value: (v.usage_files || []).join(", "), placeholder: "CLAUDE.md, AGENTS.md, STATUS.md" }),
+      careExclude: el("textarea", { rows: "3", placeholder: "/30 Brain/raw/\nraw/" }),
+      thinChars: el("input", { type: "number", min: "50", max: "5000", value: String(v.care_thin_chars || 400) }),
+      thinMentions: el("input", { type: "number", min: "2", max: "100", value: String(v.care_thin_mentions || 5) }),
+      missingMin: el("input", { type: "number", min: "2", max: "50", value: String(v.care_missing_min || 3) }),
+      sources: el("input", { type: "text", value: v.care_sources_field === undefined ? "quellen" : v.care_sources_field, placeholder: "leer = aus" }),
+      status: el("input", { type: "text", value: v.status_file === undefined ? "STATUS.md" : v.status_file, placeholder: "leer = aus" }),
+      intake: el("input", { type: "text", value: v.intake_heading === undefined ? "Was ins Brain gehört" : v.intake_heading, placeholder: "leer = aus" }),
     };
+    f.careExclude.value = (v.care_exclude || []).join("\n");
     const node = el("div", { class: "care-settings" },
       el("h2", { id: "pflege" }, "Pflege"),
       el("p", { class: "help" }, "Gilt für die Seite Pflege und die Kacheln im Überblick. Die Prüfung ändert nie etwas."),
@@ -166,12 +217,32 @@
       el("label", { class: "field" }, el("span", {}, "Ordner für Kommentare"), f.comments,
         el("small", {}, "Wird nicht eingelesen und beim ersten Kommentar angelegt.")),
       el("label", { class: "field" }, el("span", {}, "Höchstens so viele Notizen je KI-Prüfung"), f.checkMax,
-        el("small", {}, "5 bis 100.")));
+        el("small", {}, "5 bis 100.")),
+      el("label", { class: "field" }, el("span", {}, "Gebrauchsdateien"), f.usage,
+        el("small", {}, "Dateinamen mit Komma getrennt. Sie bleiben durchsuchbar, erscheinen aber nie in der Pflege und lassen sich über die Löschliste nicht löschen.")),
+      el("label", { class: "field" }, el("span", {}, "Nur aus der Pflege ausblenden"), f.careExclude,
+        el("small", {}, "Eine Regel je Zeile, Schreibweise wie bei den Ausschlüssen („/Ordner/“, „raw/“, „*.tmp.md“). Bleibt in Suche, Karte und Sicherung.")),
+      el("div", { class: "row" },
+        el("label", { class: "field" }, el("span", {}, "Dünne Seite: weniger als … Zeichen"), f.thinChars),
+        el("label", { class: "field" }, el("span", {}, "… bei mindestens … Rückverweisen"), f.thinMentions)),
+      el("label", { class: "field" }, el("span", {}, "Fehlende Seite ab … verweisenden Notizen"), f.missingMin),
+      el("div", { class: "row" },
+        el("label", { class: "field" }, el("span", {}, "Feld für Quellen"), f.sources),
+        el("label", { class: "field" }, el("span", {}, "Statusdatei in Projektordnern"), f.status)),
+      el("p", { class: "help" }, "Quellen: Pfade in diesem Kopf-Feld prüft die Pflege und der Leser macht sie anklickbar. Statusdatei: ist sie mehr als einen Tag neuer als die Brain-Seiten zum Projekt, meldet die Pflege das."),
+      el("h2", { id: "aufnahme" }, "Aufnahmeregel"),
+      el("label", { class: "field" }, el("span", {}, "Überschrift der Aufnahmeregel"), f.intake,
+        el("small", {}, "Die App sucht einen Abschnitt mit dieser Überschrift in der nächstgelegenen CLAUDE.md oder AGENTS.md, zeigt ihn beim Erfassen und Einarbeiten und gibt ihn der KI mit. Leer = aus.")));
     function values() {
       return {
         care_required: f.required.value.split(",").map((x) => x.trim()).filter(Boolean),
         care_updated_field: f.updated.value, care_stale_months: parseInt(f.months.value, 10),
         care_conflict_word: f.word.value, comment_dir: f.comments.value, check_max: parseInt(f.checkMax.value, 10),
+        usage_files: f.usage.value.split(",").map((x) => x.trim()).filter(Boolean),
+        care_exclude: f.careExclude.value.split("\n").map((x) => x.trim()).filter(Boolean),
+        care_thin_chars: parseInt(f.thinChars.value, 10), care_thin_mentions: parseInt(f.thinMentions.value, 10),
+        care_missing_min: parseInt(f.missingMin.value, 10), care_sources_field: f.sources.value,
+        status_file: f.status.value, intake_heading: f.intake.value,
       };
     }
     return { node, values };

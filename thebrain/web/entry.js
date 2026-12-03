@@ -30,6 +30,14 @@
     return el("div", { class: "diff entry-diff" }, el("pre", {}, lines.map((l) => diffLine(el, l))));
   }
 
+  // Aufnahmeregel in einem <details> anzeigen (nur Text, nie HTML)
+  function fillIntake(el, box, r) {
+    if (!r || !r.text) { box.hidden = true; return; }
+    box.replaceChildren(el("summary", {}, "Aufnahmeregel: " + r.heading),
+      el("div", { class: "intake-text" }, r.text), el("small", { class: "muted" }, "aus " + r.path));
+    box.hidden = false;
+  }
+
   // Eintrag-Feld unter dem Notizkopf. n: Notiz aus /note, reload(): Notiz neu anzeigen.
   function panel(ctx, n, reload) {
     const { el, api, vpath, toast } = ctx;
@@ -92,6 +100,8 @@
         el("p", { class: "help" }, "Grün = neue Zeilen. Bestehende Zeilen bleiben unverändert."),
         diffView(el, r.diff),
         r.hinweis ? el("p", { class: "entry-hint" }, r.hinweis) : null,
+        r.aufnahme && !r.aufnahme.passt ? el("p", { class: "warn-line entry-intake" },
+          "Nach der Aufnahmeregel gehört das eher nicht ins Brain: " + (r.aufnahme.grund || "ohne Begründung") + " Du entscheidest.") : null,
         el("div", { class: "row" },
           el("button", { type: "button", class: "btn primary", onclick: accept }, "Übernehmen"),
           el("button", { type: "button", class: "btn", onclick: () => { dropProposal(); text.focus(); status.textContent = "Eintrag ändern und noch einmal einarbeiten lassen."; } }, "Nochmal"),
@@ -143,7 +153,16 @@
       dropProposal();
       node.hidden = true;
     }
+    // Stufe 8b (9): Aufnahmeregel des Tresors aufklappbar über dem Feld (wird erst beim Öffnen geladen)
+    const intakeBox = el("details", { class: "intake-box", hidden: true });
+    let intakeLoaded = false;
+    function loadIntake() {
+      if (intakeLoaded) return;
+      intakeLoaded = true;
+      api("GET", vpath("intake?note=" + enc(n.id))).then((r) => { fillIntake(el, intakeBox, r); }).catch(() => {});
+    }
     node.append(
+      intakeBox,
       text,
       el("div", { class: "row entry-tools" },
         el("label", { class: "entry-time" }, timeBox, el("span", {}, "Uhrzeit voranstellen")),
@@ -155,6 +174,7 @@
       // K7: mit Text aus dem Posteingang vorausfüllen (nur wenn das Feld leer ist)
       open(prefill) {
         node.hidden = false;
+        loadIntake();
         if (typeof prefill === "string" && prefill && !text.value.trim()) text.value = prefill;
         text.focus();
       },
@@ -217,5 +237,5 @@
       status));
   }
 
-  window.TBEntry = { panel, settings, diffView, diffLine, jobId };
+  window.TBEntry = { fillIntake, panel, settings, diffView, diffLine, jobId };
 })();

@@ -60,7 +60,14 @@ def update(home, vid: str, notes, links: int, today: date) -> dict:
     ids = [(i, w) for i, w in notes if isinstance(i, str)]
     fs = {i: seen.get(i, "" if first else day) for i, _ in ids}
     days = dict(old.get("days", {}))
-    days[day] = {"notes": len(ids), "words": sum(int(w or 0) for _, w in ids), "links": int(links or 0)}
+    cur = {"notes": len(ids), "words": sum(int(w or 0) for _, w in ids), "links": int(links or 0)}
+    if day in days and isinstance(days[day].get("n0"), int):
+        start = {"n0": days[day]["n0"], "w0": days[day].get("w0", cur["words"])}
+    else:  # Ausgangswert des Tages: letzter Stand davor, beim allerersten Lauf der aktuelle
+        prev = [k for k in days if k < day]
+        last = days[max(prev)] if prev else cur
+        start = {"n0": int(last.get("notes", 0)), "w0": int(last.get("words", 0))}
+    days[day] = {**cur, **start}
     cutoff = (today - timedelta(days=KEEP_DAYS)).isoformat()
     days = {k: v for k, v in days.items() if k >= cutoff}
     data = {"version": VERSION, "baseline": old.get("baseline") or day, "first_seen": fs, "days": days}
@@ -96,8 +103,6 @@ def view(home, vid: str, db: Path, today: date, day_of=_local_day, hour_of=None)
         if (is_new or touched) and mtime and day_of(mtime) == today:
             hours[hour_of(mtime)] += 1
     days = data.get("days", {})
-    prev = [k for k in days if k < day]
-    base = days[max(prev)] if prev else None
     cur = days.get(day)
     new_by_day: dict = {}
     for d in fs.values():
@@ -113,7 +118,7 @@ def view(home, vid: str, db: Path, today: date, day_of=_local_day, hour_of=None)
         "today": day, "baseline": data.get("baseline", ""), "tracked": bool(data),
         "new": new[:LIST_MAX], "changed": changed[:LIST_MAX], "new_count": len(new), "changed_count": len(changed),
         "hours": hours,
-        "words_delta": (cur["words"] - base["words"]) if cur and base else 0,
-        "notes_delta": (cur["notes"] - base["notes"]) if cur and base else 0,
+        "words_delta": (cur.get("words", 0) - cur.get("w0", cur.get("words", 0))) if cur else 0,
+        "notes_delta": (cur.get("notes", 0) - cur.get("n0", cur.get("notes", 0))) if cur else 0,
         "days": history,
     }

@@ -243,6 +243,8 @@
     <div class="m-task m-t4">
       <h3>Sauber bleiben</h3>
       <p>Die Seite <strong>Pflege</strong> zeigt doppelte Titel, fehlende Angaben im Kopf, veraltete und leere Seiten, offene Widersprüche und Verweise ins Leere. Auf Knopfdruck prüft Claude geänderte Notizen auf inhaltliche Widersprüche. <strong>Kommentare</strong> statt Bearbeiten halten fest, was sich ändern soll.</p>
+      <p>Außerdem meldet sie <strong>dünne Hauptseiten</strong> (wenig Text, aber viele Rückverweise), <strong>fehlende Seiten</strong> (Verweisziele, auf die mehrere Notizen zeigen), <strong>tote Quellenangaben</strong> (Pfade im Kopf-Feld <code>quellen</code>, die es nicht mehr gibt) und <strong>Projektwissen, das nicht nachgeführt ist</strong> (die Statusdatei eines Projekts ist neuer als die Brain-Seite dazu). Jeden Fund kannst du <strong>ausblenden</strong>, „wieder zeigen“ holt ihn zurück.</p>
+      <p><strong>Gebrauchsdateien</strong> wie <code>CLAUDE.md</code>, <code>AGENTS.md</code> oder <code>STATUS.md</code> bleiben durchsuchbar, tauchen aber in keiner Pflege-Liste auf und sind in der Löschliste geschützt. Unter <strong>Pflege-Ausschlüsse</strong> blendest du ganze Ordner (etwa <code>raw/</code>) nur aus der Pflege aus. Alle Grenzen und Namen stellst du auf der Pflege-Seite unter „Einstellungen“ ein.</p>
       <p class="m-keys"><kbd>⌥⌘M</kbd> Kommentieren</p>
     </div>
     <div class="m-task m-t5">
@@ -258,12 +260,16 @@
         <li><strong>Wiedervorlage</strong>: eine Notiz an einem Tag wieder vorlegen</li>
         <li><strong>Aufgaben</strong>: alle offenen Kästchen aus allen Notizen, abhakbar</li>
         <li><strong>Sicherungen</strong> mit Vergleich und Zurückholen</li>
+        <li><strong>Aufnahmeregel</strong>: Steht in der nächsten <code>CLAUDE.md</code> oder <code>AGENTS.md</code> über dem Ziel ein Abschnitt „Was ins Brain gehört“, zeigt die App ihn beim Einarbeiten und bei der Schnellerfassung an und gibt ihn Claude mit. Passt ein Eintrag nicht, sagt Claude warum. Das ist ein Hinweis, kein Verbot. Die Überschrift ist einstellbar.</li>
+        <li><strong>Quellen im Leser</strong>: Die Einträge im Kopf-Feld <code>quellen</code> erscheinen über dem Text als Verweise, fehlende sind markiert.</li>
+        <li><strong>Heute</strong>: Die Tafel in der Wolke zeigt, was heute dazukam (neue und geänderte Notizen, Wörter, Verlauf über den Tag und die letzten 14 Tage). Auf Wunsch leuchten neue Notizen gold, geänderte bekommen einen Ring.</li>
+        <li><strong>Satelliten</strong>: Deine Skills und MCP-Server kreisen als kleine Zeichen um die Mitte der Wolke. Die App liest dafür nur Namen und Beschreibungen, nie Befehle oder Zugangsdaten. Abschaltbar unter <em>Profil &amp; Darstellung</em>.</li>
       </ul>
     </div>
     <div class="m-task" id="m-loeschen">
       <h3>Aufräumen: die Löschliste</h3>
       <p>Notizen, die weg können, merkst du <strong>zum Löschen vor</strong>: mit dem Papierkorb-Zeichen im Kopf der Notiz, mit <kbd>⌥⌘⌫</kbd>, per Rechtsklick in der Seitenleiste oder unter <strong>Pflege</strong> bei leeren Notizen und Notizen ohne Rückverweis. Vormerken ändert die Notiz nicht. Vorgemerkte erscheinen blasser.</p>
-      <p>Die <strong>Löschliste</strong> zeigt Größe, Ordner, Datum und wie viele Notizen hierher verweisen. Erst nach deiner Bestätigung legt die App die Dateien in den Papierkorb von macOS, vorher sichert sie sie. Anhänge, die nur dort eingebunden sind, löscht sie nur, wenn du das Häkchen setzt. Fünf Minuten lang kannst du alles zurücknehmen. Endgültig löscht die App nie, das geht nur über den Papierkorb.</p>
+      <p>Die <strong>Löschliste</strong> zeigt Größe, Ordner, Datum und wie viele Notizen hierher verweisen. Erst nach deiner Bestätigung legt die App die Dateien in den Papierkorb von macOS, vorher sichert sie sie. Anhänge, die nur dort eingebunden sind, löscht sie nur, wenn du das Häkchen setzt. Offene Kommentare zu den gelöschten Notizen verwirft sie mit (Häkchen, abschaltbar). Kommentare zu längst gelöschten Notizen räumst du in der Kommentarliste bei „Notiz fehlt“ mit „Alle verwerfen“ auf. Fünf Minuten lang kannst du alles zurücknehmen. Endgültig löscht die App nie, das geht nur über den Papierkorb.</p>
       <p class="m-keys"><kbd>⌥⌘⌫</kbd> vormerken · Seitenleiste „Zum Löschen“ · Menü <em>Gehe zu → Löschliste</em></p>
     </div>
   </div>
@@ -471,7 +477,7 @@
 </section>
 
 <footer class="m-foot">
-  <p>The Brain 2.0 · Stand: Version 0.8 · Freie Software unter der MIT-Lizenz · Diese Hilfe ist in der App unter <em>Hilfe</em> (<kbd>⌘?</kbd>) auch ohne Internet verfügbar. <a href="#m-top">Nach oben</a></p>
+  <p>The Brain 2.0 · Stand: Version 0.9 · Freie Software unter der MIT-Lizenz · Diese Hilfe ist in der App unter <em>Hilfe</em> (<kbd>⌘?</kbd>) auch ohne Internet verfügbar. <a href="#m-top">Nach oben</a></p>
 </footer>
 
 </article>

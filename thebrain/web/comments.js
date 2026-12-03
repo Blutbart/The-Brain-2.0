@@ -415,7 +415,19 @@
       (v) => { location.hash = "#/kommentare?s=" + v; }, null, "Filter");
     const group = (g) => el("section", { class: "com-group" },
       el("h2", {}, g.id ? el("a", { href: ctx.noteHref(g.id) }, g.title) : el("span", {}, g.title),
-        g.missing ? el("span", { class: "chip warn" }, "Notiz fehlt") : null),
+        g.missing ? el("span", { class: "chip warn" }, "Notiz fehlt") : null,
+        // Stufe 8b (7): verwaiste Kommentare in einem Rutsch verwerfen (die Datei bleibt, nur der Status ändert sich)
+        g.missing && g.comments.some((c) => c.status === "offen") ? el("button", { type: "button", class: "btn small",
+          title: "Alle offenen Kommentare zu dieser fehlenden Notiz auf „verworfen“ setzen. Die Kommentar-Datei bleibt.",
+          onclick: async (e) => {
+            e.target.disabled = true;
+            try {
+              const r = await api("POST", vpath("comments/orphan"), { note: g.note });
+              ctx.toast(`${r.dismissed} ${r.dismissed === 1 ? "Kommentar" : "Kommentare"} verworfen.`);
+              if (ctx.refreshComments) ctx.refreshComments();
+              page(view, ctx, status);
+            } catch (err) { e.target.disabled = false; ctx.toast(err.message); }
+          } }, "Alle verwerfen") : null),
       el("ul", { class: "com-plain" }, g.comments.map((c) => el("li", { class: "com-item s-" + c.status },
         el("div", { class: "com-head" },
           el("span", { class: "chip" + (c.status === "offen" ? " warn" : "") }, statusText(c)),

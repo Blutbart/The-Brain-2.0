@@ -18,6 +18,8 @@
   const FPS = 30;
   const MODES = [["layers", "Schichten"], ["cloud", "Wolke"], ["list", "Liste"]];
   const memory = new Map();           // Tresor -> Ausschnitt, Zoom und Auswahl, für die Sitzung
+  let todayOpen = true;               // Stufe 8b: Tafel „Heute“ offen oder eingeklappt (für die Sitzung)
+  const SAT_SPEED = 0.025;            // Umlauf der Satelliten (Bogenmaß je Sekunde)
   const fmt = (n) => Number(n || 0).toLocaleString("de-DE");
 
   function hash(str) {
@@ -100,6 +102,7 @@
       view: null, W: 0, H: 0, dpr: 1, fitK: 1,
       sel: -1, hov: -1, hovMid: false, raf: 0, lastFrame: 0, t0: performance.now(), t: 0,
       staticBase: "", staticView: null, staticTimer: 0, lastInteract: 0, previewSeq: 0, customBroken: false,
+      growth: null, newIdx: [], chIdx: [], sats: [], satPos: [], hovSat: -1, todayList: false,
     };
 
     // --- Gerüst ---------------------------------------------------------------
@@ -110,7 +113,10 @@
     const tip = el("div", { class: "ov-tip", hidden: true });
     const panel = el("aside", { class: "ov-panel", hidden: true, "aria-label": "Vorschau" });
     const empty = el("div", { class: "ov-empty", hidden: true });
-    const stage = el("div", { class: "ov-stage" }, canvas, tip, panel, empty);
+    const todayBox = el("div", { class: "ov-today", hidden: true, "aria-label": "Wissenszuwachs heute" });
+    const todayBtn = el("button", { type: "button", class: "ov-today-btn", hidden: true,
+      onclick: () => { todayOpen = true; renderToday(); } });
+    const stage = el("div", { class: "ov-stage" }, canvas, tip, panel, empty, todayBox, todayBtn);
     const layersPane = el("div", { class: "ov-pane ov-layers", hidden: true });
     const listPane = el("div", { class: "ov-pane ov-list", hidden: true });
     const box = el("div", { class: "ov" }, stage, layersPane, listPane);
@@ -431,8 +437,53 @@
       else ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(stat, 0, 0);
       ctx.setTransform(st.dpr, 0, 0, st.dpr, 0, 0);
-      // Auswahl mit Verweislinien
       const z = zs();
+      // Stufe 8b (3): heute neue Notizen leuchten golden, heute geänderte bekommen einen feinen Ring
+      if (appearance().today !== false && st.growth) {
+        const pulse2 = mot ? 0.65 + 0.35 * Math.sin(t * 2.2) : 0.8;
+        for (const i of st.newIdx) {
+          const n = d.nodes[i], [x, y] = scr(n.x, n.y);
+          if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+          const r = n.s * z, gr2 = Math.max(14, r * 6);
+          const gl = ctx.createRadialGradient(x, y, 0, x, y, gr2);
+          gl.addColorStop(0, `rgba(255,214,110,${(D ? 0.6 : 0.5) * pulse2})`); gl.addColorStop(1, "rgba(255,214,110,0)");
+          ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(x, y, gr2, 0, 7); ctx.fill();
+          ctx.fillStyle = D ? "#ffe39a" : "#c58a00"; ctx.beginPath(); ctx.arc(x, y, Math.max(1.5, r * 0.9), 0, 7); ctx.fill();
+        }
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = D ? "rgba(255,226,150,.75)" : "rgba(170,110,0,.7)";
+        for (const i of st.chIdx) {
+          const n = d.nodes[i], [x, y] = scr(n.x, n.y);
+          if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+          ctx.beginPath(); ctx.arc(x, y, n.s * z + 3.5, 0, 7); ctx.stroke();
+        }
+      }
+      // Stufe 8b (4): Skills und MCP-Server als Satelliten auf dem feinen Ring um die Mitte
+      st.satPos = [];
+      if (appearance().satellites !== false && st.sats.length) {
+        const R = Math.max(14, d.center * k * 1.15), n = st.sats.length;
+        const base = (mot ? st.t : 0) * SAT_SPEED - Math.PI / 2;
+        st.sats.forEach((sat, i) => {
+          const a2 = base + i * 2 * Math.PI / n, x = cx + Math.cos(a2) * R, y = cy + Math.sin(a2) * R;
+          st.satPos.push([x, y]);
+          if (x < -10 || y < -10 || x > W + 10 || y > H + 10) return;
+          const hot = i === st.hovSat;
+          const sz = hot ? 5 : 3.6;
+          const col = sat.kind === "skill" ? (D ? "#ffd479" : "#b7790a") : (D ? "#7fe3ff" : "#0b7fb3");
+          ctx.fillStyle = col; ctx.strokeStyle = col; ctx.lineWidth = 1;
+          ctx.save(); ctx.translate(x, y);
+          if (D) { ctx.shadowColor = col; ctx.shadowBlur = hot ? 10 : 6; }
+          if (sat.kind === "skill") {
+            ctx.rotate(Math.PI / 4); ctx.fillRect(-sz * 0.75, -sz * 0.75, sz * 1.5, sz * 1.5);
+          } else {
+            ctx.rotate(a2); ctx.fillRect(-sz * 0.6, -sz * 0.6, sz * 1.2, sz * 1.2);
+            ctx.shadowBlur = 0;
+            ctx.beginPath(); ctx.moveTo(-sz * 2.2, 0); ctx.lineTo(-sz * 0.8, 0); ctx.moveTo(sz * 0.8, 0); ctx.lineTo(sz * 2.2, 0); ctx.stroke();
+          }
+          ctx.restore();
+        });
+      }
+      // Auswahl mit Verweislinien
       if (st.sel >= 0) {
         const n = d.nodes[st.sel], [x, y] = scr(n.x, n.y);
         ctx.lineWidth = 1.2;
@@ -509,6 +560,29 @@
       }
       return best;
     }
+    function satHit(mx, my) {
+      if (appearance().satellites === false) return -1;
+      let best = -1, bd = 81;
+      st.satPos.forEach(([x, y], i) => { const dd = (x - mx) ** 2 + (y - my) ** 2; if (dd < bd) { bd = dd; best = i; } });
+      return best;
+    }
+    const satKind = (s) => s.kind === "skill" ? "Skill" : "MCP-Server" + (s.desc ? " (" + s.desc + ")" : "");
+    function showSatellite(sat) {
+      st.sel = -1;
+      tip.hidden = true;
+      const close = el("button", { type: "button", class: "ov-x", "aria-label": "Schließen", onclick: () => select(-1) }, "×");
+      const skills = st.sats.filter((x) => x.kind === "skill").length, mcp = st.sats.length - skills;
+      fill(panel, close, el("h3", {}, sat.name),
+        el("div", { class: "ov-chips" }, el("span", { class: "ov-chip" }, satKind(sat)), el("span", { class: "ov-chip" }, sat.origin)),
+        sat.kind === "skill" ? el("p", { class: "ov-excerpt" }, sat.desc || "Ohne Beschreibung.") : null,
+        el("p", { class: "ov-meta" }, `${fmt(skills)} Skills und ${fmt(mcp)} MCP-Server kreisen um diesen Tresor. ` +
+          "The Brain liest nur Namen und Beschreibungen und ändert hier nichts."),
+        el("p", { class: "ov-meta" }, sat.kind === "skill"
+          ? (sat.origin === "Tresor" ? "Liegt im Tresor unter .claude/skills." : "Liegt in deinem Benutzerordner unter ~/.claude/skills.")
+          : "Eingetragen in der Konfiguration von " + sat.origin + "."));
+      panel.hidden = false;
+      requestDraw();
+    }
     function local(e) {
       const r = stage.getBoundingClientRect();
       return [e.clientX - r.left, e.clientY - r.top];
@@ -553,6 +627,15 @@
           return;
         }
       }
+      const si = satHit(mx, my);
+      if (si !== st.hovSat) { st.hovSat = si; requestDraw(); }
+      if (si >= 0) {
+        const sat = st.sats[si];
+        stage.classList.add("hot");
+        if (st.hov >= 0) { st.hov = -1; requestDraw(); }
+        showTip(mx, my, sat.name, satKind(sat) + " · " + sat.origin + (sat.kind === "skill" && sat.desc ? " · " + sat.desc : ""));
+        return;
+      }
       const h = hit(mx, my);
       const [fx, fy] = scr(0, 0);
       st.hovMid = h < 0 && !!st.data.mid && Math.hypot(mx - fx, my - fy) < st.data.center * st.view.k;
@@ -572,6 +655,8 @@
     canvas.addEventListener("click", (e) => {
       if (moved || !st.data) return;
       const [mx, my] = local(e);
+      const si = satHit(mx, my);
+      if (si >= 0) { showSatellite(st.sats[si]); return; }
       const h = hit(mx, my);
       select(h);
     });
@@ -732,6 +817,14 @@
         if (kind === "stale") careX.toggle(kind, `Veraltet (${fmt(total)})`,
           (lists.stale || []).map((r) => noteLink(r, `  vor ${r.months} Monaten`)), total, more);
         if (kind === "empty") careX.toggle(kind, `Leere Notizen (${fmt(total)})`, (lists.empty || []).map((r) => noteLink(r)), total, more);
+        if (kind === "thin") careX.toggle(kind, `Dünne Hauptseiten (${fmt(total)})`,
+          (lists.thin || []).map((r) => noteLink(r, `  ${fmt(r.chars)} Zeichen · ${fmt(r.mentions)} Rückverweise`)), total, more);
+        if (kind === "missing_pages") careX.toggle(kind, `Fehlende Seiten (${fmt(total)})`,
+          (lists.missing_pages || []).map((g) => [el("b", {}, g.target), el("span", { class: "ov-meta" }, `  ${fmt(g.count)} Notizen verweisen darauf`)]), total, more);
+        if (kind === "sources") careX.toggle(kind, `Tote Quellenangaben (${fmt(total)})`,
+          (lists.sources || []).map((r) => noteLink(r, "  fehlt: " + r.source)), total, more);
+        if (kind === "flow") careX.toggle(kind, `Projektwissen nicht nachgeführt (${fmt(total)})`,
+          (lists.flow || []).map((p) => noteLink({ id: p.id, title: p.title }, p.kind === "no_page" ? "  keine Brain-Seite" : `  ${p.days} Tage neuer als die Brain-Seite`)), total, more);
         if (kind === "conflicts") careX.toggle(kind, `Offene Widersprüche (${fmt(total)})`,
           (lists.conflicts || []).map((r) => noteLink(r, "  " + r.heading)), total,
           el("p", {}, el("a", { href: "#/pflege/widersprueche", class: "ov-go" }, "Zur Sammelseite ›")));
@@ -768,7 +861,11 @@
           extra("doc", "missing", "Kopf-Felder fehlen", "Betroffene Notizen zeigen"),
           extra("clock", "stale", "veraltet", "Betroffene Notizen zeigen"),
           extra("empty", "empty", "leer", "Leere Notizen zeigen"),
-          extra("warn", "conflicts", "Widersprüche", "Offene Widerspruchs-Abschnitte zeigen")), careX.box),
+          extra("warn", "conflicts", "Widersprüche", "Offene Widerspruchs-Abschnitte zeigen"),
+          extra("doc", "thin", "dünne Hauptseiten", "Seiten mit wenig Text und vielen Rückverweisen zeigen"),
+          extra("broken", "missing_pages", "fehlende Seiten", "Verweisziele ohne Seite zeigen"),
+          extra("paper", "sources", "tote Quellen", "Quellenangaben ohne Datei zeigen"),
+          extra("history", "flow", "Projektwissen offen", "Projekte zeigen, deren Statusdatei neuer ist")), careX.box),
         layer(cs[3], "Anweisungen", "für Claude, im Tresor gefunden", el("div", { class: "ov-items" },
           item("doc", "CLAUDE.md", fmt(ins.claude_md), { onclick: () => showIns("claude_md"), title: "Dateien zeigen" }),
           item("doc", "AGENTS.md", fmt(ins.agents_md), { onclick: () => showIns("agents_md"), title: "Dateien zeigen" }),
@@ -877,12 +974,14 @@
       if (m === "layers") showLayers();
       if (m === "list") host.renderList(listPane);
       if (m === "cloud") { resize(); restartLoop(); }
+      renderToday();
       if (!initial && host.ui().overview_mode !== m) { host.ui().overview_mode = m; host.saveUi(); }
     }
 
     function appearanceChanged() {
       st.staticView = null;
       st.customBroken = false;
+      if (st.growth) renderToday();
       if (st.mode === "layers" && st.layers) showLayers();
       restartLoop();
     }
@@ -908,6 +1007,73 @@
       }
       appearanceChanged();
       setMode(st.mode, true);
+      loadExtras();
+    }
+
+    // --- Stufe 8b: Wissenszuwachs und Satelliten (nachgeladen, die Wolke steht schon) -------------
+    async function loadExtras() {
+      const [g, s2] = await Promise.all([
+        api("GET", vpath("growth")).catch(() => null),
+        api("GET", vpath("satellites")).catch(() => null)]);
+      if (!st.alive || !st.data) return;
+      st.growth = g;
+      const idxOf = (list) => (list || []).map((x) => st.data.idx.get(x.id)).filter((i) => i !== undefined);
+      st.newIdx = g ? idxOf(g.new) : [];
+      st.chIdx = g ? idxOf(g.changed) : [];
+      st.sats = s2 && Array.isArray(s2.items) ? s2.items : [];
+      renderToday();
+      requestDraw();
+    }
+    const signed = (n) => (n > 0 ? "+" : n < 0 ? "−" : "±") + fmt(Math.abs(n));
+    function renderToday() {
+      const g = st.growth;
+      if (!g || !g.tracked || st.mode !== "cloud") { todayBox.hidden = true; todayBtn.hidden = true; return; }
+      if (!todayOpen) {
+        todayBox.hidden = true;
+        todayBtn.hidden = false;
+        todayBtn.textContent = `Heute ${signed(g.new_count)} neu · ${fmt(g.changed_count)} geändert`;
+        return;
+      }
+      todayBtn.hidden = true;
+      const hours = el("canvas", { role: "img", "aria-label": "Änderungen heute nach Stunden" });
+      const days = el("canvas", { role: "img", "aria-label": "Neue Notizen der letzten 14 Tage" });
+      const glowOn = appearance().today !== false;
+      const list = st.todayList ? el("ul", {},
+        g.new.slice(0, 50).map((n) => el("li", {}, "✦ ", el("a", { href: host.noteHref(n.id), title: n.id }, n.title))),
+        g.changed.slice(0, 50).map((n) => el("li", {}, "○ ", el("a", { href: host.noteHref(n.id), title: n.id }, n.title)))) : null;
+      fill(todayBox,
+        el("button", { type: "button", class: "x", "aria-label": "Tafel einklappen", onclick: () => { todayOpen = false; renderToday(); } }, "✕"),
+        el("h4", {}, "Heute"),
+        el("div", { class: "nums" },
+          el("div", {}, el("b", {}, signed(g.new_count)), el("span", {}, "neu")),
+          el("div", {}, el("b", {}, fmt(g.changed_count)), el("span", {}, "geändert")),
+          el("div", {}, el("b", {}, signed(g.words_delta)), el("span", {}, "Wörter"))),
+        hours, el("div", { class: "lbl" }, el("span", {}, "0 Uhr"), el("span", {}, "12"), el("span", {}, "24")),
+        days, el("div", { class: "lbl" }, el("span", {}, "vor 13 Tagen"), el("span", {}, "neu je Tag"), el("span", {}, "heute")),
+        el("div", { class: "row2" },
+          el("button", { type: "button", onclick: () => { host.setAppearance({ today: !glowOn }); } },
+            glowOn ? "Leuchten aus" : "Leuchten an"),
+          (g.new_count || g.changed_count) ? el("button", { type: "button", onclick: () => { st.todayList = !st.todayList; renderToday(); } },
+            st.todayList ? "Liste zu" : "Liste") : null),
+        list);
+      todayBox.hidden = false;
+      requestAnimationFrame(() => {
+        bars(hours, g.hours, null);
+        bars(days, g.days.map((x) => x.new), g.days.map((x) => x.notes === null));
+      });
+    }
+    function bars(cv, values, gaps) {
+      const W2 = cv.clientWidth || 220, H2 = cv.clientHeight || 38, dpr = window.devicePixelRatio || 1;
+      cv.width = Math.round(W2 * dpr); cv.height = Math.round(H2 * dpr);
+      const g = cv.getContext("2d");
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const n = values.length, max = Math.max(1, ...values), bw = W2 / n;
+      const D = isDark();
+      values.forEach((v, i) => {
+        const h = v ? Math.max(2, (H2 - 2) * v / max) : 1;
+        g.fillStyle = gaps && gaps[i] ? "rgba(127,127,127,.25)" : v ? (D ? "#ffd479" : "#c58a00") : "rgba(127,127,127,.35)";
+        g.fillRect(i * bw + 1, H2 - h, Math.max(1, bw - 2), h);
+      });
     }
 
     load();

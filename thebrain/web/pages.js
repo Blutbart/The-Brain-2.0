@@ -381,7 +381,8 @@
       box.addEventListener("change", () => { if (box.checked) sel.add(n.id); else sel.delete(n.id); update(); });
       return el("tr", {},
         el("td", {}, box),
-        el("td", {}, el("a", { href: ctx.noteHref(n.id), title: n.path }, n.title)),
+        el("td", {}, el("a", { href: ctx.noteHref(n.id), title: n.path }, n.title),
+          n.protected ? el("span", { class: "chip", title: "Gebrauchsdatei (Einstellungen → Pflege), wird nicht gelöscht" }, "geschützt") : null),
         el("td", { class: "muted" }, n.folder || "–"),
         el("td", { class: "num" }, fmtSize(n.size)),
         el("td", { class: "num" }, fmtTime(n.mtime)),
@@ -414,6 +415,8 @@
     try { d = await api("POST", vpath("trash/preview"), { ids }); } catch (e) { ctx.toast(e.message); return; }
     if (!d.notes.length) { ctx.toast("Nichts mehr da."); return; }
     const withAtt = el("input", { type: "checkbox" });
+    const withCom = el("input", { type: "checkbox", checked: true });  // Stufe 8b (7)
+    const protectedN = d.notes.filter((x) => x.protected);
     const go = el("button", { type: "button", class: "btn danger solid" }, "In den Papierkorb");
     const cancel = el("button", { type: "button", class: "btn" }, "Abbrechen");
     const shade = el("div", { class: "tb-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "tb-trash-title" });
@@ -430,6 +433,11 @@
       d.attachments.length ? el("label", { class: "check" }, withAtt,
         el("span", {}, d.attachments.length === 1 ? "Auch 1 Anhang löschen, der nur hier eingebunden ist" : `Auch ${fmtNum(d.attachments.length)} Anhänge löschen, die nur hier eingebunden sind`,
           el("small", { class: "muted" }, " (" + d.attachments.map((a) => a.path.split("/").pop()).join(", ") + ")"))) : null,
+      protectedN.length ? el("p", { class: "warn-line" }, protectedN.length === 1
+        ? `„${protectedN[0].title}“ ist eine Gebrauchsdatei und bleibt.` : `${fmtNum(protectedN.length)} Gebrauchsdateien bleiben.`) : null,
+      d.comments_open ? el("label", { class: "check" }, withCom,
+        el("span", {}, d.comments_open === 1 ? "Den offenen Kommentar dazu verwerfen" : `Die ${fmtNum(d.comments_open)} offenen Kommentare dazu verwerfen`,
+          el("small", { class: "muted" }, " (die Kommentar-Datei bleibt, Zurücknehmen öffnet sie wieder)"))) : null,
       el("p", { class: "help" }, "Vorher legt die App eine Sicherung an. 5 Minuten lang kannst du das Löschen zurücknehmen, danach über den Papierkorb oder die Sicherungen. Verweise in anderen Notizen bleiben, wie sie sind."),
       el("div", { class: "row" }, el("span", { class: "spacer" }), cancel, go)));
     document.body.append(shade);
@@ -441,14 +449,16 @@
       if (withAtt.checked) d.attachments.forEach((a) => { expected[a.path] = a.fp; });
       let r;
       try {
-        r = await api("POST", vpath("trash/remove"), { ids: d.notes.map((x) => x.id), with_attachments: withAtt.checked, expected });
+        r = await api("POST", vpath("trash/remove"), { ids: d.notes.map((x) => x.id), with_attachments: withAtt.checked, expected,
+          dismiss_comments: !!d.comments_open && withCom.checked });
       } catch (e) { close(); ctx.toast(e.message); return; }
       close();
       await ctx.syncState();
       const skipped = r.results.filter((x) => x.status !== "deleted");
       const notes = r.results.filter((x) => x.status === "deleted" && x.kind === "note").length;
       const att = r.deleted - notes;
-      const msg = (notes === 1 ? "1 Notiz gelöscht" : `${fmtNum(notes)} Notizen gelöscht`) + (att ? (att === 1 ? " (und 1 Anhang)" : ` (und ${fmtNum(att)} Anhänge)`) : "");
+      const msg = (notes === 1 ? "1 Notiz gelöscht" : `${fmtNum(notes)} Notizen gelöscht`) + (att ? (att === 1 ? " (und 1 Anhang)" : ` (und ${fmtNum(att)} Anhänge)`) : "")
+        + (r.comments_dismissed ? `, ${fmtNum(r.comments_dismissed)} ${r.comments_dismissed === 1 ? "Kommentar" : "Kommentare"} verworfen` : "");
       if (r.deleted) trashUndo(ctx, msg, r.undo, () => trashList(view, ctx)); else ctx.toast("Nichts gelöscht.");
       await trashList(view, ctx);
       const st = view.querySelector(".status");

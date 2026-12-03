@@ -27,7 +27,7 @@
     update: null,        // Hinweis auf neue Version (GitHub), vom Kern höchstens einmal am Tag geprüft
     entry: null,         // Eintrag-Feld der offenen Notiz (entry.js)
   };
-  const APPEARANCE_DEFAULT = { theme: "system", figure: "brain", glow: "orange", style: "nebula", motion: true, counts: false, random: false, reading: "medium", hidden: [], stars: "normal", shooting: true };
+  const APPEARANCE_DEFAULT = { theme: "system", figure: "brain", glow: "orange", style: "nebula", motion: true, counts: false, random: false, reading: "medium", hidden: [], stars: "normal", shooting: true, today: true, satellites: true };
   const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
   const mqReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -130,7 +130,7 @@
   }
 
   function saveUi() {
-    api("PUT", "/api/state", S.ui).then((s) => { S.ui = s; }).catch(() => {});
+    return api("PUT", "/api/state", S.ui).then((s) => { S.ui = s; }).catch(() => {});
   }
 
   // Umschalter aus einzeln klickbaren Feldern. options: [[wert, beschriftung], …]
@@ -760,6 +760,14 @@
     const meta = el("div", { class: "note-meta" },
       staleHint ? el("span", { class: "chip stale", title: `Feld „${n.updated_field}“: ${window.TBPages.fmtDate(n.updated)}. Frist ${n.stale_months} Monate.` }, staleHint) : null,
       n.tags.map((t) => el("span", { class: "chip" }, "#" + t)));
+    // Stufe 8b (b): Quellen aus dem Kopf als Verweise (Notiz öffnen, Anhang öffnen, fehlt)
+    const srcs = (n.sources || []).filter((x) => x.kind !== "text");
+    const sources = srcs.length ? el("div", { class: "note-sources" }, el("span", { class: "muted" }, "Quellen: "),
+      srcs.flatMap((x, i) => [i ? " · " : "",
+        x.kind === "note" ? el("a", { href: noteHref(x.id), title: x.id }, x.text)
+          : x.kind === "file" ? el("a", { class: "file", href: vpath("file/" + x.path.split("/").map(encodeURIComponent).join("/")), title: "Mit dem passenden Programm öffnen" }, x.text)
+          : x.kind === "found" ? el("span", { title: "Gibt es (" + x.path + "), wird aber nicht eingelesen" }, x.text)
+          : el("span", { class: "chip warn", title: "Diesen Pfad gibt es im Tresor nicht (mehr)" }, x.text + " fehlt")])) : null;
     const props = n.properties.length ? el("details", { class: "props" },
       el("summary", {}, "Eigenschaften (" + n.properties.length + ")"),
       el("dl", {}, n.properties.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]))) : null;
@@ -770,7 +778,7 @@
     const back = el("section", { class: "backlinks" },
       el("h2", {}, n.backlinks.length ? "Verweise auf diese Notiz (" + n.backlinks.length + ")" : "Keine Verweise auf diese Notiz"),
       n.backlinks.length ? el("ul", {}, n.backlinks.map((b) => el("li", {}, el("a", { href: noteHref(b.id) }, b.title)))) : null);
-    setView(el("article", { class: "note" }, trashBand, el("h1", { class: "note-title" }, n.title), actions, fits, checkBox, S.entry.node, S.comments.node, meta, props, calBox, content, back));
+    setView(el("article", { class: "note" }, trashBand, el("h1", { class: "note-title" }, n.title), actions, fits, checkBox, S.entry.node, S.comments.node, meta, sources, props, calBox, content, back));
     setOutline(n.headings);
     scrollToAnchor(anchor);
     scrollToLine(line);
@@ -1027,6 +1035,7 @@
       ui: () => S.ui,
       saveUi,
       appearance,
+      setAppearance,
       dark: isDark,
       motion: motionOn,
       trashMarks,
@@ -1103,8 +1112,16 @@
     const inboxOf = () => (S.vaults.find((v) => v.id === vaultSel.value) || {}).inbox_dir || "Posteingang";
     const where = el("small", { class: "help" });
     const drawWhere = () => { where.textContent = "Landet in „" + inboxOf() + "“ als neue Notiz."; };
-    vaultSel.addEventListener("change", drawWhere);
+    // Stufe 8b (9): Aufnahmeregel des Tresors als aufklappbarer Hinweis (nicht im kleinen Fenster)
+    const intakeBox = el("details", { class: "intake-box", hidden: true });
+    const loadIntake = () => {
+      if (mini) return;
+      api("GET", "/api/v/" + encodeURIComponent(vaultSel.value) + "/intake")
+        .then((r) => window.TBEntry.fillIntake(el, intakeBox, r)).catch(() => { intakeBox.hidden = true; });
+    };
+    vaultSel.addEventListener("change", () => { drawWhere(); loadIntake(); });
     drawWhere();
+    loadIntake();
     function drawThumbs() {
       thumbs.replaceChildren(...images.map((im, i) => el("figure", {},
         el("img", { src: im.url, alt: "Bild " + (i + 1) }),
@@ -1155,7 +1172,7 @@
       mini ? null : el("h1", {}, "Erfassen"),
       mini ? null : el("p", { class: "lead" }, "Schnell etwas festhalten. Es landet als neue Notiz im Posteingang, sortieren kannst du später. Überall erreichbar mit ⌥⌘J."),
       el("div", { class: "row capture-head" }, mini ? el("strong", {}, "In den Posteingang") : null, vaultSel),
-      text, thumbs,
+      intakeBox, text, thumbs,
       el("div", { class: "row" }, save, mini ? el("button", { type: "button", class: "btn", onclick: close }, "Schließen") : null, where),
       status));
     text.focus();
@@ -1221,6 +1238,21 @@
     const ctx = Object.assign(pagesCtx(), { onLeave, commentHref: (id, line) => noteHref(id) + "?k=" + (line || 0),
       checkStarted: (id) => { if (S.checkWatch) S.checkWatch.started(id); } });
     ctx.checkPanel = (box) => window.TBCheck.panel(ctx, box);
+    // Stufe 8b (a): Pflege-Funde ausblenden, gemerkt in den App-Daten (ui-state.json, je Tresor)
+    const hiddenList = () => (S.ui.care_hidden && S.ui.care_hidden[S.active]) || [];
+    ctx.hideFinding = async (kind, key) => {
+      if (!S.ui.care_hidden) S.ui.care_hidden = {};
+      const k = kind + "|" + key;
+      if (!hiddenList().includes(k)) S.ui.care_hidden[S.active] = hiddenList().concat([k]);
+      await saveUi();
+      toast("Ausgeblendet. Unter der Liste kannst du es wieder zeigen.");
+    };
+    ctx.unhideKind = async (kind) => {
+      if (!S.ui.care_hidden) S.ui.care_hidden = {};
+      S.ui.care_hidden[S.active] = hiddenList().filter((h) => !h.startsWith(kind + "|"));
+      await saveUi();
+    };
+    ctx.reload = () => route();
     return ctx;
   }
   // Ende einer KI-Prüfung: Meldung in der App, Hinweis der Hülle wie bei Läufen (K8, V22)
@@ -1772,6 +1804,10 @@
       (v) => setAppearance({ stars: v }), null, "Sterne");
     const shootingS = segmented([["on", "An"], ["off", "Aus"]], a.shooting === false ? "off" : "on",
       (v) => setAppearance({ shooting: v === "on" }), null, "Sternschnuppe");
+    const todayS = segmented([["on", "An"], ["off", "Aus"]], a.today === false ? "off" : "on",
+      (v) => setAppearance({ today: v === "on" }), null, "Heutiges hervorheben");
+    const satS = segmented([["on", "An"], ["off", "Aus"]], a.satellites === false ? "off" : "on",
+      (v) => setAppearance({ satellites: v === "on" }), null, "Satelliten");
 
     setView(el("div", { class: "panel" },
       el("h1", {}, "Einstellungen"),
@@ -1803,6 +1839,10 @@
         el("small", {}, "Wie dicht der Himmel hinter der Wolke im dunklen Modus ist.")),
       el("div", { class: "field" }, el("span", {}, "Sternschnuppe"), shootingS.node,
         el("small", {}, "Ab und zu zieht eine Sternschnuppe über den Himmel. Nur bei eingeschalteter Bewegung.")),
+      el("div", { class: "field" }, el("span", {}, "Heute Neues in der Wolke hervorheben"), todayS.node,
+        el("small", {}, "Heute neue Notizen leuchten golden, heute geänderte bekommen einen Ring. Die Tafel „Heute“ unten links zeigt die Zahlen.")),
+      el("div", { class: "field" }, el("span", {}, "Skills und MCP-Server als Satelliten"), satS.node,
+        el("small", {}, "Kleine Punkte auf dem Ring um die Mitte: Skills (Raute) und MCP-Server (Quadrat), die Claude auf diesem Mac kennt. Die App liest nur Namen und Beschreibungen.")),
       status));
     drawPreviews();
   }

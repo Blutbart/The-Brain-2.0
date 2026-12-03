@@ -21,10 +21,17 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(g["baseline"], "2026-06-14")
             g = growth.update(t, "v", [("a", 12), ("c", 3)], 2, D2)
             self.assertEqual(g["first_seen"], {"a": "", "c": "2026-06-15"})  # b fällt weg
-            self.assertEqual(g["days"]["2026-06-15"], {"notes": 2, "words": 15, "links": 2})
+            self.assertEqual(g["days"]["2026-06-15"], {"notes": 2, "words": 15, "links": 2, "n0": 2, "w0": 15})
             self.assertEqual(g["days"]["2026-06-14"]["words"], 15)
-            g = growth.update(t, "v", [("a", 12), ("c", 3)], 2, D2)  # zweiter Lauf am selben Tag
+            g = growth.update(t, "v", [("a", 12), ("c", 3), ("d", 7)], 2, D2)  # zweiter Lauf am selben Tag
             self.assertEqual(g["first_seen"]["c"], "2026-06-15")
+            self.assertEqual((g["days"]["2026-06-15"]["n0"], g["days"]["2026-06-15"]["w0"]), (2, 15))  # bleibt
+
+    def test_delta_within_first_day(self):
+        with tempfile.TemporaryDirectory() as t:
+            growth.update(t, "v", [("a", 10)], 0, D2)
+            g = growth.update(t, "v", [("a", 10), ("b", 5)], 0, D2)
+            self.assertEqual(g["days"]["2026-06-15"], {"notes": 2, "words": 15, "links": 0, "n0": 1, "w0": 10})
 
     def test_old_days_dropped_and_bad_file(self):
         with tempfile.TemporaryDirectory() as t:

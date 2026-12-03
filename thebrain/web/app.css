@@ -1119,3 +1119,36 @@ mark.find-hit.current { background: var(--c-orange); color: #fff; }
 .side-menu .side-fav summary svg { stroke: #e0a800; }
 .side-menu .side-recent summary svg { stroke: #3b82f6; }
 .side-menu .side-trash summary svg { stroke: var(--c-red); }
+
+/* --- Stufe 8b ------------------------------------------------------------------------- */
+.note-sources { font: 13px var(--ui); color: var(--muted); margin: -10px 0 18px; display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
+.note-sources a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.intake-box { font: 13px var(--ui); border: 1px solid var(--line, rgba(127,127,127,.25)); border-radius: 8px; padding: 6px 10px; margin: 0 0 10px; }
+.intake-box summary { cursor: pointer; color: var(--muted); }
+.intake-text { white-space: pre-wrap; margin: 8px 0 4px; line-height: 1.45; }
+.entry-intake { margin: 0 0 10px; }
+.care-hide { margin-left: 8px; opacity: .7; color: var(--muted); }
+.care-hide:hover { opacity: 1; }
+.ov-today { position: absolute; left: 14px; bottom: 14px; z-index: 3; width: 250px; padding: 10px 12px 8px; border-radius: 12px;
+  font: 12px var(--ui); color: #e8eefc; background: rgba(8, 12, 24, .72); border: 1px solid rgba(255,255,255,.12);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.ov-today[hidden] { display: none; }
+.ov-today h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .02em; display: flex; align-items: center; gap: 6px; }
+.ov-today h4 .spacer { flex: 1; }
+.ov-today .nums { display: flex; gap: 12px; margin-bottom: 6px; }
+.ov-today .nums b { display: block; font-size: 17px; font-weight: 650; }
+.ov-today .nums span { opacity: .7; }
+.ov-today canvas { display: block; width: 100%; height: 38px; }
+.ov-today .lbl { display: flex; justify-content: space-between; opacity: .55; font-size: 10px; margin: 2px 0 6px; }
+.ov-today .row2 { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+.ov-today button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; opacity: .85; }
+.ov-today ul { list-style: none; margin: 4px 0 0; padding: 0; max-height: 120px; overflow: auto; }
+.ov-today li a { color: inherit; }
+.ov-today .x { position: absolute; right: 8px; top: 6px; text-decoration: none; opacity: .6; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .ov-today { color: #1c2533; background: rgba(255,255,255,.82); border-color: rgba(20,30,50,.12); }
+}
+:root[data-theme="light"] .ov-today { color: #1c2533; background: rgba(255,255,255,.82); border-color: rgba(20,30,50,.12); }
+.ov-today-btn { position: absolute; left: 14px; bottom: 14px; z-index: 3; font: 12px var(--ui); padding: 5px 10px; border-radius: 999px;
+  border: 1px solid rgba(127,127,127,.35); background: rgba(8,12,24,.55); color: #e8eefc; cursor: pointer; }
+.ov-today-btn[hidden] { display: none; }
