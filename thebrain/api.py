@@ -76,6 +76,7 @@ def _vault_dict(home, v: config.VaultConfig) -> dict:
         **{k: getattr(v, k) for k in config.FOLDER_KEYS},
         **{k: getattr(v, k) for k in STAGE5_KEYS},
         **{k: (list(getattr(v, k)) if isinstance(getattr(v, k), list) else getattr(v, k)) for k in STAGE7_KEYS},
+        **{k: (list(getattr(v, k)) if isinstance(getattr(v, k), list) else getattr(v, k)) for k in config.STAGE8B_KEYS},
     }
 
 
@@ -108,6 +109,9 @@ def update_vault(home, vault_id: str, changes: dict) -> dict:
     if not isinstance(changes, dict):
         raise ApiError(400, "Ungültige Änderung.")
     kw = {k: changes[k] for k in _UPDATE_KEYS if k in changes}
+    s8 = {k: changes[k] for k in config.STAGE8B_KEYS if k in changes}
+    if s8:
+        kw["stage8b"] = s8
     try:
         v = config.update_vault(home, vault_id, **kw)
     except KeyError as e:
@@ -608,17 +612,35 @@ def _claude_version(path: str, runner=None) -> str:
     return _versions[path]
 
 
-def _care_lists(g: dict) -> dict:
-    """Betroffene Notizen für die Pflege-Kacheln „ins Leere“ und „ohne Rückverweis“ (je höchstens LIST_MAX)."""
+def _care_lists(g: dict, skip=frozenset()) -> dict:
+    """Betroffene Notizen für „ins Leere“, „mehrdeutig“ und „ohne Rückverweis“ ({count, items}, Listen höchstens
+    LIST_MAX). skip: Kennungen, die die Pflege übergeht (Gebrauchsdateien, Pflege-Ausschlüsse; Stufe 8b)."""
     titles = {n["id"]: n["title"] for n in g["nodes"]}
     broken = [{"id": s, "title": titles.get(s, s), "target": t}
-              for s, t in g.get("broken", [])[:LIST_MAX] if isinstance(s, str) and isinstance(t, str)]
-    orphans = sorted((n for n in g["nodes"] if n["in"] == 0), key=lambda n: (sort_key(n["title"]), n["id"]))
+              for s, t in g.get("broken", []) if isinstance(s, str) and isinstance(t, str) and s not in skip]
+    orphans = sorted((n for n in g["nodes"] if n["in"] == 0 and n["id"] not in skip),
+                     key=lambda n: (sort_key(n["title"]), n["id"]))
     ambiguous = [{"id": a["source"], "title": titles.get(a["source"], a["source"]), "target": a.get("target", ""),
                   "chosen": a.get("chosen", ""), "candidates": a.get("candidates", [])[:20]}
-                 for a in g.get("ambiguous", [])[:LIST_MAX] if isinstance(a, dict) and isinstance(a.get("source"), str)]
-    return {"broken": broken, "orphans": [{"id": n["id"], "title": n["title"]} for n in orphans[:LIST_MAX]],
-            "ambiguous": ambiguous}
+                 for a in g.get("ambiguous", []) if isinstance(a, dict) and isinstance(a.get("source"), str)
+                 and a["source"] not in skip]
+    lim = lambda xs: {"count": len(xs), "items": xs[:LIST_MAX]}  # noqa: E731
+    return {"broken": lim(broken), "orphans": lim([{"id": n["id"], "title": n["title"]} for n in orphans]),
+            "ambiguous": lim(ambiguous)}
+
+
+def _care_all(home, v, db: Path, g, today=None) -> dict:
+    """Alle Pflege-Listen ohne Gebrauchsdateien, Pflege-Ausschlüsse und ausgeblendete Funde (Stufe 8b)."""
+    from datetime import date
+    from . import care, state
+    out = care.all_lists(db, v, today or date.today(), Path(v.path))
+    if g is not None:
+        skip = care.skipped_ids(db, v)
+        out.update(_care_lists(g, skip))
+        titles = {n["id"]: n["title"] for n in g["nodes"]}
+        out["missing_pages"] = care.missing_pages(g.get("broken", []), titles, v.care_missing_min, skip)
+    hidden = state.load_state(home)["care_hidden"].get(v.id, [])
+    return care.apply_hidden(out, hidden)
 
 
 def _tag_lists(g: dict, top: list) -> dict:
@@ -653,17 +675,14 @@ def layers_view(home, vault_id: str, runner=None, today=None) -> dict:
     top = [[t, k] for t, k in sorted(tags.items(), key=lambda x: (-x[1], x[0].casefold(), x[0]))[:TOP_TAGS]]
     titles = {n["id"]: n["title"] for n in g["nodes"]}
     ins_lists = _instruction_lists(note_paths(db), titles)
-    lists = _care_lists(g)
+    struct = _care_all(home, v, db, g, today)
+    lists = {k: x["items"] for k, x in struct.items()}
     lists.update(instructions=ins_lists, tags=_tag_lists(g, top), assets=asset_paths(db, LIST_MAX))
-    struct = _struct_lists(db, v, today)
-    lists.update({k: x["items"] for k, x in struct.items()})
     return {
         "indexed": True,
         "clusters": clusters,
         "tags": top,
-        "care": {"edges": stats.get("edges", 0), "broken": stats.get("broken", 0),
-                 "ambiguous": stats.get("ambiguous", 0),
-                 "orphans": sum(1 for n in g["nodes"] if n["in"] == 0), "assets": asset_count(db),
+        "care": {"edges": stats.get("edges", 0), "assets": asset_count(db),
                  **{k: (None if x.get("off") else x["count"]) for k, x in struct.items()}},
         "instructions": {k: len(v) for k, v in ins_lists.items()},
         "connections": _connections(home, runner),
@@ -673,28 +692,17 @@ def layers_view(home, vault_id: str, runner=None, today=None) -> dict:
     }
 
 
-def _struct_lists(db: Path, v, today=None) -> dict:
-    """Strukturprüfung ohne KI (Stufe 7): doppelte Titel, Kopf-Felder, veraltet, leer, Widersprüche."""
-    from datetime import date
-    from . import care
-    return care.all_lists(db, v, today or date.today())
-
-
 def care_view(home, vault_id: str, today=None) -> dict:
     """Seite Pflege: alle Prüfungen mit Zahlen und Listen (nur gelesen, ändert nichts)."""
     v = _vault(home, vault_id)
     db = _require_index(home, vault_id)
-    out = _struct_lists(db, v, today)
-    g = _graph(home, vault_id)
-    if g is not None:
-        old = _care_lists(g)
-        stats = g.get("stats", {})
-        out["broken"] = {"count": stats.get("broken", len(old["broken"])), "items": old["broken"]}
-        out["ambiguous"] = {"count": stats.get("ambiguous", len(old["ambiguous"])), "items": old["ambiguous"]}
-        out["orphans"] = {"count": sum(1 for n in g["nodes"] if n["in"] == 0), "items": old["orphans"]}
+    out = _care_all(home, v, db, _graph(home, vault_id), today)
     out["settings"] = {"required": list(v.care_required), "updated_field": v.care_updated_field,
                        "stale_months": v.care_stale_months, "conflict_word": v.care_conflict_word,
-                       "comment_dir": v.comment_dir}
+                       "comment_dir": v.comment_dir, "thin_chars": v.care_thin_chars,
+                       "thin_mentions": v.care_thin_mentions, "missing_min": v.care_missing_min,
+                       "sources_field": v.care_sources_field, "status_file": v.status_file,
+                       "usage_files": list(v.usage_files), "care_exclude": list(v.care_exclude)}
     return out
 
 

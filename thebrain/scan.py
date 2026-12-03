@@ -36,6 +36,23 @@ def _split_rules(exclude: Sequence[str]):
     return root_dirs, dir_names, file_patterns
 
 
+def rule_matcher(rules: Sequence[str]):
+    """Prüffunktion für Pfade im Tresor nach der Schreibweise der Ausschlüsse (Stufe 8b, Pflege-Ausschlüsse):
+    „/pfad/“ = Ordner ab Tresor-Wurzel, „name/“ = Ordnername überall, sonst Muster für den Dateinamen."""
+    root_dirs, dir_names, patterns = _split_rules([_nfc(r.strip()) for r in rules if isinstance(r, str)])
+
+    def match(rel: str) -> bool:
+        parts = _nfc(rel).split("/")
+        dirs = parts[:-1]
+        if any(d in dir_names for d in dirs):
+            return True
+        for k in range(1, len(dirs) + 1):
+            if "/".join(dirs[:k]) in root_dirs:
+                return True
+        return any(fnmatch.fnmatchcase(parts[-1], p) for p in patterns)
+    return match
+
+
 def scan_vault(root: Path, exclude: Sequence[str], extra_exclude_files: Sequence[str] = ()) -> ScanResult:
     root = Path(root)
     if not root.is_dir():

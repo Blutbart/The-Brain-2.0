@@ -44,7 +44,9 @@ class ApiTests(unittest.TestCase):
                                   "catalog", "indexed", "report", "watch", "inbox_dir", "plan_dir", "project_dir",
                               "template_dir", "review_field", "daily_dir", "pdf_search", "backup", "backup_keep", "ocr",
                           "care_required", "care_updated_field", "care_stale_months", "care_conflict_word",
-                          "comment_dir", "check_max"})
+                          "comment_dir", "check_max", "usage_files", "care_exclude", "care_thin_chars",
+                      "care_thin_mentions", "care_missing_min", "care_sources_field", "intake_heading",
+                      "status_file"})
         self.assertTrue(v["indexed"])
         self.assertFalse(v["catalog"])
         self.assertEqual(v["report"]["notes"], 5)
@@ -330,10 +332,12 @@ class OverviewApiTests(unittest.TestCase):
         self.assertTrue(lay["indexed"])
         self.assertEqual(lay["instructions"], {"claude_md": 1, "agents_md": 1, "skills": 1, "templates": 3})
         g = self._json("graph.json")
+        usage = {"CLAUDE", "sub/AGENTS"}  # Stufe 8b: Gebrauchsdateien zählen in der Pflege nicht
         self.assertEqual(lay["care"], {"edges": g["stats"]["edges"], "broken": 1, "ambiguous": 0,
-                                       "orphans": sum(1 for n in g["nodes"] if n["in"] == 0), "assets": 2,
-                                       "duplicates": 0, "missing": None, "stale": 0, "empty": 2, "conflicts": 0})
-        self.assertEqual([n["id"] for n in lay["lists"]["empty"]], ["sub/AGENTS", "Vorlagen/b"])
+                                       "orphans": sum(1 for n in g["nodes"] if n["in"] == 0 and n["id"] not in usage),
+                                       "assets": 2, "duplicates": 0, "missing": None, "stale": 0, "empty": 1,
+                                       "conflicts": 0, "thin": 0, "sources": 0, "flow": 0, "missing_pages": 0})
+        self.assertEqual([n["id"] for n in lay["lists"]["empty"]], ["Vorlagen/b"])
         self.assertIn("Waise", [n["id"] for n in g["nodes"] if n["in"] == 0])
         self.assertEqual(lay["base"], {"name": "Schichten", "notes": 9, "clusters": g["stats"]["clusters"]})
         total = sum(c["count"] for c in lay["clusters"])
@@ -384,9 +388,11 @@ class OverviewApiTests(unittest.TestCase):
         g = self._json("graph.json")
         titles = {n["id"]: n["title"] for n in g["nodes"]}
         self.assertEqual(lay["lists"]["broken"],
-                         [{"id": s, "title": titles[s], "target": t} for s, t in g["broken"]])
-        orphans = sorted((n for n in g["nodes"] if n["in"] == 0), key=lambda n: (api.sort_key(n["title"]), n["id"]))
-        self.assertEqual(lay["lists"]["orphans"], [{"id": n["id"], "title": n["title"]} for n in orphans])
+                         [{"id": s, "title": titles[s], "target": t, "hide": f"{s}→{t}"} for s, t in g["broken"]])
+        usage = {"CLAUDE", "sub/AGENTS"}
+        orphans = sorted((n for n in g["nodes"] if n["in"] == 0 and n["id"] not in usage),
+                         key=lambda n: (api.sort_key(n["title"]), n["id"]))
+        self.assertEqual(lay["lists"]["orphans"], [{"id": n["id"], "title": n["title"], "hide": n["id"]} for n in orphans])
         self.assertIn("Waise", [n["id"] for n in lay["lists"]["orphans"]])
 
     def test_layers_lists_capped(self):
@@ -429,11 +435,11 @@ class StateTests(unittest.TestCase):
             home = Path(t)
             default = {"theme": "system", "figure": "brain", "glow": "orange", "style": "nebula", "motion": True,
                        "counts": False, "random": False, "reading": "medium", "hidden": [],
-                       "stars": "normal", "shooting": True}
+                       "stars": "normal", "shooting": True, "today": True, "satellites": True}
             self.assertEqual(state.load_state(home)["appearance"], default)
             good = {"theme": "dark", "figure": "core", "glow": "blue", "style": "stars", "motion": False,
                     "counts": True, "random": True, "reading": "large", "hidden": ["orphans", "tasks"],
-                    "stars": "many", "shooting": False}
+                    "stars": "many", "shooting": False, "today": False, "satellites": False}
             self.assertEqual(state.save_state(home, {"appearance": good})["appearance"], good)
             self.assertEqual(state.load_state(home)["appearance"], good)
             bad = {"theme": "lila", "figure": "<script>", "glow": 3, "style": None, "motion": "ja", "counts": 1, "random": "ja", "reading": "riesig", "hidden": "tasks", "x": 1}
@@ -495,7 +501,7 @@ class StateTests(unittest.TestCase):
             self.assertEqual(state.load_state(home)["overview_mode"], "list")
             self.assertEqual(state.save_state(home, {"overview_mode": "gitter"})["overview_mode"], "cloud")
             self.assertEqual(set(state.load_state(home)),
-                             {"active_vault", "recent", "favorites", "trash_marks", "open_folders", "appearance", "overview_mode",
+                             {"active_vault", "recent", "favorites", "trash_marks", "open_folders", "care_hidden", "appearance", "overview_mode",
                               "profile"})
 
     def test_state_drops_unknown_vaults_and_caps(self):

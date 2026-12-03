@@ -16,6 +16,9 @@ FOLDER_KEYS = ("inbox_dir", "plan_dir", "project_dir", "template_dir")
 FOLDER_LABELS = {"inbox_dir": "Posteingang", "plan_dir": "Vorplanung", "project_dir": "Projekte",
                  "template_dir": "Vorlagen"}
 DEFAULT_EXCLUDE = (".git/", ".obsidian/", ".claude/", ".trash/", "node_modules/", ".thebrain/")
+# Stufe 8b: Gebrauchsdateien (Anweisungen, Projektstand) bleiben durchsuchbar, aber nie in der Pflege
+DEFAULT_USAGE_FILES = ("CLAUDE.md", "AGENTS.md", "GEMINI.md", "STATUS.md", "README.md", "UEBERGABE.md",
+                       "ENTSCHEIDUNGEN.md", "IDEEN.md")
 
 
 def app_home() -> Path:
@@ -60,6 +63,15 @@ class VaultConfig:
     care_conflict_word: str = "Widerspr"               # Suchwort für Widerspruchs-Abschnitte
     comment_dir: str = "Kommentare"                    # Ordner der Kommentar-Dateien (wird nie eingelesen)
     check_max: int = 20                                # KI-Prüfung: höchstens so viele Notizen je Durchgang
+    # Stufe 8b: Pflege schärfen, Aufnahmeregel, Rückfluss
+    usage_files: list = field(default_factory=lambda: list(DEFAULT_USAGE_FILES))  # nie in der Pflege, nie löschen
+    care_exclude: list = field(default_factory=list)   # nur aus der Pflege ausblenden (Schreibweise wie exclude)
+    care_thin_chars: int = 400                         # dünne Hauptseite: weniger Zeichen als …
+    care_thin_mentions: int = 5                        # … bei mindestens so vielen Rückverweisen
+    care_missing_min: int = 3                          # fehlende Seite: so viele Notizen verweisen ins Leere darauf
+    care_sources_field: str = "quellen"                # Kopf-Feld mit Quellenangaben (leer = Prüfung aus)
+    intake_heading: str = "Was ins Brain gehört"       # Überschrift der Aufnahmeregel in CLAUDE.md/AGENTS.md (leer = aus)
+    status_file: str = "STATUS.md"                     # Statusdatei in Projektordnern (leer = Rückfluss-Prüfung aus)
 
 
 _UMLAUTE = {"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"}
@@ -101,6 +113,11 @@ def load_registry(home: Path) -> list:
                     and isinstance(v.comment_dir, str) and v.comment_dir.strip()
                     and all(isinstance(x, int) and not isinstance(x, bool) for x in (v.care_stale_months, v.check_max))):
                 raise TypeError("Einstellungen der Stufe 7 haben einen falschen Typ")
+            if not (all(isinstance(x, list) and all(isinstance(y, str) for y in x) for x in (v.usage_files, v.care_exclude))
+                    and all(isinstance(x, str) for x in (v.care_sources_field, v.intake_heading, v.status_file))
+                    and all(isinstance(x, int) and not isinstance(x, bool)
+                            for x in (v.care_thin_chars, v.care_thin_mentions, v.care_missing_min))):
+                raise TypeError("Einstellungen der Stufe 8b haben einen falschen Typ")
         return vaults
     except (TypeError, KeyError, AttributeError) as e:
         raise ValueError(f"Die Datei vaults.json ist fehlerhaft ({e}). Bitte prüfen: {f}") from e
@@ -240,6 +257,79 @@ def _check_stage7(care_required, care_updated_field, care_stale_months, care_con
 
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
+THIN_CHARS_RANGE = (50, 5000)
+THIN_MENTIONS_RANGE = (2, 100)
+MISSING_MIN_RANGE = (2, 50)
+LIST_MAX_8B = 50
+_FILE_NAME = re.compile(r"^[^/\\\x00-\x1f\x7f]{1,80}$")
+
+
+def _name_list(values, label: str, check) -> list:
+    if not isinstance(values, list):
+        raise ValueError(f"{label}: bitte eine Liste angeben.")
+    out = []
+    for x in values:
+        if isinstance(x, str) and not x.strip():
+            continue
+        if not isinstance(x, str):
+            raise ValueError(f"{label}: nur Text.")
+        x = check(unicodedata.normalize("NFC", x.strip()))
+        if x not in out:
+            out.append(x)
+    if len(out) > LIST_MAX_8B:
+        raise ValueError(f"{label}: höchstens {LIST_MAX_8B} Einträge.")
+    return out
+
+
+def _check_file_name(x: str) -> str:
+    if not _FILE_NAME.match(x) or x in (".", ".."):
+        raise ValueError(f"Gebrauchsdateien: „{x}“ ist kein Dateiname (ohne „/“).")
+    return x
+
+
+def _check_optional_text(value, label: str, max_len: int = 80) -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"{label}: bitte Text angeben.")
+    w = unicodedata.normalize("NFC", value.strip())
+    if len(w) > max_len or _CONTROL_CHARS.search(w):
+        raise ValueError(f"{label}: höchstens {max_len} Zeichen.")
+    return w
+
+
+def check_stage8b(changes: dict) -> dict:
+    """Prüft die Einstellungen der Stufe 8b (nur die übergebenen)."""
+    out = {}
+    if changes.get("usage_files") is not None:
+        out["usage_files"] = _name_list(changes["usage_files"], "Gebrauchsdateien", _check_file_name)
+    if changes.get("care_exclude") is not None:
+        rules = changes["care_exclude"]
+        if not isinstance(rules, list):
+            raise ValueError("Pflege-Ausschlüsse: bitte eine Liste angeben.")
+        try:
+            out["care_exclude"] = validate_exclude(rules)
+        except ValueError as e:
+            raise ValueError(str(e).replace("Ausschlussregel", "Pflege-Ausschluss")) from None
+        if len(out["care_exclude"]) > LIST_MAX_8B:
+            raise ValueError(f"Pflege-Ausschlüsse: höchstens {LIST_MAX_8B} Einträge.")
+    for key, label, rng in (("care_thin_chars", "Dünne Seite: Zeichen", THIN_CHARS_RANGE),
+                            ("care_thin_mentions", "Dünne Seite: Rückverweise", THIN_MENTIONS_RANGE),
+                            ("care_missing_min", "Fehlende Seite: Notizen", MISSING_MIN_RANGE)):
+        if changes.get(key) is not None:
+            out[key] = _check_range(label, changes[key], *rng)
+    if changes.get("care_sources_field") is not None:
+        f = changes["care_sources_field"]
+        out["care_sources_field"] = "" if isinstance(f, str) and not f.strip() else _care_field(f, "Feld für Quellen")
+    if changes.get("intake_heading") is not None:
+        out["intake_heading"] = _check_optional_text(changes["intake_heading"], "Überschrift der Aufnahmeregel")
+    if changes.get("status_file") is not None:
+        f = _check_optional_text(changes["status_file"], "Statusdatei")
+        out["status_file"] = _check_file_name(f) if f else ""
+    return out
+
+
+STAGE8B_KEYS = ("usage_files", "care_exclude", "care_thin_chars", "care_thin_mentions", "care_missing_min",
+                "care_sources_field", "intake_heading", "status_file")
+
 
 def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclude: "list | None" = None,
                  cluster_depth: "int | None" = None, cluster_min_size: "int | None" = None,
@@ -250,7 +340,7 @@ def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclud
                  care_required: "list | None" = None, care_updated_field: "str | None" = None,
                  care_stale_months: "int | None" = None, care_conflict_word: "str | None" = None,
                  comment_dir: "str | None" = None, check_max: "int | None" = None,
-                 **folders) -> VaultConfig:
+                 stage8b: "dict | None" = None, **folders) -> VaultConfig:
     vaults = load_registry(home)
     for v in vaults:
         if v.id == vault_id:
@@ -293,6 +383,7 @@ def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclud
             daily_dir = ""
     stage7 = _check_stage7(care_required, care_updated_field, care_stale_months, care_conflict_word, comment_dir,
                            check_max)
+    s8 = check_stage8b(stage8b or {})
     if name is not None:
         name = unicodedata.normalize("NFC", name.strip())
         if not name:
@@ -317,6 +408,8 @@ def update_vault(home: Path, vault_id: str, *, name: "str | None" = None, exclud
         if val is not None:
             setattr(v, k, val)
     for k, val in stage7.items():
+        setattr(v, k, val)
+    for k, val in s8.items():
         setattr(v, k, val)
     _save_registry(home, vaults)
     return v

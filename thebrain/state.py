@@ -17,6 +17,7 @@ MAX_VAULTS = 50
 MAX_FAVORITES = 500
 MAX_TRASH_MARKS = 500  # „zum Löschen vorgemerkt“ je Tresor (Stufe 8a), wie die Favoriten
 MAX_OPEN_FOLDERS = 2000  # aufgeklappte Ordner je Tresor
+MAX_CARE_HIDDEN = 2000  # Stufe 8b: ausgeblendete Pflege-Funde je Tresor („Art|Schlüssel“)
 PROFILE_NAME_MAX = 40
 # Darstellung (gilt für alle Tresore): erlaubte Werte, der erste ist der Standard
 APPEARANCE = {
@@ -39,6 +40,8 @@ def _appearance(data) -> dict:
     out["counts"] = data["counts"] if isinstance(data.get("counts"), bool) else False  # Zahlen in der Wolke
     out["random"] = data["random"] if isinstance(data.get("random"), bool) else False  # Knopf „Zufällig“
     out["shooting"] = data["shooting"] if isinstance(data.get("shooting"), bool) else True  # Sternschnuppe
+    out["today"] = data["today"] if isinstance(data.get("today"), bool) else True  # Stufe 8b: Heutiges leuchtet
+    out["satellites"] = data["satellites"] if isinstance(data.get("satellites"), bool) else True  # Skills/MCP
     hidden = data.get("hidden") if isinstance(data.get("hidden"), list) else []
     out["hidden"] = sorted({h for h in hidden if isinstance(h, str) and h in SIDEBAR_BUTTONS})
     return out
@@ -61,7 +64,7 @@ def _known_vaults(home: Path):
 
 
 def _clean(data, known=None) -> dict:
-    out = {"active_vault": "", "recent": {}, "favorites": {}, "trash_marks": {}, "open_folders": {}, "appearance": _appearance(None),
+    out = {"active_vault": "", "recent": {}, "favorites": {}, "trash_marks": {}, "open_folders": {}, "care_hidden": {}, "appearance": _appearance(None),
            "overview_mode": OVERVIEW_MODES[0], "profile": _profile(None)}
     if not isinstance(data, dict):
         return out
@@ -85,6 +88,7 @@ def _clean(data, known=None) -> dict:
     out["favorites"] = _id_lists(data.get("favorites"), known, MAX_FAVORITES)
     out["trash_marks"] = _id_lists(data.get("trash_marks"), known, MAX_TRASH_MARKS)
     out["open_folders"] = _id_lists(data.get("open_folders"), known, MAX_OPEN_FOLDERS)
+    out["care_hidden"] = _id_lists(data.get("care_hidden"), known, MAX_CARE_HIDDEN)
     return out
 
 
