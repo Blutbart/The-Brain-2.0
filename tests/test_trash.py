@@ -327,3 +327,56 @@ class ApiTrashTests(TrashBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Stage8bTrashTests(TrashBase):
+    """Stufe 8b: Gebrauchsdateien geschützt, offene Kommentare verwerfen und beim Zurücknehmen wieder öffnen."""
+
+    def add_comment(self, note_rel, text="Bitte prüfen"):
+        from thebrain import comments
+        note = (self.root / note_rel).read_text(encoding="utf-8")
+        _, fp = comments.load(self.root, "Kommentare", note_rel)
+        comments.add(self.root, "Kommentare", note_rel, note, "", None, None, text, FIXED(), fp)
+
+    def test_usage_file_protected(self):
+        (self.root / "A/CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+        api.reindex(self.home, self.vid, force=True)
+        self.mark("A/CLAUDE")
+        prev = self.preview("A/CLAUDE")
+        self.assertTrue(prev["notes"][0]["protected"])
+        r = trash.remove(self.home, self.vid, ["A/CLAUDE"], False, self.expected(prev), self.runner, FIXED, Clock())
+        self.assertEqual([x["status"] for x in r["results"]], ["protected"])
+        self.assertEqual(r["deleted"], 0)
+        self.assertTrue((self.root / "A/CLAUDE.md").exists())
+
+    def test_dismiss_and_reopen_comments(self):
+        from thebrain import comments
+        self.add_comment("A/Zwei.md")
+        self.add_comment("A/Zwei.md", "Zweiter")
+        self.mark("A/Zwei")
+        prev = self.preview("A/Zwei")
+        self.assertEqual((prev["notes"][0]["comments_open"], prev["comments_open"]), (2, 2))
+        clock = Clock()
+        r = trash.remove(self.home, self.vid, ["A/Zwei"], False, self.expected(prev), self.runner, FIXED, clock,
+                         dismiss_comments=True)
+        self.assertEqual(r["comments_dismissed"], 2)
+        f, _ = comments.load(self.root, "Kommentare", "A/Zwei.md")
+        self.assertEqual({c.status for c in f.comments}, {"verworfen"})
+        u = trash.undo(self.home, self.vid, r["undo"], clock)
+        self.assertEqual(u["comments_reopened"], 2)
+        f, _ = comments.load(self.root, "Kommentare", "A/Zwei.md")
+        self.assertEqual({c.status for c in f.comments}, {"offen"})
+
+    def test_comments_kept_open_without_flag(self):
+        from thebrain import comments
+        self.add_comment("A/Zwei.md")
+        self.mark("A/Zwei")
+        r = self.remove(["A/Zwei"])
+        self.assertEqual(r["comments_dismissed"], 0)
+        f, _ = comments.load(self.root, "Kommentare", "A/Zwei.md")
+        self.assertEqual([c.status for c in f.comments], ["offen"])
+
+    def test_api_flag_checked(self):
+        self.mark("A/Zwei")
+        with self.assertRaises(api.ApiError):
+            api.trash_remove(self.home, self.vid, {"ids": ["A/Zwei"], "dismiss_comments": "ja"})

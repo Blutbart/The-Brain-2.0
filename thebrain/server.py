@@ -438,6 +438,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, api.undo(home, vid, self._body()))
             elif sub == "comments" and m == "POST":
                 return self._json(200, api.comment_add(home, vid, self._body()))
+            elif sub == "comments/orphan" and m == "POST":
+                return self._json(200, api.comments_orphan_dismiss(home, vid, self._body()))
             elif sub.startswith("comments/k-") and m == "PUT":
                 return self._json(200, api.comment_update(home, vid, sub[len("comments/"):], self._body()))
             elif sub == "task/open" and m == "POST":

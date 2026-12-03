@@ -360,7 +360,7 @@ def set_status(root: Path, comment_dir: str, note_rel: str, kids, status: str, n
     for kid in kids:
         c = _find(f, kid)
         c.status = status
-        c.status_date = "" if status == "offen" else now.strftime("%Y-%m-%d")
+        c.status_date = "" if status == "offen" else now.strftime("%Y-%m-%d")  # now nur für erledigt/verworfen
         if c.raw is not None:
             rest = c.raw.split("\n", 1)
             c.raw = c.heading() + ("\n" + rest[1] if len(rest) > 1 else "\n")
@@ -374,6 +374,26 @@ def mark_done(root: Path, comment_dir: str, note_rel: str, kids, now) -> list:
     if known:
         set_status(root, comment_dir, note_rel, known, "erledigt", now, fp)
     return known
+
+
+def dismiss_open(root: Path, comment_dir: str, note_rel: str, now) -> list:
+    """Stufe 8b (7): alle offenen Kommentare zu einer Notiz verwerfen (z. B. weil sie gelöscht wurde).
+    Nur die Überschriften ändern sich, die Datei bleibt. Rückgabe: verworfene Kennungen."""
+    f, fp = load(root, comment_dir, note_rel)
+    ids = [c.id for c in f.comments if c.status == "offen"]
+    if ids:
+        set_status(root, comment_dir, note_rel, ids, "verworfen", now, fp)
+    return ids
+
+
+def reopen(root: Path, comment_dir: str, note_rel: str, kids) -> list:
+    """Verworfene Kommentare wieder öffnen (Zurücknehmen nach dem Löschen). Rückgabe: geöffnete Kennungen."""
+    f, fp = load(root, comment_dir, note_rel)
+    want = set(kids or ())
+    ids = [c.id for c in f.comments if c.id in want and c.status == "verworfen"]
+    if ids:
+        set_status(root, comment_dir, note_rel, ids, "offen", None, fp)
+    return ids
 
 
 def comment_dict(c: Comment, note_text) -> dict:

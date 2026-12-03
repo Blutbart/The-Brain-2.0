@@ -1537,13 +1537,15 @@ def trash_remove(home, vault_id: str, body, clock=None, now=None) -> dict:
     Vorschau. Vorher Sicherung, dann Papierkorb über die Hülle, danach neu einlesen."""
     from . import backup, trash
     ids = _trash_ids(body)
-    if not isinstance(body.get("with_attachments", False), bool) or not isinstance(body.get("expected", {}), dict):
+    if not isinstance(body.get("with_attachments", False), bool) or not isinstance(body.get("expected", {}), dict) \
+            or not isinstance(body.get("dismiss_comments", False), bool):
         raise ApiError(400, "Ungültige Anfrage.")
     _vault(home, vault_id)
     _require_index(home, vault_id)
     try:
         res = trash.remove(home, vault_id, ids, body.get("with_attachments", False), body.get("expected", {}),
-                           _trash_runner(), clock or _clock(), now or time.monotonic)
+                           _trash_runner(), clock or _clock(), now or time.monotonic,
+                           dismiss_comments=body.get("dismiss_comments", False))
     except trash.TrashError as e:
         raise ApiError(409, str(e)) from None
     except backup.BackupTooLarge:
@@ -2183,6 +2185,21 @@ def comment_add(home, vault_id: str, body, clock=None) -> dict:
     quote = body.get("quote") if isinstance(body.get("quote"), str) else ""
     return _comment_call(comments.add, Path(v.path), v.comment_dir, rel, text, quote, body.get("line"),
                          body.get("line_end"), body["text"], (clock or _clock())(), body.get("fp") or "")
+
+
+def comments_orphan_dismiss(home, vault_id: str, body, clock=None) -> dict:
+    """Stufe 8b (7): alle offenen Kommentare zu einer Notiz verwerfen, die es nicht mehr gibt („Notiz fehlt“).
+    Body: {"note": Pfad der Notiz}. Gibt es die Notiz noch, wird nichts geändert (409)."""
+    from . import comments
+    if not isinstance(body, dict) or not isinstance(body.get("note"), str) or not body["note"].strip():
+        raise ApiError(400, "Ungültige Anfrage.")
+    v = _vault(home, vault_id)
+    root = Path(v.path)
+    rel = _nfc(body["note"].strip())
+    if _read_text(root, rel) is not None:
+        raise ApiError(409, "Die Notiz gibt es noch. Kommentare bitte dort bearbeiten.")
+    ids = _comment_call(comments.dismiss_open, root, v.comment_dir, rel, (clock or _clock())())
+    return {"dismissed": len(ids), "ids": ids}
 
 
 _KID = re.compile(r"^k-[0-9a-f]{4}$")

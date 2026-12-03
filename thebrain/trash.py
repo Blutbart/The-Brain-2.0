@@ -8,6 +8,8 @@ Regeln:
 - vorher eine Sicherung „Vor dem Löschen“; misslingt sie, wird nichts entfernt
 - entfernt wird nur über vaultwrite.move_to_trash (Papierkorb über die Hülle), nie endgültig
 - 5 Minuten lang lässt sich das Löschen zurücknehmen (Dateien werden exklusiv neu angelegt)
+- Stufe 8b: Gebrauchsdateien (CLAUDE.md, AGENTS.md, STATUS.md …) sind geschützt; offene Kommentare zu gelöschten
+  Notizen werden auf Wunsch verworfen und beim Zurücknehmen wieder geöffnet
 """
 import json
 import os
@@ -19,7 +21,7 @@ import unicodedata
 from pathlib import Path
 from urllib.parse import quote
 
-from . import backup, config, state, vaultwrite
+from . import backup, comments, config, state, vaultwrite
 from .note import parse_note
 from .store import backlinks, load_link_index, note_meta
 
@@ -152,6 +154,14 @@ def _exclusive_assets(root: Path, v, db: Path, chosen: set, rows: list) -> list:
     return sorted(left)
 
 
+def _open_comments(root: Path, v, rel: str) -> int:
+    try:
+        f, _ = comments.load(root, v.comment_dir, rel)
+    except (comments.CommentError, OSError, ValueError):
+        return 0
+    return sum(1 for c in f.comments if c.status == "offen")
+
+
 def candidates(home, vid: str, ids) -> dict:
     """Spalten der Löschliste: Titel, Ordner, Größe, Änderungszeit, Zahl der Notizen, die hierher verweisen,
     Fingerabdruck; dazu die Anhänge, die nur in diesen Notizen vorkommen."""
@@ -169,7 +179,7 @@ def candidates(home, vid: str, ids) -> dict:
         dangling += len(outside)
         notes.append({"id": nid, "path": rel, "title": title, "folder": os.path.dirname(rel), "size": size or 0,
                       "mtime": mtime or 0, "incoming": len(refs), "incoming_outside": len(outside),
-                      "fp": _fp(root, rel)})
+                      "fp": _fp(root, rel), "protected": is_usage_file(v, rel), "comments_open": _open_comments(root, v, rel)})
     attachments = []
     for a in (_exclusive_assets(root, v, db, chosen_set, rows) if chosen else []):
         fp = _fp(root, a)
@@ -180,11 +190,19 @@ def candidates(home, vid: str, ids) -> dict:
                 size = 0
             attachments.append({"path": a, "size": size, "fp": fp})
     return {"notes": notes, "attachments": attachments, "dangling": dangling,
+            "comments_open": sum(n["comments_open"] for n in notes if not n["protected"]),
             "total_size": sum(n["size"] for n in notes), "missing": [i for i in ids if i not in by_id]}
 
 
 # --- Löschen ----------------------------------------------------------------------------------
-def remove(home, vid: str, ids, with_attachments: bool, expected: dict, runner, clock, now) -> dict:
+def is_usage_file(v, rel: str) -> bool:
+    """Gebrauchsdatei laut Einstellung des Tresors (nur der Dateiname zählt, ohne Groß/Klein)."""
+    name = unicodedata.normalize("NFC", rel).rsplit("/", 1)[-1].casefold()
+    return name in {unicodedata.normalize("NFC", u).casefold() for u in (v.usage_files or [])}
+
+
+def remove(home, vid: str, ids, with_attachments: bool, expected: dict, runner, clock, now,
+           dismiss_comments: bool = False) -> dict:
     """Legt die bestätigten Notizen (und auf Wunsch ihre Anhänge) in den Papierkorb. Ergebnis je Datei:
     deleted, changed, missing, unmarked, error. clock: Uhr für die Sicherung, now: Sekunden fürs Zurücknehmen."""
     if runner is None:
@@ -203,6 +221,10 @@ def remove(home, vid: str, ids, with_attachments: bool, expected: dict, runner, 
             continue
         if meta is None or not _fp(root, rel):
             results.append({"id": nid, "path": rel, "kind": "note", "status": "missing", "message": "Gibt es nicht mehr."})
+            continue
+        if is_usage_file(v, rel):
+            results.append({"id": nid, "path": rel, "kind": "note", "status": "protected",
+                            "message": "Gebrauchsdatei (z. B. Anweisungen für Claude), wird nicht gelöscht."})
             continue
         if expected.get(rel) != _fp(root, rel):
             results.append({"id": nid, "path": rel, "kind": "note", "status": "changed",
@@ -251,15 +273,27 @@ def remove(home, vid: str, ids, with_attachments: bool, expected: dict, runner, 
             state.unmark_trash(home, vid, list(done_notes))
         except (OSError, ValueError) as e:
             warning = f"Gelöscht, aber die Vormerkung ließ sich nicht aufheben: {e}"[:300]
+    dismissed = {}
+    if dismiss_comments and done_notes:
+        for rel in done_notes.values():
+            try:
+                kids = comments.dismiss_open(root, v.comment_dir, rel, clock())
+            except (comments.CommentError, vaultwrite.WriteConflict, OSError, ValueError) as e:
+                warning = warning or f"Gelöscht, aber Kommentare zu {rel} ließen sich nicht verwerfen: {e}"[:300]
+                continue
+            if kids:
+                dismissed[rel] = kids
     token = ""
     if done:
         token = secrets.token_urlsafe(16)
         with _UNDO_LOCK:
             for k in [k for k, e in _UNDO.items() if not 0 <= now() - e["at"] <= UNDO_SECONDS]:
                 _UNDO.pop(k, None)
-            _UNDO[token] = {"vault": vid, "backup": info["id"], "files": done, "notes": done_notes, "at": now()}
+            _UNDO[token] = {"vault": vid, "backup": info["id"], "files": done, "notes": done_notes, "at": now(),
+                            "comments": dismissed}
     return {"results": results, "deleted": len(done), "backup": info["id"], "undo": token,
-            "undo_seconds": UNDO_SECONDS, "warning": warning}
+            "undo_seconds": UNDO_SECONDS, "warning": warning,
+            "comments_dismissed": sum(len(k) for k in dismissed.values())}
 
 
 def undo(home, vid: str, token: str, now) -> dict:
@@ -290,9 +324,16 @@ def undo(home, vid: str, token: str, now) -> dict:
         results.append({"path": rel, "status": "restored", "message": ""})
     restored = {r["path"] for r in results if r["status"] == "restored"}
     back_ids = [nid for nid, rel in entry["notes"].items() if rel in restored]  # nur Notizen, die selbst zurückkamen
+    reopened = 0
+    for rel, kids in (entry.get("comments") or {}).items():
+        if rel in restored:
+            try:
+                reopened += len(comments.reopen(root, v.comment_dir, rel, kids))
+            except (comments.CommentError, vaultwrite.WriteConflict, OSError, ValueError):
+                pass
     if back_ids:
         st = state.load_state(home)
         marks = st["trash_marks"].get(vid, [])
         st["trash_marks"][vid] = marks + [i for i in back_ids if i not in marks]
         state.save_state(home, st)
-    return {"results": results, "restored": len(restored), "backup": entry["backup"]}
+    return {"results": results, "restored": len(restored), "backup": entry["backup"], "comments_reopened": reopened}

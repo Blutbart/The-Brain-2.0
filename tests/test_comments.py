@@ -177,3 +177,33 @@ class CommentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OrphanDismissTests(unittest.TestCase):
+    """Stufe 8b (7): Kommentare zu fehlenden Notizen verwerfen."""
+
+    def test_only_for_missing_notes(self):
+        import tempfile
+        from datetime import datetime
+        from pathlib import Path
+        from tests.helpers import make_vault
+        from thebrain import api, comments, config
+        with tempfile.TemporaryDirectory() as t:
+            home = Path(t) / "home"
+            root = make_vault(Path(t) / "v", {"A.md": "# A\nText\n", "B.md": "# B\nText\n"})
+            vid = config.add_vault(home, root).id
+            api.reindex(home, vid, force=True)
+            now = lambda: datetime(2026, 3, 1, 9, 0)  # noqa: E731
+            for rel in ("A.md", "B.md"):
+                comments.add(root, "Kommentare", rel, (root / rel).read_text(), "", None, None, "Bitte", now(), "")
+            with self.assertRaises(api.ApiError) as cm:
+                api.comments_orphan_dismiss(home, vid, {"note": "A.md"}, clock=now)
+            self.assertEqual(cm.exception.status, 409)
+            (root / "B.md").unlink()
+            res = api.comments_orphan_dismiss(home, vid, {"note": "B.md"}, clock=now)
+            self.assertEqual(res["dismissed"], 1)
+            all_open = api.comments_all(home, vid, "offen")
+            self.assertEqual([g["note"] for g in all_open["groups"]], ["A.md"])
+            self.assertEqual(api.comments_orphan_dismiss(home, vid, {"note": "B.md"}, clock=now)["dismissed"], 0)
+            with self.assertRaises(api.ApiError):
+                api.comments_orphan_dismiss(home, vid, {"note": ""})
