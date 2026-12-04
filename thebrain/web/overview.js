@@ -1171,7 +1171,15 @@
       }
       stats.textContent = statsText(o.stats);
       if (!o.nodes.length) {
-        empty.textContent = "In diesem Tresor gibt es noch keine Notizen. Lege Markdown-Dateien an und lies neu ein (⌘R).";
+        // Leerer Tresor (z. B. gleich nach Assistent oder Installation): deutlich in der Mitte statt nur Sterne
+        fill(empty,
+          el("h3", {}, "Noch keine Notizen"),
+          el("p", {}, `„${host.vaultName()}“ ist eingebunden, enthält aber noch keine Markdown-Notizen. ` +
+            "Sobald du eine anlegst, erscheint sie hier als Stern."),
+          el("div", { class: "ov-empty-acts" },
+            el("a", { class: "btn primary", href: "#/erfassen" }, "Erste Notiz erfassen"),
+            el("button", { type: "button", class: "btn", onclick: () => host.reindex() }, "Neu einlesen (⌘R)"),
+            el("a", { class: "btn", href: "#/hilfe" }, "Hilfe")));
         empty.hidden = false;
       }
       appearanceChanged();
@@ -1196,7 +1204,7 @@
     const signed = (n) => (n > 0 ? "+" : n < 0 ? "−" : "±") + fmt(Math.abs(n));
     function renderToday() {
       const g = st.growth;
-      if (!g || !g.tracked || st.mode !== "cloud") { todayBox.hidden = true; todayBtn.hidden = true; return; }
+      if (!g || !g.tracked || st.mode !== "cloud" || !(st.data && st.data.nodes.length)) { todayBox.hidden = true; todayBtn.hidden = true; return; }
       if (!todayOpen) {
         todayBox.hidden = true;
         todayBtn.hidden = false;
