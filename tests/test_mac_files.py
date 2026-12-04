@@ -26,7 +26,7 @@ class MacFilesTests(unittest.TestCase):
         self.assertEqual(folder[0]["LSHandlerRank"], "Alternate")
 
     def test_version_is_0_10_0(self):
-        self.assertEqual(thebrain.__version__, "0.10.0")
+        self.assertEqual(thebrain.__version__, "0.10.1")
 
     def test_swift_trash_falls_back_to_finder(self):
         # Abnahme 8a: trashItem lehnt manche Dateien in iCloud Drive ab („keine Zugriffsrechte“) -> über den Finder
@@ -122,6 +122,27 @@ class MacFilesTests(unittest.TestCase):
         self.assertEqual(env["PBS_FILE"],
                          f"cpython-{env['PY_VERSION']}+{env['PBS_TAG']}-aarch64-apple-darwin-install_only_stripped.tar.gz")
         self.assertRegex(env["PBS_SHA256"], r"^[0-9a-f]{64}$")
+
+    def test_start_error_shown_natively(self):
+        # 0.10.1: kein leeres Fenster mehr. Start- und Fehleranzeige nativ, Startbericht zum Kopieren,
+        # Zeitlimit für die Oberfläche, Hinweis auf die Quarantäne
+        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
+        for part in ("final class StartOverlay: NSView", "private func showStartError(", "private func startReport(",
+                     '"Protokoll kopieren"', '"Protokollordner öffnen"', '"Neu starten"', "com.apple.quarantine",
+                     "/AppTranslocation/", 'case "uiReady":', 'case "jsError":', "private func startUiWatch()",
+                     "didFailProvisionalNavigation", '"startbericht.txt"', '"core-stderr.log", "core.log"',
+                     "container.addSubview(overlay)"):
+            self.assertIn(part, swift)
+        self.assertNotIn("loadHTMLString", swift)  # Meldungen nicht mehr als HTML in der Webansicht
+        app = (MAC.parent / "thebrain" / "web" / "app.js").read_text(encoding="utf-8")
+        start = app.split("async function start() {")[1].split("try {")[0]
+        self.assertIn('shell.postMessage({ cmd: "uiReady" })', start)
+
+    def test_menu_new_area(self):
+        swift = (MAC / "Sources" / "main.swift").read_text(encoding="utf-8")
+        self.assertIn('item("Neues Wissensgebiet …", #selector(openAreas))', swift)
+        self.assertIn("window.TheBrain.go('#/wissensgebiete')", swift)
+        self.assertIn('purpose == "area"', swift)
 
     def test_version(self):
         self.assertRegex(thebrain.__version__, r"^\d+\.\d+\.\d+$")

@@ -166,66 +166,11 @@
     root.dataset.reading = a.reading;
     if (shell) shell.postMessage({ cmd: "setAppearance", theme: a.theme });
     if (S.overview) S.overview.appearanceChanged();
-    drawEmblem();
     renderProfile();
   }
-  // Ausdehnung der eigentlichen Figur (deutlich deckende Punkte), null wenn leer
-  function emblemBounds(g, w, h) {
-    const d = g.getImageData(0, 0, w, h).data;
-    let x0 = w, y0 = h, x1 = -1, y1 = -1;
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        if (d[(y * w + x) * 4 + 3] > 90) {  // weichen Schein dahinter nicht mitzählen
-          if (x < x0) x0 = x;
-          if (x > x1) x1 = x;
-          if (y < y0) y0 = y;
-          y1 = y;
-        }
-      }
-    }
-    return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
-  }
-  // Die Figur ist Schmuck: ruhig oben in der Seitenleiste (nicht in der Wolke; die Mitte gehört dem Tresor)
-  function drawEmblem() {
-    const box = $("tb-emblem");
-    if (!box) return;
-    const a = appearance(), D = isDark();
-    const ship = () => {
-      const w = box.clientWidth || 200, h = box.clientHeight || 90, dpr = window.devicePixelRatio || 1;
-      const cv = el("canvas", { class: "side-emblem-fig" });
-      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
-      const name = a.figure === "custom" ? "brain" : a.figure;
-      // Erst auf eine hohe Hilfsfläche zeichnen, Ausdehnung messen und dann ganz in den Kasten einpassen:
-      // hohe Figuren (Reaper, Raumschiff) ragen sonst oben oder unten heraus
-      const off = document.createElement("canvas");
-      off.width = cv.width; off.height = cv.height * 3;
-      const og = off.getContext("2d");
-      og.setTransform(dpr, 0, 0, dpr, 0, 0);
-      window.TBFigures.drawBox(name, og, w / 2, h * 1.5, Math.min(w * 0.62, h * 1.25), 2, D, a.glow, false);
-      const fit = emblemBounds(og, off.width, off.height);
-      const g = cv.getContext("2d");
-      if (fit) {
-        const pad = 2 * dpr;
-        const sc = Math.min(1, (cv.height - 2 * pad) / fit.h, (cv.width - 2 * pad) / fit.w);
-        // ganze Hilfsfläche verkleinert übertragen (der weiche Schein darf über den Rand auslaufen)
-        const dx = cv.width / 2 - (fit.x + fit.w / 2) * sc, dy = cv.height / 2 - (fit.y + fit.h / 2) * sc;
-        g.drawImage(off, dx, dy, off.width * sc, off.height * sc);
-      }
-      box.replaceChildren(cv);
-    };
-    if (a.figure === "custom") {
-      const im = el("img", { class: "side-emblem-fig", alt: "" });
-      im.addEventListener("error", ship);
-      im.src = figureUrl();
-      box.replaceChildren(im);
-    } else {
-      ship();
-    }
-  }
   // macOS oder die Hülle hat Hell/Dunkel umgestellt. Bei „System“ kommt das erst nach der Nachricht an die
-  // Hülle an, deshalb hier alles neu zeichnen, was vom Schema abhängt (sonst bleibt die Figur im alten Licht).
+  // Hülle an, deshalb hier alles neu zeichnen, was vom Schema abhängt.
   function schemeChanged() {
-    drawEmblem();
     if (S.overview) S.overview.appearanceChanged();
     if (S.previews) S.previews();
   }
@@ -527,6 +472,7 @@
     if (h.startsWith("#/einstellungen/claude")) return { view: "claudeSettings" };
     if (h.startsWith("#/einstellungen/paperless")) return { view: "paperlessSettings" };
     if (h.startsWith("#/einstellungen/kalender")) return { view: "calendarSettings" };
+    if (h.startsWith("#/wissensgebiete")) return { view: "areas" };
     if (/^#\/termine\/\d{4}-\d{2}-\d{2}$/.test(h)) return { view: "calendarDay", date: h.slice("#/termine/".length) };
     if (h.startsWith("#/einstellungen")) return { view: "settings" };
     if (h.startsWith("#/einrichtungs-prompt")) return { view: "setupPrompt" };
@@ -607,7 +553,7 @@
     setOutline([]);
     document.querySelectorAll(".side-link").forEach((a) => {
       a.classList.toggle("active", (a.id === "tb-help" && r.view === "help") ||
-        (a.id === "tb-profile" && (r.view === "appearance" || r.view === "settings" || r.view === "promptSettings" || r.view === "claudeSettings" || r.view === "paperlessSettings" || r.view === "calendarSettings")));
+        (a.id === "tb-profile" && (r.view === "appearance" || r.view === "settings" || r.view === "areas" || r.view === "promptSettings" || r.view === "claudeSettings" || r.view === "paperlessSettings" || r.view === "calendarSettings")));
     });
     if (r.view !== "home") stopOverview();
     S.onFolderPicked = null;
@@ -650,6 +596,7 @@
     if (r.view === "setup") return showSetup();
     if (r.view === "wizard") return showWizard();
     if (r.view === "setupPrompt") return window.TBSetup.promptPage($("tb-view"), pagesCtx());
+    if (r.view === "areas") return window.TBSetup.areaPage($("tb-view"), pagesCtx());
     return showHome();
   }
 
@@ -1210,6 +1157,7 @@
       el, api, vpath, toast, errorBox, segmented, setCrumbs, copyText, shell, noteHref, onPage, undoToast,
       vault: () => S.vaults.find((x) => x.id === S.active) || {},
       vaultId: S.active,
+      onFolderPicked: (fn) => { S.onFolderPicked = fn; },
       refresh: () => refreshCounts(),
       // Stufe 8a: Löschliste
       trashMarks, markIds, unmarkIds, isTrashMarked, titleOf, shellPresent: !!shell,
@@ -1590,6 +1538,9 @@
       el("h2", {}, "Einrichtungs-Prompt"),
       el("p", { class: "help" }, "Ein Auftrag an Claude Code: Tresor ansehen, Anweisungen, Ordner, Vorlagen und Skills vorschlagen. Ohne Notiztexte, Anlegen erst nach deinem Ja."),
       el("div", { class: "row" }, el("a", { class: "btn", href: "#/einrichtungs-prompt" }, "Einrichtungs-Prompt …")),
+      el("h2", {}, "Wissensgebiete"),
+      el("p", { class: "help" }, "Ein weiteres Second Brain im Tresor anlegen (raw/, wiki/, AGENTS.md mit den Regeln) oder einen vorhandenen Ordner um das Fehlende ergänzen."),
+      el("div", { class: "row" }, el("a", { class: "btn", href: "#/wissensgebiete" }, "Neues Wissensgebiet …")),
       el("h2", {}, "Ausschlüsse"),
       el("p", { class: "help" }, "Ausgeschlossene Ordner und Dateien werden nicht eingelesen. „/Archiv/“ meint einen Ordner direkt im Tresor, „.git/“ einen Ordnernamen überall, „*.tmp.md“ ein Muster für Dateinamen."),
       ruleList,
@@ -1820,7 +1771,7 @@
       profileField,
       el("div", { class: "field" }, el("span", {}, "Erscheinung"), themeS.node,
         el("small", {}, "„System“ folgt der Einstellung von macOS.")),
-      el("div", { class: "field" }, el("span", {}, "Figur (Schmuck in der Seitenleiste und bei den Schichten)"),
+      el("div", { class: "field" }, el("span", {}, "Figur (Schmuck in der Übersicht „Schichten“)"),
         el("div", { class: "fig-grid" }, figCards.map((c) => c.card)),
         el("div", { class: "row" }, choose, remove, file),
         el("small", {}, "Eigenes Bild: PNG oder SVG mit durchsichtigem Hintergrund, höchstens 2 MB. Es bleibt in den App-Daten, nie im Tresor.")),
@@ -2018,7 +1969,8 @@
     }).map((c) => ({ kind: "cmd", title: c.title, run: c.run, folder: "Befehl" }));
   }
   function extraCommands() {
-    return [{ title: "Einrichtungs-Prompt", keys: "claude code einrichten anweisungen vorschläge claude.md", run: () => { location.hash = "#/einrichtungs-prompt"; } }];
+    return [{ title: "Einrichtungs-Prompt", keys: "claude code einrichten anweisungen vorschläge claude.md", run: () => { location.hash = "#/einrichtungs-prompt"; } },
+      { title: "Neues Wissensgebiet", keys: "wissensgebiet second brain anlegen agents.md wiki raw", run: () => { location.hash = "#/wissensgebiete"; } }];
   }
 
   function drawHits(hits) {
@@ -2316,6 +2268,8 @@
 
   async function start() {
     bind();
+    // 0.10.1: der Hülle melden, dass die Oberfläche steht (sonst zeigt sie nach einer Weile eine Startmeldung)
+    if (shell) shell.postMessage({ cmd: "uiReady" });
     try {
       S.ui = await api("GET", "/api/state");
       applyAppearance();

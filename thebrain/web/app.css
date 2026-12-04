@@ -110,9 +110,9 @@ a { color: var(--accent); }
   min-height: 0;
 }
 .side-head { padding: 10px 12px 8px; }
-.side-emblem { height: 84px; margin-bottom: 6px; pointer-events: none; }
-.side-emblem-fig { display: block; width: 100%; height: 100%; object-fit: contain; }
-img.side-emblem-fig { filter: drop-shadow(0 0 4px var(--fig)) drop-shadow(0 0 12px var(--fig)); }
+/* Schriftzug oben links (0.10.1, ersetzt die kleine Figur): ruhig, klein, in der Leseschrift */
+.side-brand { font: 600 15px/1.2 var(--read); letter-spacing: 0.02em; color: var(--muted);
+  padding: 2px 2px 8px; user-select: none; -webkit-user-select: none; }
 .vault-pick select {
   width: 100%;
   padding: 6px 8px;
@@ -1104,7 +1104,6 @@ mark.find-hit.current { background: var(--c-orange); color: #fff; }
 .side-menu { flex: 0 1 auto; min-height: 0; overflow: auto; max-height: 60%; }
 .side-menu .side-lists { max-height: 28vh; overflow: auto; }
 @media (max-height: 820px) {
-  .side-emblem { height: 44px; margin-bottom: 2px; }
   .side-menu .quick-btn { padding: 3px 7px; }
   .side-menu .side-list .help.t-row { display: none; }
 }

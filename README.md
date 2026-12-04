@@ -75,6 +75,10 @@ Unter **Einstellungen → Tresor → Ordner für die App** legst du fest, wohin 
 
 **Einrichtungs-Assistent** (Tresor einbinden → Einrichtungs-Assistent): neuen Tresor anlegen oder vorhandenen Ordner ergänzen, mit den Vorlagen Second Brain, Einfach oder Leer. Vorschau aller Ordner und Dateien, dann Anlegen und Einbinden.
 
+**Neues Wissensgebiet** (*Einstellungen → Tresor*, Menü *Ablage* oder ⌘K „Wissensgebiet“): ein weiteres Second Brain im Tresor anlegen oder einen vorhandenen Ordner ergänzen: `raw/`, `wiki/` mit Startseite, Index, Log und Arbeitsregeln, `AGENTS.md` mit den Regeln für die KI (Aufnahmeregel, Wissen über Personen) und `CLAUDE.md` mit `@AGENTS.md`. Vorschau vor dem Anlegen, nichts wird überschrieben.
+
+**Startmeldung statt leerem Fenster:** Startet der Kern nicht oder lädt die Oberfläche nicht, zeigt die App den Grund mit „Neu starten“, „Protokoll kopieren“ (Startbericht mit Version, System, Quarantäne und Protokollende) und einem Hinweis auf die Quarantäne von macOS.
+
 **Automatisch neu einlesen**: Die App schaut alle vier Sekunden auf die Änderungszeiten im Tresor und liest neu ein, wenn sich etwas geändert hat (je Tresor abschaltbar).
 
 **Kleinigkeiten**: Stern für Favoriten, „Zuletzt geöffnet“ in der Seitenleiste, Wortzahl und Lesezeit im Notizkopf, „Pfad kopieren“, „Verweis kopieren“ (`[[Name]]`), „Im Finder zeigen“ und die Seite **Waisen** mit Notizen ohne Verweis darauf.

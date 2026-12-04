@@ -310,8 +310,6 @@ class WebAssetTests(unittest.TestCase):
         # Die Mitte der Wolke ist die Tresor-Wolke; die Figur wird dort nicht mehr gezeichnet
         self.assertNotIn("TBFigures.draw(", js)
         self.assertIn("c.center", js)
-        self.assertIn('id="tb-emblem"', (WEB / "index.html").read_text(encoding="utf-8"))
-        self.assertIn("function drawEmblem()", (WEB / "app.js").read_text(encoding="utf-8"))
 
     def test_cloud_labels_without_counts(self):
         # Die Zahlen stehen schon in der Seitenleiste neben den Ordnern; in der Wolke nur die Namen
@@ -349,11 +347,11 @@ class AbnahmeStufe4Tests(unittest.TestCase):
 
     def test_a9_scheme_change_redraws_everything(self):
         # Die Hülle stellt Hell/Dunkel erst nach der Nachricht um; erst dann stimmt prefers-color-scheme.
-        # Deshalb zeichnet der Wechsel des Schemas Figur, Überblick und Vorschaubilder neu.
+        # Deshalb zeichnet der Wechsel des Schemas Überblick und Vorschaubilder neu (die Figur oben links ist seit 0.10.1 raus).
         app = self.js()
         self.assertIn('mqDark.addEventListener("change", schemeChanged);', app)
         body = app.split("function schemeChanged()", 1)[1].split("\n  }", 1)[0]
-        for call in ("drawEmblem()", "S.overview.appearanceChanged()", "S.previews()"):
+        for call in ("S.overview.appearanceChanged()", "S.previews()"):
             self.assertIn(call, body)
         self.assertIn("S.previews = drawPreviews;", app)
 
@@ -452,11 +450,22 @@ class AbnahmeStufe4Tests(unittest.TestCase):
             self.assertIn(part, planner)
 
 
-    def test_emblem_fits_box(self):
-        # Abnahme Stufe 6: hohe Figuren (Reaper) wurden oben abgeschnitten; jetzt messen und einpassen
-        js = (WEB / "app.js").read_text(encoding="utf-8")
-        self.assertIn("function emblemBounds(", js)
-        self.assertIn("const fit = emblemBounds(og, off.width, off.height);", js)
+    def test_sidebar_wordmark_instead_of_figure(self):
+        # 0.10.1: die kleine Figur oben links ist raus, dort steht ein Schriftzug
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<div class="side-brand" id="tb-brand">The Brain</div>', html)
+        self.assertNotIn("tb-emblem", html)
+        self.assertNotIn("drawEmblem", (WEB / "app.js").read_text(encoding="utf-8"))
+        self.assertIn(".side-brand {", (WEB / "app.css").read_text(encoding="utf-8"))
+
+    def test_area_page_wired(self):
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        setup = (WEB / "setup.js").read_text(encoding="utf-8")
+        self.assertIn('return { view: "areas" }', app)
+        self.assertIn('window.TBSetup.areaPage($("tb-view"), pagesCtx())', app)
+        self.assertIn('href: "#/wissensgebiete" }, "Neues Wissensgebiet …"', app)
+        self.assertIn('vpath("areas/apply")', setup)
+        self.assertIn('href: "#/hilfe/wissensgebiete"', setup)
 
     def test_web_can_tick_tasks(self):
         pages = (WEB / "pages.js").read_text(encoding="utf-8")

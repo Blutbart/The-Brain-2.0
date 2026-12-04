@@ -69,14 +69,15 @@
     <li><a href="#m-aufgaben">6. Was die App kann</a></li>
     <li><a href="#m-wolke">7. Die Wolke</a></li>
     <li><a href="#m-prompt">8. Vom Gedanken zum Prompt</a></li>
-    <li><a href="#m-tag">9. Ein Tag mit The Brain</a></li>
-    <li><a href="#m-ki">10. Die Rolle der KI</a></li>
-    <li><a href="#m-daten">11. Wo deine Daten liegen</a></li>
-    <li><a href="#m-nicht">12. Was die App bewusst nicht tut</a></li>
-    <li><a href="#m-start">13. Erste Schritte</a></li>
-    <li><a href="#m-kuerzel">14. Tastenkürzel</a></li>
-    <li><a href="#m-begriffe">15. Begriffe</a></li>
-    <li><a href="#m-fragen">16. Häufige Fragen</a></li>
+    <li><a href="#m-wissensgebiete">9. Mehrere Wissensgebiete</a></li>
+    <li><a href="#m-tag">10. Ein Tag mit The Brain</a></li>
+    <li><a href="#m-ki">11. Die Rolle der KI</a></li>
+    <li><a href="#m-daten">12. Wo deine Daten liegen</a></li>
+    <li><a href="#m-nicht">13. Was die App bewusst nicht tut</a></li>
+    <li><a href="#m-start">14. Erste Schritte</a></li>
+    <li><a href="#m-kuerzel">15. Tastenkürzel</a></li>
+    <li><a href="#m-begriffe">16. Begriffe</a></li>
+    <li><a href="#m-fragen">17. Häufige Fragen</a></li>
   </ol>
 </nav>
 
@@ -357,8 +358,54 @@
   </ul>
 </section>
 
+<section class="m-sec" id="m-wissensgebiete">
+  <h2>9. Mehrere Wissensgebiete</h2>
+  <p class="m-intro">Ein Tresor kann mehrere Second Brains enthalten, etwa eins für Privates und eins für die Arbeit. Jedes ist ein eigenes <strong>Wissensgebiet</strong> mit eigenen Regeln für die KI. Ein neues legst du direkt in der App an.</p>
+  <div class="m-two">
+    <div>
+      <h3>Was ein Wissensgebiet ist</h3>
+      <p>Ein Ordner nach dem LLM-Wiki-Prinzip: Originale liegen unverändert in <code>raw/</code>, das Wissen daraus pflegt die KI in <code>wiki/</code>. Die Datei <code>AGENTS.md</code> sagt ihr, was hineingehört und wie sie arbeitet. Die <code>CLAUDE.md</code> daneben enthält nur <code>@AGENTS.md</code>, damit Claude Code die Regeln findet.</p>
+      <p>Getrennte Wissensgebiete halten Themen sauber auseinander: Dienstliches landet nicht im privaten Wiki und umgekehrt, jedes Gebiet hat seine eigene Startseite und sein eigenes Inhaltsverzeichnis.</p>
+    </div>
+    <div>
+      <h3>So legst du eins an</h3>
+      <ol>
+        <li><em>Einstellungen → Tresor → Neues Wissensgebiet …</em>, im Menü <em>Ablage → Neues Wissensgebiet …</em> oder in <kbd>⌘K</kbd> „Wissensgebiet“.</li>
+        <li><strong>Neu anlegen</strong> (Ort im Tresor und Name, z. B. „40 Second Brain Verein“) oder <strong>vorhandenen Ordner ergänzen</strong>.</li>
+        <li>Art wählen (<em>Privat</em>, <em>Dienstlich</em> oder <em>Allgemein</em>), den Zweck in einem Satz und auf Wunsch Bereiche angeben.</li>
+        <li>Die vorgeschlagene <code>AGENTS.md</code> prüfen und anpassen, die Vorschau ansehen, dann <strong>Anlegen</strong>.</li>
+      </ol>
+    </div>
+  </div>
+  <h3>Was entsteht</h3>
+  <div class="m-scroll">
+    <table>
+      <thead><tr><th>Ordner oder Datei</th><th>Wofür</th></tr></thead>
+      <tbody>
+        <tr><td><code>AGENTS.md</code></td><td>Regeln für die KI: Aufbau, Seitenkopf, Aufnahmeregel „Was ins Brain gehört“, Umgang mit Quellen, Daten und Personen</td></tr>
+        <tr><td><code>CLAUDE.md</code></td><td>nur <code>@AGENTS.md</code>, lädt die Regeln für Claude Code</td></tr>
+        <tr><td><code>raw/</code></td><td>Originale, nach Herkunft in Unterordnern. Die KI ändert hier nichts.</td></tr>
+        <tr><td><code>wiki/start.md</code></td><td>Startseite: Zweck, aktueller Stand, was ansteht</td></tr>
+        <tr><td><code>wiki/index.md</code></td><td>Inhaltsverzeichnis, eine Überschrift je Bereich</td></tr>
+        <tr><td><code>wiki/log.md</code></td><td>Chronik, wird nur ergänzt</td></tr>
+        <tr><td><code>wiki/meine-arbeitsregeln.md</code></td><td>was du der KI beigebracht hast</td></tr>
+        <tr><td><code>wiki/&lt;bereich&gt;/</code>, <code>quellen/</code>, <code>archiv/</code></td><td>deine Bereiche, eine Seite je Original, Erledigtes</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <h3>Gut zu wissen</h3>
+  <ul>
+    <li><strong>Nichts wird überschrieben.</strong> Beim Ergänzen kommt nur hinzu, was fehlt. Eine vorhandene <code>AGENTS.md</code> bleibt, wie sie ist.</li>
+    <li><strong>Die Art steuert zwei Regeln:</strong> was hineindarf (nur Privates, nur Dienstliches oder was zum Zweck passt) und wie die KI mit <strong>Wissen über Personen</strong> umgeht (Regel 6a): nur aus deinen eigenen Quellen, jede Angabe mit Quelle und Datum, besonders sensible Angaben nur auf ausdrücklichen Wunsch, dienstlich nur Sachliches zur Zusammenarbeit.</li>
+    <li><strong>Pflege:</strong> Auf Wunsch blendet die App <code>raw/</code> des neuen Gebiets aus der Pflege aus. Gesucht und angezeigt wird es weiterhin. Steht bei den Pflege-Ausschlüssen schon <code>raw/</code>, ist das nicht nötig.</li>
+    <li><strong>Aufnahmeregel:</strong> Die Überschrift in der <code>AGENTS.md</code> folgt der Einstellung unter <em>Einstellungen → Tresor → Pflege</em>, damit Schnellerfassung und Einarbeiten sie finden.</li>
+    <li>Die Seite zeigt oben alle <strong>vorhandenen Wissensgebiete</strong> im Tresor (Ordner mit <code>AGENTS.md</code> oder <code>CLAUDE.md</code> und einem Unterordner <code>wiki/</code>), jeweils mit Verweis auf die Startseite.</li>
+    <li>Ein Ordner <strong>außerhalb</strong> des Tresors wird kein Wissensgebiet. Verschiebe ihn im Finder in den Tresor oder binde ihn als eigenen Tresor ein.</li>
+  </ul>
+</section>
+
 <section class="m-sec" id="m-tag">
-  <h2>9. Ein Tag mit The Brain</h2>
+  <h2>10. Ein Tag mit The Brain</h2>
   <p class="m-intro">Ein Beispiel, wie die Teile zusammenspielen.</p>
   <ol class="m-day">
     <li><time>08:00</time><p><kbd>⌘D</kbd> öffnet die Tagesnotiz. Oben stehen die Termine aus dem Kalender, die Seite <strong>Wiedervorlage</strong> zeigt, was heute fällig ist.</p></li>
@@ -371,7 +418,7 @@
 </section>
 
 <section class="m-sec" id="m-ki">
-  <h2>10. Die Rolle der KI</h2>
+  <h2>11. Die Rolle der KI</h2>
   <p class="m-intro">Die App funktioniert ohne KI. Finden, Lesen, Überblick, Erfassen und die Pflege-Prüfung brauchen keine. Die KI kommt dazu, wenn du sie rufst.</p>
   <div class="m-two">
     <div>
@@ -397,7 +444,7 @@
 </section>
 
 <section class="m-sec" id="m-daten">
-  <h2>11. Wo deine Daten liegen</h2>
+  <h2>12. Wo deine Daten liegen</h2>
   <p class="m-intro">Alles bleibt auf deinem Mac. Das hier liegt wo:</p>
   <div class="m-scroll">
     <table>
@@ -408,6 +455,7 @@
         <tr><td>Katalog <code>INDEX.md</code></td><td>im Tresor</td><td>nur wenn eingeschaltet</td></tr>
         <tr><td>Landkarte, Suche, Einstellungen</td><td>App-Daten unter <code>~/Library/Application Support/The Brain 2.0</code></td><td>jederzeit neu erzeugbar</td></tr>
         <tr><td>Sicherungen</td><td>ebenfalls in den App-Daten</td><td>die letzten Stände, Anzahl einstellbar</td></tr>
+        <tr><td>Protokolle und Startbericht</td><td>App-Daten, Unterordner <code>logs</code></td><td>nur Pfade und Fehlermeldungen, keine Notizinhalte</td></tr>
         <tr><td>Schlüssel und Token</td><td>macOS-Schlüsselbund</td><td>nie in einer Datei</td></tr>
       </tbody>
     </table>
@@ -421,7 +469,7 @@
 </section>
 
 <section class="m-sec" id="m-nicht">
-  <h2>12. Was die App bewusst nicht tut</h2>
+  <h2>13. Was die App bewusst nicht tut</h2>
   <p class="m-intro">Manche Lücken sind Absicht. Sie halten die App einfach und deine Daten sicher.</p>
   <div class="m-cards">
     <div class="m-card"><h3>Kein freier Editor</h3><p>Notizen werden gelesen und kommentiert. Für Tippfehler öffnet <kbd>⌥⌘E</kbd> die Datei in deinem gewohnten Programm.</p></div>
@@ -434,7 +482,7 @@
 </section>
 
 <section class="m-sec" id="m-start">
-  <h2>13. Erste Schritte</h2>
+  <h2>14. Erste Schritte</h2>
   <p class="m-intro">Voraussetzung ist ein Mac mit Apple-Chip (M1 oder neuer) und macOS 14 oder neuer.</p>
   <div class="m-two">
     <div>
@@ -455,10 +503,20 @@
       </ol>
     </div>
   </div>
+  <h3 id="m-startfehler">Wenn die App nicht startet</h3>
+  <p>Beim Start zeigt die App „The Brain 2.0 startet …“. Beim allerersten Start auf einem Mac prüft macOS das ganze Programm, das kann bis zu einer Minute dauern. Klappt der Start nicht, erscheint statt eines leeren Fensters eine Meldung mit dem Grund und drei Knöpfen:</p>
+  <ul>
+    <li><strong>Neu starten</strong> startet den Kern der App noch einmal.</li>
+    <li><strong>Protokoll kopieren</strong> legt einen Startbericht in die Zwischenablage: App- und macOS-Version, Mac-Modell, ob macOS die App unter Quarantäne hält, Fehler der Oberfläche und das Ende der Protokolle. Notizinhalte stehen nicht darin, wohl aber Ordnerpfade. Sieh ihn kurz an, bevor du ihn weitergibst. Eine Kopie liegt als <code>startbericht.txt</code> im Protokollordner.</li>
+    <li><strong>Protokollordner öffnen</strong> zeigt <code>~/Library/Application Support/The Brain 2.0/logs</code> im Finder.</li>
+  </ul>
+  <p>Hält macOS die App unter Quarantäne, nennt die Meldung einen Befehl fürs Terminal und bietet „Befehl kopieren“ an. Er entfernt nur das Merkmal „aus dem Internet geladen“ von der App:</p>
+  <p class="m-where">xattr -dr com.apple.quarantine "/Applications/The Brain 2.0.app"</p>
+  <p>Startet die App aus dem Download-Ordner, zieh sie vorher in den Ordner <strong>Programme</strong>.</p>
 </section>
 
 <section class="m-sec" id="m-kuerzel">
-  <h2>14. Tastenkürzel</h2>
+  <h2>15. Tastenkürzel</h2>
   <div class="m-scroll">
     <table class="m-keytab">
       <thead><tr><th>Kürzel</th><th>Wirkung</th></tr></thead>
@@ -485,7 +543,7 @@
 </section>
 
 <section class="m-sec" id="m-begriffe">
-  <h2>15. Begriffe</h2>
+  <h2>16. Begriffe</h2>
   <p class="m-jump"><a href="#m-begriff-tresor">Tresor</a> · <a href="#m-begriff-markdown">Markdown</a> · <a href="#m-begriff-wikilink">Wikilink</a> · <a href="#m-begriff-rueckverweis">Rückverweis</a> · <a href="#m-begriff-bereich">Bereich (Cluster)</a> · <a href="#m-begriff-kopf">Kopf</a> · <a href="#m-begriff-posteingang">Posteingang</a> · <a href="#m-begriff-wikiseite">Wiki-Seite</a> · <a href="#m-begriff-quelle">Quelle</a> · <a href="#m-begriff-landkarte">Landkarte</a> · <a href="#m-begriff-katalog">Katalog</a> · <a href="#m-begriff-waise">Waise</a> · <a href="#m-begriff-widerspruch">Widerspruch</a> · <a href="#m-begriff-prompt">Prompt</a> · <a href="#m-begriff-claudecode">Claude Code</a> · <a href="#m-begriff-lauf">Lauf</a> · <a href="#m-begriff-sicherung">Sicherung</a> · <a href="#m-begriff-loeschliste">Löschliste</a></p>
   <dl class="m-terms">
     <div id="m-begriff-tresor"><dt>Tresor</dt><dd>Ein Ordner mit deinen Notizen, den die App eingebunden hat. Es können mehrere sein.</dd></div>
@@ -494,6 +552,7 @@
     <div id="m-begriff-rueckverweis"><dt>Rückverweis</dt><dd>Zeigt, welche anderen Notizen auf die geöffnete Notiz verweisen. Steht unten in jeder Notiz.</dd></div>
     <div id="m-begriff-bereich"><dt>Bereich (Cluster)</dt><dd>Eine Gruppe von Notizen, gebildet aus Ordnern oder Tags. In der Wolke ein farbiger Nebel.</dd></div>
     <div id="m-begriff-kopf"><dt>Kopf</dt><dd>Angaben ganz oben in einer Notiz zwischen <code>---</code>, etwa Titel, Tags oder Datum.</dd></div>
+    <div id="m-begriff-wissensgebiet"><dt>Wissensgebiet</dt><dd>Ein eigenes Second Brain im Tresor: <code>raw/</code> für Originale, <code>wiki/</code> für das gepflegte Wissen, <code>AGENTS.md</code> mit den Regeln für die KI.</dd></div>
     <div id="m-begriff-posteingang"><dt>Posteingang</dt><dd>Ordner für schnell Erfasstes, das später einsortiert wird.</dd></div>
     <div id="m-begriff-wikiseite"><dt>Wiki-Seite</dt><dd>Eine verdichtete, gepflegte Notiz zu einem Thema. Sie fasst zusammen, was in vielen Rohnotizen verstreut war, und verweist auf ihre Quellen.</dd></div>
     <div id="m-begriff-quelle"><dt>Quelle</dt><dd>Rohes Material, aus dem eine Wiki-Seite entsteht: Mitschrift, Export, PDF. In der Vorplanung heißen auch die angehängten Notizen so.</dd></div>
@@ -510,7 +569,7 @@
 </section>
 
 <section class="m-sec m-faq" id="m-fragen">
-  <h2>16. Häufige Fragen</h2>
+  <h2>17. Häufige Fragen</h2>
   <details><summary>Brauche ich ein Claude-Abo, um die App zu nutzen?</summary><p>Nein. Finden, Lesen, Überblick, Erfassen, Planen und die Pflege-Prüfung funktionieren ohne KI. Erst für Prompt schärfen, Kommentare umsetzen, Einträge einarbeiten und die Widerspruchsprüfung brauchst du Claude Code oder einen API-Schlüssel.</p></details>
   <details><summary>Was kostet die App?</summary><p>Die App selbst kostet nichts und hat kein Abo. Sie ist freie Software unter der MIT-Lizenz: Du darfst sie nutzen, weitergeben und verändern. Kosten entstehen nur bei der KI: über Claude Code mit deinem bestehenden Abo, oder über die API nach Verbrauch.</p></details>
   <details><summary>Was passiert mit meinen Notizen, wenn ich die App lösche?</summary><p>Nichts. Sie liegen weiter als normale Dateien in deinem Ordner. Die App-Daten unter <code>~/Library/Application Support/The Brain 2.0</code> kannst du danach von Hand entfernen.</p></details>
@@ -518,6 +577,8 @@
   <details><summary>Funktioniert ein Ordner in iCloud Drive?</summary><p>Ja. Dateien, die gerade nur in der Cloud liegen und noch nicht geladen sind, überspringt die App beim Lesen von PDFs und Bildern.</p></details>
   <details><summary>Sieht jemand anderes meine Notizen?</summary><p>Nein. Die App hat keinen eigenen Server. Notizen verlassen den Mac nur, wenn du Claude beauftragst, und dann nur die Notizen, die für diesen Auftrag nötig sind.</p></details>
   <details><summary>Ich habe aus Versehen etwas übernommen. Wie hole ich es zurück?</summary><p>Nach dem Umsetzen von Kommentaren bietet die App fünf Minuten lang „Zurücknehmen“ an. Danach findest du auf der Seite <strong>Sicherungen</strong> die Stände vor der Änderung, mit Vergleich und „Zurückholen“.</p></details>
+  <details><summary>Das Fenster bleibt leer oder zeigt eine Startmeldung. Was tun?</summary><p>Erst „Neu starten“ versuchen. Hilft das nicht, „Protokoll kopieren“ und den Bericht an die Person schicken, die dir hilft, oder als Fehlermeldung auf GitHub einstellen. Häufigster Grund auf einem neuen Mac ist die Quarantäne von macOS; der Befehl dazu steht in der Meldung und unter <a href="#m-startfehler">Wenn die App nicht startet</a>.</p></details>
+  <details><summary>Kann ich ein weiteres Second Brain einbinden, z. B. für einen Verein?</summary><p>Ja, ohne Claude: <em>Einstellungen → Tresor → Neues Wissensgebiet …</em> legt den Ordner mit Regeln, Startseite, Index und Log an oder ergänzt einen vorhandenen Ordner. Mehr unter <a href="#m-wissensgebiete">Mehrere Wissensgebiete</a>.</p></details>
   <details><summary>Wie lösche ich eine Notiz?</summary><p>Merke sie zum Löschen vor (Papierkorb-Zeichen im Kopf der Notiz oder <kbd>⌥⌘⌫</kbd>) und bestätige in der <strong>Löschliste</strong>. Die Datei landet im Papierkorb von macOS, vorher legt die App eine Sicherung an. Fünf Minuten lang geht „Zurücknehmen“, danach holst du sie aus dem Papierkorb oder unter <strong>Sicherungen</strong> zurück. Liegt der Tresor in iCloud Drive, findest du gelöschte Dateien auch unter „Zuletzt gelöscht“ von iCloud.</p></details>
 </section>
 

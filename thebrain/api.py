@@ -1338,6 +1338,26 @@ def project_create(home, vault_id: str, plan_id: str, body, now=None) -> dict:
         raise
 
 
+# --- Neues Wissensgebiet (0.10.1) --------------------------------------------------------
+def areas_list(home, vault_id: str) -> dict:
+    from . import area
+    v = _vault(home, vault_id)
+    return {"areas": area.find(v), "kinds": list(area.KINDS), "folders": area.folders(v), "root": v.path,
+            "care_exclude": list(v.care_exclude)}
+
+
+def area_preview(home, vault_id: str, body, today=None) -> dict:
+    from . import area
+    return _setup_call(area.preview, _vault(home, vault_id), body, today)
+
+
+def area_apply(home, vault_id: str, body, today=None) -> dict:
+    from . import area
+    res = _setup_call(area.apply, home, _vault(home, vault_id), body, today)
+    reindex(home, vault_id, force=True)
+    return res
+
+
 # --- Einrichtungs-Assistent -------------------------------------------------------------
 def _setup_args(body):
     if not isinstance(body, dict):

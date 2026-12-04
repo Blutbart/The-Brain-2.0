@@ -16,7 +16,10 @@ import WebKit
 
 private let appName = "The Brain 2.0"
 private let readyPrefix = "THEBRAIN_READY port="
-private let startTimeout: TimeInterval = 15
+// Beim ersten Start nach dem Laden prüft macOS das ganze Programmpaket (Gatekeeper). Auf einem neuen Mac dauert
+// das deutlich länger als später, deshalb großzügige Zeitlimits (0.10.1).
+private let startTimeout: TimeInterval = 45
+private let uiTimeout: TimeInterval = 25   // so lange darf die Oberfläche nach der Bereitmeldung des Kerns brauchen
 
 private func logDir() -> URL {
     let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -36,9 +39,140 @@ private func jsString(_ s: String) -> String {
     return String(json.dropFirst().dropLast())
 }
 
-private func htmlEscape(_ s: String) -> String {
-    s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
-        .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+// --- Startbericht (0.10.1): was beim Start schiefging, zum Kopieren ---------------------------------------
+
+private func tailOfFile(_ url: URL, lines: Int) -> String {
+    guard let data = try? Data(contentsOf: url) else { return "(nicht vorhanden)" }
+    let slice = data.count > 64_000 ? data.suffix(64_000) : data
+    let text = String(decoding: slice, as: UTF8.self)
+    let out = text.split(separator: "\n", omittingEmptySubsequences: false).suffix(lines).joined(separator: "\n")
+    return out.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "(leer)" : out
+}
+
+private func machineModel() -> String {
+    var size = 0
+    sysctlbyname("hw.model", nil, &size, nil, 0)
+    guard size > 0 else { return "?" }
+    var buf = [CChar](repeating: 0, count: size)
+    sysctlbyname("hw.model", &buf, &size, nil, 0)
+    return buf.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+}
+
+// Quarantäne-Merkmal am Programmpaket (aus dem Internet geladen) und App-Translocation (Start aus einem
+// vorläufigen, schreibgeschützten Ort, solange die App nicht in „Programme“ verschoben wurde)
+private func quarantineState() -> (quarantined: Bool, translocated: Bool) {
+    let path = Bundle.main.bundlePath
+    let quarantined = getxattr(path, "com.apple.quarantine", nil, 0, 0, 0) >= 0
+    return (quarantined, path.contains("/AppTranslocation/"))
+}
+
+private func quarantineCommand() -> String {
+    let path = quarantineState().translocated ? "/Applications/\(appName).app" : Bundle.main.bundlePath
+    return "xattr -dr com.apple.quarantine \"\(path)\""
+}
+
+// Knopf mit Block statt Selektor (für die Startmeldung)
+final class ActionButton: NSButton {
+    private var handler: (() -> Void)?
+
+    convenience init(_ title: String, primary: Bool = false, _ handler: @escaping () -> Void) {
+        self.init(frame: .zero)
+        self.title = title
+        self.bezelStyle = .rounded
+        self.handler = handler
+        self.target = self
+        self.action = #selector(fire)
+        if primary { self.keyEquivalent = "\r" }
+    }
+
+    @objc private func fire() { handler?() }
+}
+
+// Start- und Fehleranzeige über der Webansicht. Nativ gezeichnet (nicht als HTML), damit sie auch dann
+// erscheint, wenn die Webansicht selbst nicht startet. Vorher blieb das Fenster in so einem Fall ganz leer.
+final class StartOverlay: NSView {
+    private let spinner = NSProgressIndicator()
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let detailLabel = NSTextField(wrappingLabelWithString: "")
+    private let hintLabel = NSTextField(wrappingLabelWithString: "")
+    private let statusLabel = NSTextField(labelWithString: "")
+    private let buttonRow = NSStackView()
+    private let stack = NSStackView()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        let base = NSFont.systemFont(ofSize: 22, weight: .semibold)
+        if let serif = base.fontDescriptor.withDesign(.serif), let font = NSFont(descriptor: serif, size: 22) {
+            titleLabel.font = font
+        } else {
+            titleLabel.font = base
+        }
+        detailLabel.textColor = .secondaryLabelColor
+        detailLabel.isSelectable = true
+        hintLabel.isSelectable = true
+        statusLabel.textColor = .secondaryLabelColor
+        spinner.style = .spinning
+        spinner.controlSize = .regular
+        buttonRow.orientation = .horizontal
+        buttonRow.spacing = 8
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        for v in [spinner, titleLabel, detailLabel, hintLabel, buttonRow, statusLabel] as [NSView] {
+            stack.addArrangedSubview(v)
+        }
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        let wide = stack.widthAnchor.constraint(equalToConstant: 540)
+        wide.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            stack.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -48),
+            wide,
+            detailLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            hintLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("nicht verwendet") }
+
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() { layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor }
+
+    func showStarting(_ title: String, detail: String) {
+        spinner.isHidden = false
+        spinner.startAnimation(nil)
+        titleLabel.stringValue = title
+        detailLabel.stringValue = detail
+        detailLabel.isHidden = detail.isEmpty
+        hintLabel.isHidden = true
+        statusLabel.stringValue = ""
+        statusLabel.isHidden = true
+        buttonRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        buttonRow.isHidden = true
+    }
+
+    func showError(title: String, detail: String, hint: String, buttons: [NSButton]) {
+        spinner.stopAnimation(nil)
+        spinner.isHidden = true
+        titleLabel.stringValue = title
+        detailLabel.stringValue = detail
+        detailLabel.isHidden = detail.isEmpty
+        hintLabel.stringValue = hint
+        hintLabel.isHidden = hint.isEmpty
+        statusLabel.stringValue = ""
+        statusLabel.isHidden = true
+        buttonRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        buttons.forEach { buttonRow.addArrangedSubview($0) }
+        buttonRow.isHidden = buttons.isEmpty
+    }
+
+    func flash(_ text: String) {
+        statusLabel.stringValue = text
+        statusLabel.isHidden = false
+    }
 }
 
 // Carbon ruft diese Funktion bei einem globalen Kürzel auf: 1 = Suche (⌥⌘K), 2 = Erfassen (⌥⌘J).
@@ -117,6 +251,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     private var mouseMonitor: Any?
     private var signalSources: [DispatchSourceSignal] = []
     private var forceQuit = false   // Beenden von außen (Signal): ohne Nachfrage
+    // 0.10.1: Startüberwachung. Die Oberfläche meldet sich mit „uiReady“; bleibt das aus, kommt eine klare Meldung.
+    private var overlay: StartOverlay!
+    private var uiTimer: Timer?
+    private var uiShown = false
+    private var jsErrors: [String] = []
+    private var webCrashes: [Date] = []
 
     // MARK: Start und Ende
 
@@ -234,6 +374,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let config = WKWebViewConfiguration()
         config.userContentController.add(self, name: "thebrain")
         config.preferences.isElementFullscreenEnabled = false
+        // Fehler der Oberfläche an die Hülle melden (für den Startbericht); läuft vor allen Skripten der Seite
+        let errScript = """
+        (function () {
+          function send(t) { try { webkit.messageHandlers.thebrain.postMessage({ cmd: "jsError", text: String(t).slice(0, 500) }); } catch (e) {} }
+          window.addEventListener("error", function (e) { send((e.message || "Fehler") + " (" + String(e.filename || "").split("/").pop() + ":" + (e.lineno || 0) + ")"); });
+          window.addEventListener("unhandledrejection", function (e) { send("Promise: " + ((e.reason && e.reason.message) || e.reason)); });
+        })();
+        """
+        config.userContentController.addUserScript(WKUserScript(source: errScript, injectionTime: .atDocumentStart,
+                                                                forMainFrameOnly: true))
         let dropView = DropWebView(frame: .zero, configuration: config)
         dropView.onDrop = { [weak self] urls in self?.handleDropped(urls) }
         dropView.registerForDraggedTypes([.fileURL])
@@ -250,12 +400,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         window.title = appName
         window.minSize = NSSize(width: 640, height: 420)
         window.isReleasedWhenClosed = false
-        window.contentView = webView
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 1240, height: 820))
+        webView.frame = container.bounds
+        webView.autoresizingMask = [.width, .height]
+        container.addSubview(webView)
+        overlay = StartOverlay(frame: container.bounds)
+        overlay.autoresizingMask = [.width, .height]
+        container.addSubview(overlay)
+        window.contentView = container
         window.delegate = self
         window.center()
         window.setFrameAutosaveName("TheBrainMainWindow")
         window.makeKeyAndOrderFront(nil)
-        showMessage("The Brain 2.0 startet …", detail: nil, restart: false)
+        showStarting()
     }
 
     // Beenden von außen (kill, Abmelden, Aktivitätsanzeige „Beenden“) läuft wie ⌘Q: Kern stoppen und mit 0 enden.
@@ -309,23 +466,103 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         webView.evaluateJavaScript(code, completionHandler: nil)
     }
 
-    private func showMessage(_ title: String, detail: String?, restart: Bool) {
+    private func copyToPasteboard(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    private func showStarting() {
+        uiShown = false
+        uiTimer?.invalidate()
+        overlay.showStarting("The Brain 2.0 startet …",
+                             detail: "Beim ersten Start auf einem Mac prüft macOS das Programm. Das kann bis zu einer Minute dauern.")
+        overlay.isHidden = false
+    }
+
+    // Klare Meldung statt eines leeren Fensters (0.10.1), mit Startbericht zum Kopieren.
+    private func showStartError(_ title: String, detail: String) {
+        startTimer?.invalidate()
+        uiTimer?.invalidate()
         pageLoaded = false
-        let detailHTML = detail.map { "<p>\(htmlEscape($0))</p>" } ?? ""
-        let button = restart
-            ? "<button onclick=\"webkit.messageHandlers.thebrain.postMessage({cmd:'restart'})\">Neu starten</button>"
-            : ""
-        let html = """
-        <!doctype html><html lang="de"><head><meta charset="utf-8"><style>
-        :root { color-scheme: light dark; }
-        body { font: 14px -apple-system, sans-serif; display: flex; align-items: center; justify-content: center;
-               height: 100vh; margin: 0; background: Canvas; color: CanvasText; }
-        main { max-width: 520px; padding: 24px; }
-        h1 { font: 600 22px ui-serif, serif; } p { color: GrayText; overflow-wrap: anywhere; }
-        button { font: inherit; padding: 6px 14px; }
-        </style></head><body><main><h1>\(htmlEscape(title))</h1>\(detailHTML)\(button)</main></body></html>
-        """
-        webView.loadHTMLString(html, baseURL: nil)
+        let report = startReport(title: title, detail: detail)
+        try? report.write(to: logDir().appendingPathComponent("startbericht.txt"), atomically: true, encoding: .utf8)
+        NSLog("The Brain: %@ – %@", title, detail)
+        var hint = ""
+        var extra: [NSButton] = []
+        let q = quarantineState()
+        if q.translocated {
+            hint = "macOS startet die App aus einem vorläufigen Ort. Zieh „\(appName)“ in den Ordner Programme und starte sie von dort. Hilft das nicht, im Terminal einmal eingeben:\n" + quarantineCommand()
+        } else if q.quarantined {
+            hint = "macOS hat die App als „aus dem Internet geladen“ markiert (Quarantäne). Scheitert der Start weiter, im Terminal einmal eingeben und die App neu öffnen:\n" + quarantineCommand()
+        }
+        if !hint.isEmpty {
+            extra.append(ActionButton("Befehl kopieren") { [weak self] in
+                self?.copyToPasteboard(quarantineCommand())
+                self?.overlay.flash("Befehl kopiert. Im Terminal einsetzen und mit Return ausführen.")
+            })
+        }
+        let buttons: [NSButton] = [
+            ActionButton("Neu starten", primary: true) { [weak self] in self?.restartCore() },
+            ActionButton("Protokoll kopieren") { [weak self] in
+                guard let self = self else { return }
+                self.copyToPasteboard(self.startReport(title: title, detail: detail))
+                self.overlay.flash("Protokoll kopiert. Du kannst es jetzt in eine Nachricht einsetzen.")
+            },
+            ActionButton("Protokollordner öffnen") { NSWorkspace.shared.open(logDir()) },
+        ] + extra
+        overlay.showError(title: title, detail: detail + "\n\nProtokoll: " + logDir().path, hint: hint, buttons: buttons)
+        overlay.isHidden = false
+        showWindow()
+    }
+
+    // Startbericht: Version, System, Quarantäne, Fehler der Oberfläche, Ende der Protokolle. Keine Notizinhalte;
+    // die Protokolle enthalten nur Pfade der Anfragen und Fehlermeldungen.
+    private func startReport(title: String, detail: String) -> String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? "?"
+        let q = quarantineState()
+        let pi = ProcessInfo.processInfo
+        let memory = pi.physicalMemory / 1_073_741_824
+        let quarantined = q.quarantined ? "ja" : "nein"
+        let translocated = q.translocated ? "ja" : "nein"
+        let coreState = ready ? "ja, Port \(port)" : "nein"
+        let uiState = uiShown ? "ja" : "nein"
+        var lines = [
+            "The Brain 2.0 – Startbericht",
+            "Zeit: " + ISO8601DateFormatter().string(from: Date()),
+            "App-Version: " + version,
+            "macOS: " + pi.operatingSystemVersionString,
+            "Mac: \(machineModel()), \(pi.processorCount) Kerne, \(memory) GB",
+            "Programm: " + Bundle.main.bundlePath,
+            "Quarantäne: \(quarantined), App-Translocation: \(translocated)",
+            "Kern bereit: \(coreState), Oberfläche gemeldet: \(uiState)",
+            "",
+            "Meldung: " + title,
+            detail,
+        ]
+        if !jsErrors.isEmpty {
+            lines.append("")
+            lines.append("Fehler der Oberfläche:")
+            lines += jsErrors.map { "- " + $0 }
+        }
+        for name in ["core-stderr.log", "core.log"] {
+            lines.append("")
+            lines.append("--- \(name) (letzte Zeilen) ---")
+            lines.append(tailOfFile(logDir().appendingPathComponent(name), lines: 60))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private func startUiWatch() {
+        uiShown = false
+        uiTimer?.invalidate()
+        uiTimer = Timer.scheduledTimer(withTimeInterval: uiTimeout, repeats: false) { [weak self] _ in
+            guard let self = self, !self.uiShown else { return }
+            let errs = self.jsErrors.isEmpty ? "Die Oberfläche hat keinen Fehler gemeldet."
+                : "Fehler der Oberfläche: " + self.jsErrors.suffix(3).joined(separator: " · ")
+            self.showStartError("Die Oberfläche lädt nicht.",
+                                detail: "Der Kern läuft, aber die Oberfläche hat sich nach \(Int(uiTimeout)) Sekunden nicht gemeldet. " + errs)
+        }
     }
 
     // MARK: Kern
@@ -335,10 +572,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         port = 0
         outBuffer = ""
         token = randomToken()
+        jsErrors = []
+        webCrashes = []
         guard let res = Bundle.main.resourceURL else { return }
         let python = res.appendingPathComponent("python/bin/python3")
         guard FileManager.default.isExecutableFile(atPath: python.path) else {
-            showMessage("Python fehlt im Programmpaket.", detail: python.path, restart: false)
+            showStartError("Python fehlt im Programmpaket.", detail: python.path)
             return
         }
         let p = Process()
@@ -375,7 +614,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         do {
             try p.run()
         } catch {
-            showMessage("Der Kern konnte nicht starten.", detail: error.localizedDescription, restart: true)
+            showStartError("Der Kern konnte nicht starten.", detail: error.localizedDescription)
             return
         }
         core = p
@@ -383,8 +622,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         startTimer = Timer.scheduledTimer(withTimeInterval: startTimeout, repeats: false) { [weak self] _ in
             guard let self = self, !self.ready else { return }
             self.stopCore()
-            self.showMessage("Der Kern antwortet nicht.",
-                             detail: "Protokoll: " + logDir().path, restart: true)
+            self.showStartError("Der Kern antwortet nicht.",
+                                detail: "Der Python-Kern hat sich nach \(Int(startTimeout)) Sekunden nicht bereit gemeldet.")
         }
     }
 
@@ -401,6 +640,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                 ready = true
                 startTimer?.invalidate()
                 load("/?t=\(token)")
+                startUiWatch()
                 return
             }
         }
@@ -417,8 +657,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         core = nil
         ready = false
         if quitting { return }
-        showMessage("Der Kern wurde beendet.",
-                    detail: "Rückgabewert \(proc.terminationStatus). Protokoll: " + logDir().path, restart: true)
+        let how = proc.terminationReason == .uncaughtSignal ? "Signal" : "Rückgabewert"
+        showStartError("Der Kern wurde beendet.", detail: "\(how) \(proc.terminationStatus).")
     }
 
     private func stopCore() {
@@ -435,7 +675,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     @objc private func restartCore() {
         stopCore()
-        showMessage("The Brain 2.0 startet …", detail: nil, restart: false)
+        showStarting()
         startCore()
     }
 
@@ -516,7 +756,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let cmd = body["cmd"] as? String else { return }
         switch cmd {
-        case "pickFolder": pickFolder(purpose: body["purpose"] as? String ?? "")
+        case "pickFolder": pickFolder(purpose: body["purpose"] as? String ?? "", start: body["start"] as? String)
+        case "uiReady":
+            guard message.webView === webView else { return }
+            uiShown = true
+            uiTimer?.invalidate()
+            overlay.isHidden = true
+        case "jsError":
+            guard message.webView === webView, let text = body["text"] as? String else { return }
+            jsErrors.append(String(text.prefix(500)))
+            if jsErrors.count > 20 { jsErrors.removeFirst(jsErrors.count - 20) }
         case "closeCapture": closeCapture()
         case "restart": restartCore()
         case "setAppearance": setAppearance(body["theme"] as? String ?? "system")
@@ -602,7 +851,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         pickFolder(purpose: "")
     }
 
-    private func pickFolder(purpose: String) {
+    private func pickFolder(purpose: String, start: String? = nil) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -612,6 +861,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             panel.canCreateDirectories = true
             panel.prompt = "Wählen"
             panel.message = "Ort für den neuen Tresor oder vorhandenen Ordner wählen"
+        } else if purpose == "area" {
+            // Wissensgebiet ergänzen: Ordner innerhalb des Tresors, Dialog startet im Tresor
+            panel.canCreateDirectories = true
+            panel.prompt = "Wählen"
+            panel.message = "Ordner innerhalb des Tresors wählen"
+            if let s = start, !s.isEmpty { panel.directoryURL = URL(fileURLWithPath: s, isDirectory: true) }
         } else {
             panel.prompt = "Einbinden"
             panel.message = "Ordner mit Markdown-Notizen wählen"
@@ -647,7 +902,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         if webView === captureView { capturePort = 0; return }
-        if ready { load("/") }
+        let now = Date()
+        webCrashes = webCrashes.filter { now.timeIntervalSince($0) < 60 } + [now]
+        if webCrashes.count >= 3 {
+            showStartError("Die Webansicht ist abgestürzt.",
+                           detail: "Der Darstellungsdienst von macOS (WebKit) wurde \(webCrashes.count)-mal in einer Minute beendet.")
+            return
+        }
+        if ready { load("/"); startUiWatch() }
+    }
+
+    // Seite lädt nicht (nur während des Starts, solange sich die Oberfläche noch nicht gemeldet hat)
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        navigationFailed(webView, error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        navigationFailed(webView, error)
+    }
+
+    private func navigationFailed(_ view: WKWebView, _ error: Error) {
+        guard view === webView, ready, !uiShown else { return }
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return }
+        if ns.domain == "WebKitErrorDomain" && ns.code == 102 { return }  // vom Link-Filter abgebrochen
+        showStartError("Die Oberfläche konnte nicht geladen werden.",
+                       detail: "\(ns.localizedDescription) (\(ns.domain) \(ns.code))")
     }
 
     // MARK: Menüs
@@ -687,6 +967,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             item("Eintrag …", #selector(openEntry), "e", [.command, .shift]),
             .separator(),
             item("Tresor hinzufügen …", #selector(addVault)),
+            item("Neues Wissensgebiet …", #selector(openAreas)),
             item("Neu einlesen", #selector(reindex), "r"),
             .separator(),
             NSMenuItem(title: "Fenster schließen", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"),
@@ -774,6 +1055,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     @objc private func showMainWindow() { showWindow() }
     @objc private func addVault() { showWindow(); js("location.hash = '#/einrichtung'") }
+    @objc private func openAreas() { showWindow(); js("window.TheBrain && window.TheBrain.go('#/wissensgebiete')") }
     @objc private func newPlan() { showWindow(); js("window.TheBrain && window.TheBrain.newPlan && window.TheBrain.newPlan()") }
     @objc private func openHelp() { showWindow(); js("location.hash = '#/hilfe'") }
     @objc private func openPlans() { showWindow(); js("location.hash = '#/vorplanung'") }

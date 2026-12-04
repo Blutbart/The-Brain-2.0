@@ -38,6 +38,12 @@ class HilfeTests(unittest.TestCase):
                       "bewusst nicht", "Erste Schritte", "Tastenkürzel", "Begriffe", "Häufige Fragen"):
             self.assertIn(words, self.html)
 
+    def test_areas_and_start_errors_documented(self):
+        # 0.10.1: eigene Abschnitte statt nur Listenpunkte
+        for part in ('id="m-wissensgebiete"', 'id="m-startfehler"', 'id="m-begriff-wissensgebiet"',
+                     "Protokoll kopieren", "xattr -dr com.apple.quarantine", "Neues Wissensgebiet …", "Regel 6a"):
+            self.assertIn(part, self.html)
+
     def test_version_is_current(self):
         major_minor = ".".join(thebrain.__version__.split(".")[:2])
         self.assertIn("Stand: Version " + major_minor, self.html)

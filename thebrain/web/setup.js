@@ -180,5 +180,135 @@
     refresh();
   }
 
-  window.TBSetup = { show, promptPage };
+  // --- Neues Wissensgebiet (0.10.1) -----------------------------------------------------
+  // Ein weiteres Second Brain im Tresor: raw/, wiki/ mit Start, Index, Log und Arbeitsregeln, AGENTS.md mit den
+  // Regeln (Aufnahmeregel, Personenwissen 6a) und CLAUDE.md mit „@AGENTS.md“. Erst Vorschau, dann „Anlegen“.
+  async function areaPage(view, ctx) {
+    const { el, api, vpath, segmented, shell } = ctx;
+    ctx.setCrumbs(["Einstellungen", "Wissensgebiete"]);
+    document.title = "Wissensgebiete – The Brain 2.0";
+    let info;
+    try { info = await api("GET", vpath("areas")); }
+    catch (e) { view.replaceChildren(ctx.errorBox(e.message, false)); return; }
+
+    let mode = "new", kind = "privat", agentsEdited = false, timer = 0;
+    const listId = "tb-area-folders";
+    const datalist = el("datalist", { id: listId }, info.folders.map((f) => el("option", { value: f })));
+    const parent = el("input", { type: "text", class: "input", list: listId, placeholder: "leer = direkt im Tresor", "aria-label": "Ort im Tresor" });
+    const folder = el("input", { type: "text", class: "input", list: listId, placeholder: "z. B. 40 Second Brain Verein", "aria-label": "Ordner im Tresor" });
+    const name = el("input", { type: "text", class: "input", placeholder: "z. B. 40 Second Brain Verein", "aria-label": "Name" });
+    const purpose = el("input", { type: "text", class: "input", maxlength: "300", placeholder: "z. B. Alles rund um den Sportverein: Mitglieder, Termine, Kasse." });
+    const areas = el("input", { type: "text", class: "input", placeholder: "z. B. Mitglieder, Termine und Fristen, Kasse" });
+    const hideRaw = el("input", { type: "checkbox", checked: true });
+    const hideRawLine = el("label", { class: "check" }, hideRaw, el("span", {}, "Originale (raw/) aus der Pflege ausblenden",
+      el("br"), el("small", { class: "help" }, "Die Pflege-Listen zeigen dann nur das Wiki. Gesucht und angezeigt wird raw/ weiterhin.")));
+    const agents = el("textarea", { class: "prompt-text setup-claude", spellcheck: "false", "aria-label": "AGENTS.md" });
+    const items = el("ul", { class: "plain-list setup-items" });
+    const rootLine = el("p", { class: "lead" });
+    const status = el("div", { class: "status", role: "status" });
+    const go = el("button", { type: "button", class: "btn primary", disabled: true }, "Anlegen");
+    const newFields = el("div", {},
+      el("label", { class: "field" }, el("span", {}, "Ort im Tresor"), parent,
+        el("small", {}, "Ordner, in dem das Wissensgebiet entsteht. Leer lassen für direkt im Tresor.")),
+      el("label", { class: "field" }, el("span", {}, "Name"), name,
+        el("small", {}, "So heißt der neue Ordner. Eine Nummer davor hält die Reihenfolge im Finder fest.")));
+    const pickBtn = shell ? el("button", { type: "button", class: "btn",
+      onclick: () => shell.postMessage({ cmd: "pickFolder", purpose: "area", start: info.root }) }, "Ordner wählen …") : null;
+    const existingFields = el("label", { class: "field", hidden: true }, el("span", {}, "Ordner im Tresor"),
+      pickBtn ? el("div", { class: "row" }, folder, pickBtn) : folder,
+      el("small", {}, "Was es darin schon gibt (auch eine eigene AGENTS.md), bleibt unverändert. Es kommt nur Fehlendes dazu."));
+
+    const modeSeg = segmented([["new", "Neu anlegen"], ["existing", "Vorhandenen Ordner ergänzen"]], mode, (m) => {
+      mode = m; newFields.hidden = m !== "new"; existingFields.hidden = m !== "existing"; schedule();
+    }, null, "Weg");
+    const kindSeg = segmented([["privat", "Privat"], ["dienstlich", "Dienstlich"], ["allgemein", "Allgemein"]], kind, (k) => {
+      kind = k; agentsEdited = false; schedule();
+    }, null, "Art");
+
+    // Ordner aus dem Dialog: nur innerhalb des Tresors
+    ctx.onFolderPicked((p) => {
+      const root = String(info.root || "").replace(/\/+$/, "");
+      const norm = String(p || "").normalize("NFC");
+      if (!root || !norm.startsWith(root.normalize("NFC") + "/")) {
+        status.textContent = "Bitte einen Ordner innerhalb des Tresors wählen. Ordner außerhalb bindest du als eigenen Tresor ein.";
+        return;
+      }
+      folder.value = norm.slice(root.length + 1).replace(/\/+$/, "");
+      status.textContent = "";
+      schedule();
+    });
+
+    const body = () => ({ mode, kind, parent: parent.value.trim(), name: name.value.trim(), folder: folder.value.trim(),
+      purpose: purpose.value, areas: areas.value, hide_raw: hideRaw.checked, agents_md: agentsEdited ? agents.value : null });
+    function schedule() { clearTimeout(timer); timer = setTimeout(refresh, 300); }
+    async function refresh() {
+      clearTimeout(timer);
+      if (mode === "new" ? !name.value.trim() : !folder.value.trim()) {
+        rootLine.textContent = mode === "new" ? "Bitte einen Namen angeben." : "Bitte einen Ordner im Tresor wählen.";
+        items.replaceChildren(); go.disabled = true; return;
+      }
+      try {
+        const pv = await api("POST", vpath("areas/preview"), body());
+        if (!agentsEdited) agents.value = pv.agents_md;
+        rootLine.textContent = (pv.new_root ? "Neues Wissensgebiet: " : "Wissensgebiet: ") + pv.rel;
+        hideRawLine.hidden = pv.care_covered;
+        items.replaceChildren(...pv.items.map((i) => el("li", {},
+          el("span", { class: "setup-kind" }, i.kind === "folder" ? "Ordner" : "Datei"),
+          el("code", {}, i.path),
+          el("span", { class: "muted" }, i.exists ? "vorhanden, bleibt unverändert" : "wird angelegt"))));
+        go.disabled = false;
+        status.textContent = "";
+      } catch (e) {
+        rootLine.textContent = e.message;
+        items.replaceChildren();
+        go.disabled = true;
+      }
+    }
+    [parent, name, folder, purpose, areas].forEach((i) => i.addEventListener("input", () => {
+      if (i === purpose || i === areas || i === name) agentsEdited = false;
+      schedule();
+    }));
+    agents.addEventListener("input", () => { agentsEdited = true; });
+
+    go.addEventListener("click", async () => {
+      go.disabled = true;
+      status.textContent = "Wird angelegt und eingelesen …";
+      try {
+        const r = await api("POST", vpath("areas/apply"), body());
+        await ctx.syncState();
+        ctx.toast("Wissensgebiet „" + r.title + "“ angelegt.");
+        status.replaceChildren(el("span", {}, (r.created.length ? r.created.length + " Einträge angelegt" : "Nichts angelegt") +
+          (r.kept.length ? ", " + r.kept.length + " vorhandene unverändert" : "") + (r.care_added ? ", raw/ aus der Pflege ausgeblendet. " : ". ")),
+          el("a", { href: ctx.noteHref(r.start_id) }, "Startseite öffnen"));
+      } catch (e) { status.textContent = e.message; go.disabled = false; }
+    });
+
+    const known = info.areas.length
+      ? el("ul", { class: "plain-list area-list" }, info.areas.map((a) => el("li", {},
+          a.start_id ? el("a", { href: ctx.noteHref(a.start_id) }, a.rel) : el("span", {}, a.rel),
+          el("span", { class: "muted" }, " · Regeln in " + a.rules + (a.start_id ? "" : " · ohne wiki/start.md")))))
+      : el("p", { class: "help" }, "Noch keins gefunden. Gesucht werden Ordner mit AGENTS.md oder CLAUDE.md und einem Unterordner wiki/.");
+
+    const step = (n, title, help, ...content) => el("section", { class: "setup-step" },
+      el("h2", {}, el("span", { class: "step-no" }, String(n)), title), help ? el("p", { class: "help" }, help) : null, ...content);
+    const helpLink = el("a", { class: "help-q", href: "#/hilfe/wissensgebiete", title: "Hilfe zu Wissensgebieten", "aria-label": "Hilfe zu Wissensgebieten" }, "?");
+    view.replaceChildren(el("div", { class: "panel wide" },
+      el("p", {}, el("a", { href: "#/einstellungen" }, "‹ Einstellungen")),
+      el("div", { class: "row trash-head" }, el("h1", {}, "Wissensgebiete"), helpLink),
+      el("p", { class: "lead" }, "Ein Wissensgebiet ist ein eigenes Second Brain im Tresor: Originale in raw/, das Wissen in wiki/, die Regeln für die KI in AGENTS.md. Du siehst vorher alles, geschrieben wird erst nach „Anlegen“."),
+      el("h2", {}, "Vorhanden im Tresor"), known, datalist,
+      step(1, "Weg wählen", null, modeSeg.node),
+      step(2, "Ort und Name", null, newFields, existingFields),
+      step(3, "Worum es geht", "Steht in AGENTS.md und auf der Startseite. Die Art bestimmt, was hineindarf und wie die KI mit Wissen über Personen umgeht.",
+        el("div", { class: "field" }, el("span", {}, "Art"), kindSeg.node),
+        el("label", { class: "field" }, el("span", {}, "Zweck in einem Satz"), purpose),
+        el("label", { class: "field" }, el("span", {}, "Bereiche im Wiki"), areas,
+          el("small", {}, "Durch Komma getrennt, werden zu Ordnern in wiki/. „quellen“ und „archiv“ kommen immer dazu. Weitere legt die KI bei Bedarf selbst an.")),
+        hideRawLine),
+      step(4, "AGENTS.md", "Die Regeln für die KI, mit Aufnahmeregel und Regel 6a für Wissen über Personen. Du kannst sie hier anpassen; gibt es schon eine, bleibt sie, wie sie ist.", agents),
+      step(5, "Vorschau", "Danach liest die App den Tresor neu ein.", rootLine, items, el("div", { class: "row" }, go), status)));
+    refresh();
+  }
+
+  window.TBSetup = { show, promptPage, areaPage };
 })();
