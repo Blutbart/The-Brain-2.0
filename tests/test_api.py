@@ -288,6 +288,22 @@ class OverviewApiTests(unittest.TestCase):
         (self.data / "layout.json").unlink()
         self.assertEqual(api.overview_view(self.home, self.vid), before)
 
+    def test_overview_other_shapes(self):
+        ring = api.overview_view(self.home, self.vid)
+        self.assertEqual(ring["shape"], "ring")
+        self.assertEqual(api.overview_view(self.home, self.vid, "quatsch"), ring)
+        for shape in ("band", "brain", "constellation"):
+            o = api.overview_view(self.home, self.vid, shape)
+            self.assertEqual(o["shape"], shape)
+            self.assertEqual([n["id"] for n in o["nodes"]], [n["id"] for n in ring["nodes"]])
+            self.assertEqual(o["edges"], ring["edges"])
+            self.assertEqual(api.overview_view(self.home, self.vid, shape), o)  # aus dem Zwischenspeicher gleich
+        brain = api.overview_view(self.home, self.vid, "brain")
+        self.assertIn("outline", brain)
+        self.assertIn("sat_r", brain)
+        # nichts davon landet in den App-Daten: layout.json bleibt der Ring
+        self.assertNotIn("shape", self._json("layout.json"))
+
     def test_overview_edges_as_indices(self):
         o = api.overview_view(self.home, self.vid)
         ids = [n["id"] for n in o["nodes"]]
@@ -435,11 +451,11 @@ class StateTests(unittest.TestCase):
             home = Path(t)
             default = {"theme": "system", "figure": "brain", "glow": "orange", "style": "nebula", "motion": True,
                        "counts": False, "random": False, "reading": "medium", "hidden": [],
-                       "stars": "normal", "shooting": True, "today": True, "satellites": True}
+                       "stars": "normal", "shooting": True, "today": True, "satellites": True, "shape": "ring"}
             self.assertEqual(state.load_state(home)["appearance"], default)
             good = {"theme": "dark", "figure": "core", "glow": "blue", "style": "stars", "motion": False,
                     "counts": True, "random": True, "reading": "large", "hidden": ["orphans", "tasks"],
-                    "stars": "many", "shooting": False, "today": False, "satellites": False}
+                    "stars": "many", "shooting": False, "today": False, "satellites": False, "shape": "brain"}
             self.assertEqual(state.save_state(home, {"appearance": good})["appearance"], good)
             self.assertEqual(state.load_state(home)["appearance"], good)
             bad = {"theme": "lila", "figure": "<script>", "glow": 3, "style": None, "motion": "ja", "counts": 1, "random": "ja", "reading": "riesig", "hidden": "tasks", "x": 1}

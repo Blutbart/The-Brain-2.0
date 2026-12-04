@@ -16,6 +16,7 @@ from . import config, state
 from .indexer import run_index
 from .note import parse_note
 from .render import RenderContext, esc, render_markdown
+from .layout import SHAPES as LAYOUT_SHAPES
 from .layout import VERSION as LAYOUT_VERSION
 from .layout import compute_layout
 from .store import (MARK_END, MARK_START, asset_count, asset_exists, asset_paths, backlinks, list_notes,
@@ -519,15 +520,45 @@ def _graph(home, vault_id: str):
     return g if isinstance(g, dict) and isinstance(g.get("nodes"), list) else None
 
 
-def overview_view(home, vault_id: str) -> dict:
-    """Alles, was die Wolke zum Zeichnen braucht. Kanten als Index-Paare in die Knotenliste."""
+_SHAPE_CACHE: dict = {}  # (Tresor, Form) -> (Stand der graph.json, Anordnung); nur im Speicher
+
+
+def _shaped_layout(home, vault_id: str, g: dict, shape: str) -> dict:
+    """Anordnung für die anderen Formen der Wolke: abgeleitet aus graph.json, nie gespeichert, im Speicher
+    gemerkt, solange sich graph.json nicht ändert."""
+    try:
+        st = (Path(home) / "vaults" / vault_id / "graph.json").stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        stamp = None
+    key = (str(home), vault_id, shape)
+    hit = _SHAPE_CACHE.get(key)
+    if hit and stamp is not None and hit[0] == stamp:
+        return hit[1]
+    lay = compute_layout(g, shape)
+    if stamp is not None:
+        if len(_SHAPE_CACHE) > 32:
+            _SHAPE_CACHE.clear()
+        _SHAPE_CACHE[key] = (stamp, lay)
+    return lay
+
+
+def overview_view(home, vault_id: str, shape: str = "ring") -> dict:
+    """Alles, was die Wolke zum Zeichnen braucht. Kanten als Index-Paare in die Knotenliste.
+    shape: Form der Wolke (ring, band, brain, constellation); unbekannte Werte gelten als ring."""
     v = _vault(home, vault_id)
     g = _graph(home, vault_id)
     if g is None:
         return {"indexed": False, "name": v.name}
-    lay = _load_json(Path(home) / "vaults" / vault_id / "layout.json")
-    if not isinstance(lay, dict) or lay.get("version") != LAYOUT_VERSION:
-        lay = compute_layout(g)  # Index aus einer älteren Version ohne layout.json
+    if shape not in LAYOUT_SHAPES:
+        shape = "ring"
+    lay = None
+    if shape == "ring":
+        lay = _load_json(Path(home) / "vaults" / vault_id / "layout.json")
+        if not isinstance(lay, dict) or lay.get("version") != LAYOUT_VERSION:
+            lay = compute_layout(g)  # Index aus einer älteren Version ohne layout.json
+    else:
+        lay = _shaped_layout(home, vault_id, g, shape)
     c_index = {c["id"]: k for k, c in enumerate(lay["clusters"])}
     pos = {n["id"]: n for n in lay["nodes"]}
     nodes, n_index = [], {}
@@ -539,8 +570,12 @@ def overview_view(home, vault_id: str) -> dict:
         nodes.append({"id": n["id"], "title": n["title"], "c": c_index[n["cluster"]], "in": n["in"],
                       "x": p["x"], "y": p["y"], "s": p["s"]})
     edges = [[n_index[s], n_index[t]] for s, t in g.get("edges", []) if s in n_index and t in n_index]
-    return {"indexed": True, "name": v.name, "stats": g.get("stats"), "center_r": lay["center_r"],
-            "clusters": lay["clusters"], "nodes": nodes, "edges": edges}
+    out = {"indexed": True, "name": v.name, "stats": g.get("stats"), "center_r": lay["center_r"],
+           "clusters": lay["clusters"], "nodes": nodes, "edges": edges, "shape": shape}
+    for k in ("sat_r", "outline", "name_y"):
+        if k in lay:
+            out[k] = lay[k]
+    return out
 
 
 SATELLITE_HOME = None  # für Tests ersetzbar (Benutzerordner); None = echter Benutzerordner

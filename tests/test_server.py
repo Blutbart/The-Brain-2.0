@@ -163,6 +163,8 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual([n["id"] for n in o["nodes"]], ["Garten", "Haus"])
         self.assertEqual(len(o["edges"]), 1)
+        status, o2 = self.c.json("GET", f"{v}/overview?shape=brain")
+        self.assertEqual((status, o2["shape"], len(o2["nodes"])), (200, "brain", 2))
         status, p = self.c.json("GET", f"{v}/preview?id=Garten")
         self.assertEqual((status, p["title"]), (200, "Garten"))
         self.assertEqual(p["excerpt"], "Haus <script>x</script>")

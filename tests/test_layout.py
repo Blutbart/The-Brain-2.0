@@ -8,7 +8,7 @@ from pathlib import Path
 from tests.helpers import make_vault
 from thebrain.config import add_vault, vault_data_dir
 from thebrain.indexer import run_index
-from thebrain.layout import (CENTER_CLEAR, CENTER_GROW, CENTER_MIN, GAP, K, NEIGHBOUR_CLEAR, R_PAD, STRETCH_R,
+from thebrain.layout import (SHAPES, _inside, CENTER_CLEAR, CENTER_GROW, CENTER_MIN, GAP, K, NEIGHBOUR_CLEAR, R_PAD, STRETCH_R,
                              STRETCH_T, VERSION, compute_layout, ring_order)
 
 
@@ -192,6 +192,111 @@ class RunIndexLayoutTests(unittest.TestCase):
             run_index(home, v.id)
             self.assertEqual(f.read_bytes(), before)
             self.assertEqual(f.stat().st_mtime_ns, mtime)  # nur bei Änderung neu geschrieben
+
+
+class ShapeTests(unittest.TestCase):
+    """Weitere Formen der Wolke: Nebelband, Gehirn, Sternbilder (Einstellungen → Darstellung)."""
+    SIZES = {"": 25, "Projekte": 120, "Dienst": 80, "Technik": 40, "Lesen": 9, "Ideen": 3}
+    OTHER = ("band", "brain", "constellation")
+
+    def test_shapes_listed(self):
+        self.assertEqual(SHAPES, ("ring", "band", "brain", "constellation"))
+
+    def test_ring_is_default_and_unchanged(self):
+        g = make_graph(self.SIZES)
+        self.assertEqual(compute_layout(g, "ring"), compute_layout(g))
+        self.assertEqual(compute_layout(g, "quatsch"), compute_layout(g))
+        self.assertNotIn("shape", compute_layout(g))
+
+    def test_each_shape_deterministic_and_order_independent(self):
+        g = make_graph(self.SIZES)
+        for shape in self.OTHER:
+            first = compute_layout(g, shape)
+            shuffled = json.loads(json.dumps(g))
+            random.Random(11).shuffle(shuffled["nodes"])
+            shuffled["clusters"].reverse()
+            self.assertEqual(json.dumps(compute_layout(shuffled, shape), sort_keys=True),
+                             json.dumps(first, sort_keys=True), shape)
+            self.assertEqual(first["shape"], shape)
+            self.assertEqual(first["version"], VERSION)
+            self.assertEqual(len(first["nodes"]), len(g["nodes"]))
+            self.assertEqual(len({n["id"] for n in first["nodes"]}), len(g["nodes"]))
+            for n in first["nodes"]:
+                self.assertTrue(math.isfinite(n["x"]) and math.isfinite(n["y"]), (shape, n))
+                self.assertEqual(n["x"], round(n["x"], 2))
+            mid = center(first)
+            self.assertEqual((mid["x"], mid["y"], mid["color"]), (0, 0, -1))
+            self.assertEqual(lay_ids(first), sorted(self.SIZES))
+
+    def test_vault_notes_sit_at_the_core(self):
+        g = make_graph(self.SIZES)
+        root_ids = {n["id"] for n in g["nodes"] if n["cluster"] == ""}
+        for shape in self.OTHER:
+            lay = compute_layout(g, shape)
+            for n in lay["nodes"]:
+                if n["id"] in root_ids:
+                    self.assertLessEqual(math.hypot(n["x"], n["y"]), lay["center_r"] * 1.2, (shape, n["id"]))
+
+    def test_band_labels_and_spread(self):
+        lay = compute_layout(make_graph(self.SIZES), "band")
+        for c in ring(lay):
+            self.assertIn("lx", c)
+            self.assertIn("ly", c)
+        xs = [n["x"] for n in lay["nodes"]]
+        self.assertGreater(max(xs) - min(xs), 400)  # ein langes Band, kein Haufen
+
+    def test_brain_all_inside_outline(self):
+        for sizes in (self.SIZES, {"a": 1}, {"": 3}, {f"b{i}": 300 for i in range(12)}):
+            lay = compute_layout(make_graph(sizes), "brain")
+            polys = [[tuple(p) for p in poly] for poly in lay["outline"]]
+            self.assertEqual(len(polys), 3)
+            for n in lay["nodes"]:
+                x, y = n["x"], n["y"]
+                inside = any(_inside(p, x, y) or _inside(p, x * 0.995, y * 0.995) for p in polys)
+                self.assertTrue(inside, (sizes.keys(), n))
+            self.assertGreater(lay["sat_r"], max(math.hypot(x, y) for p in polys for x, y in p))
+            self.assertGreater(lay["name_y"], 0)
+
+    def test_brain_grows_with_notes_and_hubs_central(self):
+        small = compute_layout(make_graph({"a": 600}), "brain")
+        big = compute_layout(make_graph({"a": 2400}), "brain")
+        self.assertAlmostEqual(big["sat_r"] / small["sat_r"], 2.0, delta=0.15)
+        g = make_graph({"a": 200, "b": 200})
+        g["nodes"][7]["in"] = 999
+        lay = compute_layout(g, "brain")
+        c = next(c for c in lay["clusters"] if c["id"] == "a")
+        pos = {n["id"]: n for n in lay["nodes"]}
+        others = sorted(dist(pos[n["id"]], c) for n in g["nodes"] if n["cluster"] == "a")
+        self.assertLessEqual(dist(pos[g["nodes"][7]["id"]], c), others[5])
+
+    def test_constellation_keeps_ring_and_stays_in_cloud(self):
+        g = make_graph({"a": 200, "b": 3, "c": 40, "": 12})
+        ringed = {c["id"]: c for c in compute_layout(g)["clusters"]}
+        lay = compute_layout(g, "constellation")
+        by_id = {c["id"]: c for c in lay["clusters"]}
+        for cid, c in by_id.items():
+            self.assertEqual((c["x"], c["y"], c["r"]), (ringed[cid]["x"], ringed[cid]["y"], ringed[cid]["r"]))
+        cl_of = {n["id"]: n["cluster"] for n in g["nodes"]}
+        for n in lay["nodes"]:
+            c = by_id[cl_of[n["id"]]]
+            self.assertLessEqual(dist(n, c), c["r"] * STRETCH_T + 0.02, n["id"])
+
+    def test_empty_and_single_for_every_shape(self):
+        for shape in self.OTHER:
+            self.assertEqual(compute_layout({}, shape)["nodes"], [])
+            self.assertEqual(compute_layout({"clusters": [], "nodes": []}, shape)["shape"], shape)
+            self.assertEqual(len(compute_layout(make_graph({"a": 1}), shape)["nodes"]), 1)
+            self.assertEqual(len(compute_layout(make_graph({"": 1}), shape)["nodes"]), 1)
+
+    def test_10000_nodes_every_shape(self):
+        g = make_graph({f"bereich{i:02d}": 250 for i in range(40)})
+        for shape in self.OTHER:
+            lay = compute_layout(g, shape)
+            self.assertEqual(len({n["id"] for n in lay["nodes"]}), 10000, shape)
+
+
+def lay_ids(lay):
+    return sorted(c["id"] for c in lay["clusters"])
 
 
 if __name__ == "__main__":

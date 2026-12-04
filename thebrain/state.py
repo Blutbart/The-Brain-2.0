@@ -27,6 +27,7 @@ APPEARANCE = {
     "style": ("nebula", "stars"),
     "reading": ("medium", "small", "large"),  # Schriftgröße des Lesetexts
     "stars": ("normal", "few", "many"),  # Sterndichte im dunklen Himmel der Wolke
+    "shape": ("ring", "band", "brain", "constellation"),  # Form der Wolke (Ring, Nebelband, Gehirn, Sternbilder)
 }
 OVERVIEW_MODES = ("cloud", "layers", "list")
 # Knöpfe in der Seitenleiste, die man in den Einstellungen ausblenden kann

@@ -27,7 +27,9 @@
     update: null,        // Hinweis auf neue Version (GitHub), vom Kern höchstens einmal am Tag geprüft
     entry: null,         // Eintrag-Feld der offenen Notiz (entry.js)
   };
-  const APPEARANCE_DEFAULT = { theme: "system", figure: "brain", glow: "orange", style: "nebula", motion: true, counts: false, random: false, reading: "medium", hidden: [], stars: "normal", shooting: true, today: true, satellites: true };
+  // Form der Wolke (state.py APPEARANCE["shape"]); auch die Auswahl oben in der Wolke nutzt diese Liste
+  const CLOUD_SHAPES = [["ring", "Ring"], ["band", "Nebelband"], ["brain", "Gehirn"], ["constellation", "Sternbilder"]];
+  const APPEARANCE_DEFAULT = { theme: "system", figure: "brain", glow: "orange", style: "nebula", motion: true, counts: false, random: false, reading: "medium", hidden: [], stars: "normal", shooting: true, today: true, satellites: true, shape: "ring" };
   const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
   const mqReduce = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -1028,6 +1030,7 @@
     $("tb-scroller").scrollTop = 0;
     S.overview = window.TBOverview.mount(view, {
       el, api, vpath, noteHref, toast, segmented, errorBox,
+      cloudShapes: CLOUD_SHAPES,
       vaultId: S.active,
       vaultName: () => (S.vaults.find((x) => x.id === S.active) || {}).name || "",
       barTools: $("tb-bar-tools"),
@@ -1782,6 +1785,7 @@
       (v) => { setAppearance({ theme: v }); drawPreviews(); }, null, "Erscheinung");
     const glowS = segmented([["orange", "Orange"], ["blue", "Blau"]], a.glow, (v) => { setAppearance({ glow: v }); drawPreviews(); }, null, "Leuchtfarbe");
     const styleS = segmented([["nebula", "Nebel"], ["stars", "Sternbild"]], a.style, (v) => setAppearance({ style: v }), null, "Stil");
+    const shapeS = segmented(CLOUD_SHAPES, a.shape || "ring", (v) => setAppearance({ shape: v }), null, "Form der Wolke");
     const countsS = segmented([["on", "An"], ["off", "Aus"]], a.counts ? "on" : "off", (v) => setAppearance({ counts: v === "on" }), null, "Zahlen in der Wolke");
     const randomS = segmented([["on", "An"], ["off", "Aus"]], a.random ? "on" : "off",
       (v) => { setAppearance({ random: v === "on" }); renderQuick(); }, null, "Knopf „Zufällig“ in der Seitenleiste");
@@ -1822,6 +1826,8 @@
         el("small", {}, "Eigenes Bild: PNG oder SVG mit durchsichtigem Hintergrund, höchstens 2 MB. Es bleibt in den App-Daten, nie im Tresor.")),
       el("div", { class: "field" }, el("span", {}, "Leuchtfarbe"), glowS.node),
       el("div", { class: "field" }, el("span", {}, "Stil der Wolke"), styleS.node),
+      el("div", { class: "field" }, el("span", {}, "Form der Wolke"), shapeS.node,
+        el("small", {}, "Ring: Bereiche kreisen um den Tresor. Nebelband: alles auf einem Band wie eine Milchstraße. Gehirn: die Bereiche als Felder in einer Gehirn-Silhouette. Sternbilder: Ring mit lockeren Haufen, die wichtigsten Notizen leuchten. Geht auch direkt in der Wolke oben rechts.")),
       el("div", { class: "field" }, el("span", {}, "Zahlen in der Wolke"), countsS.node,
         el("small", {}, "Notizen je Bereich hinter dem Namen. Sie stehen auch in der Seitenleiste neben den Ordnern.")),
       el("div", { class: "field" }, el("span", {}, "Knöpfe in der Seitenleiste"), sidebarChecks,

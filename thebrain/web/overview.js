@@ -124,7 +124,14 @@
 
     const stats = el("span", { class: "ov-stats" });
     const modeSeg = host.modeNav || { set() {} };  // die Leiste „Schichten · Wolke · Liste“ gehört der App
-    fill(host.barTools, stats);
+    // Form der Wolke direkt in der Leiste (dieselbe Einstellung wie unter Einstellungen → Darstellung)
+    const shapePick = host.cloudShapes ? el("select", { class: "ov-shape", "aria-label": "Form der Wolke", title: "Form der Wolke" },
+      host.cloudShapes.map(([v, label]) => el("option", { value: v }, label))) : null;
+    if (shapePick) {
+      shapePick.value = host.appearance().shape || "ring";
+      shapePick.addEventListener("change", () => host.setAppearance({ shape: shapePick.value }));
+    }
+    fill(host.barTools, stats, shapePick);
 
     const scr = (x, y) => [st.view.x + x * st.view.k, st.view.y + y * st.view.k];
     const appearance = () => host.appearance();
@@ -141,8 +148,19 @@
       clusters.forEach((c) => c.members.sort((a, b) => (nodes[b].in - nodes[a].in) || (nodes[a].id < nodes[b].id ? -1 : 1)));
       const center = o.center_r || 120;
       const mid = clusters.find((c) => c.center) || null;
-      let world = center * 1.6;
+      const shape = o.shape || "ring", free = shape === "band" || shape === "brain";
+      let world = center * 1.6, cx0 = 0, cy0 = 0;
       clusters.forEach((c) => { world = Math.max(world, Math.hypot(c.x, c.y) + c.r * 1.5 + 60); });
+      if (free) {
+        // Band und Gehirn liegen nicht rund um die Mitte: Ausschnitt nach dem umschließenden Rechteck
+        let x0 = -center, y0 = -center, x1 = center, y1 = center;
+        const grow = (x, y, m) => { x0 = Math.min(x0, x - m); y0 = Math.min(y0, y - m); x1 = Math.max(x1, x + m); y1 = Math.max(y1, y + m); };
+        nodes.forEach((n) => grow(n.x, n.y, 30));
+        clusters.forEach((c) => { if (c.lx != null) grow(c.lx, c.ly, 70); });
+        if (o.sat_r) grow(0, 0, o.sat_r + 14);
+        cx0 = (x0 + x1) / 2; cy0 = (y0 + y1) / 2;
+        world = Math.max((x1 - x0) / 2, (y1 - y0) / 2);
+      }
       // Schmuck: Nebelflecken und Staub je Bereich, Startwert aus der Bereichs-Kennung
       // Die Tresor-Wolke in der Mitte sieht aus wie ein Bereich (nur rund statt gestreckt, in der Leuchtfarbe)
       const dustWant = (c) => Math.round(c.count * 2.2 + 60);
@@ -152,15 +170,26 @@
         const r = rng("nebel:" + c.id), a = c.angle;
         const el2 = c.center ? 1 : EL, eu2 = c.center ? 1 : EU, spread = c.center ? 1.0 : 1.2;
         const map = (lx, ly) => [-Math.sin(a) * lx * el2 + Math.cos(a) * ly * eu2, Math.cos(a) * lx * el2 + Math.sin(a) * ly * eu2];
-        c.blobs = [{ dx: 0, dy: 0, r: c.r * 1.5, a: "14" }];
-        for (let k = 0; k < 10; k++) {
-          const [dx, dy] = map((r() - 0.5) * c.r * spread, (r() - 0.5) * c.r * spread * 0.92);
-          c.blobs.push({ dx, dy, r: c.r * (0.5 + r() * 0.4), a: "36" });
+        if (shape !== "ring" && !c.center && c.members.length) {
+          // andere Formen: Nebelflecken folgen den Notizen des Bereichs statt einem Kreis um den Mittelpunkt
+          const m = c.members, step = Math.max(1, Math.floor(m.length / 12)), rb = Math.max(14, c.r * (free ? 0.42 : 0.5));
+          c.blobs = [];
+          for (let q = 0; q < m.length; q += step) {
+            const n = nodes[m[q]];
+            c.blobs.push({ dx: n.x - c.x, dy: n.y - c.y, r: rb * (0.75 + r() * 0.5), a: "30" });
+          }
+        } else {
+          c.blobs = [{ dx: 0, dy: 0, r: c.r * 1.5, a: "14" }];
+          for (let k = 0; k < 10; k++) {
+            const [dx, dy] = map((r() - 0.5) * c.r * spread, (r() - 0.5) * c.r * spread * 0.92);
+            c.blobs.push({ dx, dy, r: c.r * (0.5 + r() * 0.4), a: "36" });
+          }
         }
+        const pool = c.blobs.length > 1 && c.blobs[0].a === "14" ? c.blobs.slice(1) : c.blobs;
         const nd = Math.round(dustWant(c) * dustScale);
         c.dust = new Array(nd);
         for (let k = 0; k < nd; k++) {
-          const b = c.blobs[1 + Math.floor(r() * 10)], u = r() * 2 * Math.PI, v = Math.sqrt(r()) * b.r * 0.95;
+          const b = pool[Math.floor(r() * pool.length)], u = r() * 2 * Math.PI, v = Math.sqrt(r()) * b.r * 0.95;
           c.dust[k] = { x: c.x + b.dx + Math.cos(u) * v, y: c.y + b.dy + Math.sin(u) * v, a: 0.25 + r() * 0.6, s: 0.5 + r() * 0.7 };
         }
         c.lineStar = null; // Sternbild-Linien erst bei Bedarf
@@ -171,7 +200,52 @@
       for (let k = 0; k < perTile; k++) {
         stars[k] = { x: sr() * TILE, y: sr() * TILE, a: 0.15 + sr() ** 2 * 0.75, s: 0.4 + sr() ** 3 * 1.4, ph: sr() * 6.3 };
       }
-      return { ...o, out, back, idx, world, center, mid, stars };
+      const nerves = shape === "brain" ? nerveLines(nodes) : [];
+      return { ...o, shape, out, back, idx, world, cx0, cy0, center, mid, stars, nerves };
+    }
+
+    // Gehirn: feine Nervenbahnen, jede Notiz zu ihren zwei nächsten Nachbarn im selben Bereich (Raster statt alle Paare)
+    function nerveLines(nodes) {
+      if (nodes.length < 2) return [];
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      nodes.forEach((n) => { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x); y1 = Math.max(y1, n.y); });
+      const cell = Math.max(4, Math.sqrt(((x1 - x0) * (y1 - y0) * 0.7) / nodes.length) * 1.8), grid = new Map();
+      const key = (gx, gy) => gx * 100003 + gy;
+      nodes.forEach((n, i) => {
+        const k = key(Math.floor(n.x / cell), Math.floor(n.y / cell));
+        if (!grid.has(k)) grid.set(k, []);
+        grid.get(k).push(i);
+      });
+      const pairs = [];
+      nodes.forEach((n, i) => {
+        const gx = Math.floor(n.x / cell), gy = Math.floor(n.y / cell), near = [];
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+          for (const j of grid.get(key(gx + dx, gy + dy)) || []) {
+            if (j === i || nodes[j].c !== n.c) continue;
+            const d = (nodes[j].x - n.x) ** 2 + (nodes[j].y - n.y) ** 2;
+            if (d < cell * cell) near.push([d, j]);
+          }
+        }
+        near.sort((a, b) => a[0] - b[0]);
+        for (const [, j] of near.slice(0, 2)) if (i < j) pairs.push([i, j]);
+      });
+      return pairs;
+    }
+
+    // Sternbilder: die acht meistverlinkten Notizen eines Bereichs, jede an die nächste schon verbundene
+    function topLines(c) {
+      if (c.topStar) return c.topStar;
+      const N = st.data.nodes, top = c.members.slice(0, 8), pairs = [];
+      for (let q = 1; q < top.length; q++) {
+        let best = top[0], bd = Infinity;
+        for (let p = 0; p < q; p++) {
+          const d = (N[top[p]].x - N[top[q]].x) ** 2 + (N[top[p]].y - N[top[q]].y) ** 2;
+          if (d < bd) { bd = d; best = top[p]; }
+        }
+        pairs.push([top[q], best]);
+      }
+      c.topStar = pairs;
+      return pairs;
     }
 
     function starLines(c) {
@@ -202,11 +276,12 @@
       // Rand für die Beschriftung links und rechts der Bereiche
       const k = Math.min(Math.max(st.W - 180, st.W * 0.6), Math.max(st.H - 30, st.H * 0.8)) / (2 * st.data.world);
       st.fitK = k;
-      st.view = { x: st.W / 2, y: st.H / 2, k };
+      st.view = { x: st.W / 2 - st.data.cx0 * k, y: st.H / 2 - st.data.cy0 * k, k };
     }
     function remember() {
       if (!st.view || !st.W) return;
       memory.set(vid, {
+        shape: st.data.shape,
         wx: (st.W / 2 - st.view.x) / st.view.k, wy: (st.H / 2 - st.view.y) / st.view.k, k: st.view.k,
         sel: st.sel >= 0 ? st.data.nodes[st.sel].id : "",
       });
@@ -214,7 +289,7 @@
     function restore() {
       const m = memory.get(vid);
       fit();
-      if (!m) return "";
+      if (!m || m.shape !== st.data.shape) return "";
       st.view = { k: m.k, x: st.W / 2 - m.wx * m.k, y: st.H / 2 - m.wy * m.k };
       return m.sel;
     }
@@ -294,13 +369,35 @@
       g.lineWidth = 1;
       g.strokeStyle = D ? "rgba(200,210,230,.22)" : "rgba(40,50,70,.18)";
       const C = d.center * 1.15; // ab dem feinen Ring um die Mitte
+      const ringLike = d.shape === "ring" || d.shape === "constellation";
       d.clusters.forEach((c) => {
-        if (c.center) return;
+        if (c.center || !ringLike) return;
         const dd = Math.hypot(c.x, c.y) || 1, ux = c.x / dd, uy = c.y / dd;
         const [x1, y1] = scr(ux * C, uy * C), [x2, y2] = scr(c.x - ux * c.r * 0.6, c.y - uy * c.r * 0.6);
         const [mx, my] = scr((ux * C + c.x) / 2 - uy * 20, (uy * C + c.y) / 2 + ux * 20);
         g.beginPath(); g.moveTo(x1, y1); g.quadraticCurveTo(mx, my, x2, y2); g.stroke();
       });
+      // Gehirn: Umriss und Nervenbahnen
+      if (d.outline) {
+        g.strokeStyle = `rgba(${glowRGB(D)},${D ? 0.28 : 0.35})`; g.lineWidth = 1.3;
+        d.outline.forEach((poly) => {
+          g.beginPath();
+          poly.forEach(([x, y], i) => { const [sx, sy] = scr(x, y); if (i) g.lineTo(sx, sy); else g.moveTo(sx, sy); });
+          g.closePath(); g.stroke();
+        });
+      }
+      if (d.nerves.length) {
+        g.lineWidth = 0.7;
+        d.clusters.forEach((c, ci) => {
+          g.strokeStyle = colorOf(c, D) + (D ? "38" : "40"); g.beginPath();
+          for (const [i, j] of d.nerves) {
+            if (d.nodes[i].c !== ci) continue;
+            const [x1, y1] = scr(d.nodes[i].x, d.nodes[i].y), [x2, y2] = scr(d.nodes[j].x, d.nodes[j].y);
+            g.moveTo(x1, y1); g.lineTo(x2, y2);
+          }
+          g.stroke();
+        });
+      }
       // Nebel oder Sternbild
       g.globalCompositeOperation = D ? "lighter" : "source-over";
       d.clusters.forEach((c) => {
@@ -314,6 +411,14 @@
             gr.addColorStop(0, col + (D ? b.a : "18")); gr.addColorStop(1, col + "00");
             g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
           });
+          if (d.shape === "constellation" && !c.center) {
+            g.strokeStyle = col + (D ? "99" : "aa"); g.lineWidth = 1; g.beginPath();
+            for (const [i, j] of topLines(c)) {
+              const [x1, y1] = scr(d.nodes[i].x, d.nodes[i].y), [x2, y2] = scr(d.nodes[j].x, d.nodes[j].y);
+              g.moveTo(x1, y1); g.lineTo(x2, y2);
+            }
+            g.stroke();
+          }
         } else {
           const r = Math.max(0.5, c.r * k * 1.15);
           const gr = g.createRadialGradient(cx, cy, 0, cx, cy, r);
@@ -343,6 +448,7 @@
       // Punkte, nur sichtbare; zum Löschen vorgemerkte blass mit kleinem Kreuz (K2)
       const z = zs();
       const marked = new Set(host.trashMarks ? host.trashMarks() : []);
+      const flare = d.shape === "constellation";
       d.nodes.forEach((n) => {
         const [x, y] = scr(n.x, n.y);
         if (!vis(x, y, 12)) return;
@@ -358,6 +464,11 @@
           g.fillStyle = col + "1c"; g.beginPath(); g.arc(x, y, r * 2.4, 0, 7); g.fill();
           g.fillStyle = col + "dd"; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
           if (n.in > 8) { g.fillStyle = "rgba(255,255,255,.8)"; g.beginPath(); g.arc(x, y, r * 0.45, 0, 7); g.fill(); }
+          if (flare && n.in > 12) {  // Sternbilder: Strahlen an den hellsten Sternen
+            const q = r * 4.5;
+            g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 0.8; g.beginPath();
+            g.moveTo(x - q, y); g.lineTo(x + q, y); g.moveTo(x, y - q); g.lineTo(x, y + q); g.stroke();
+          }
         } else {
           g.fillStyle = col + "cc"; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
         }
@@ -408,6 +519,29 @@
       ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke();
     }
 
+    // Wechsel der Form: die Sterne wandern etwa 1,4 s von der alten an die neue Stelle, danach das volle Bild
+    const MORPH_MS = 1400;
+    function drawMorph(D) {
+      const m = st.morph, p = (performance.now() - m.t0) / MORPH_MS;
+      if (p >= 1) { st.morph = null; st.view = m.view1; st.staticView = null; requestDraw(); return false; }
+      const e = p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2, d = st.data;
+      const v0 = m.view0, v1 = m.view1;
+      st.view = { x: v0.x + (v1.x - v0.x) * e, y: v0.y + (v1.y - v0.y) * e, k: v0.k + (v1.k - v0.k) * e };
+      const z = zs();
+      ctx.globalCompositeOperation = D ? "lighter" : "source-over";
+      for (const it of m.items) {
+        const n = d.nodes[it.i], x = it.fx + (n.x - it.fx) * e, y = it.fy + (n.y - it.fy) * e;
+        const [sx, sy] = scr(x, y);
+        if (sx < -10 || sy < -10 || sx > st.W + 10 || sy > st.H + 10) continue;
+        const col = colorOf(d.clusters[n.c], D), r = n.s * z;
+        if (D) { ctx.fillStyle = col + "22"; ctx.beginPath(); ctx.arc(sx, sy, r * 2.4, 0, 7); ctx.fill(); }
+        ctx.fillStyle = col + (D ? "dd" : "cc"); ctx.beginPath(); ctx.arc(sx, sy, r, 0, 7); ctx.fill();
+      }
+      ctx.globalCompositeOperation = "source-over";
+      if (!running()) requestAnimationFrame(() => { if (st.alive) draw(); });
+      return true;
+    }
+
     function draw() {
       if (!st.alive || !st.data || !st.view || st.mode !== "cloud" || !st.W) return;
       const D = isDark(), k = st.view.k, W = st.W, H = st.H, d = st.data, mot = motion();
@@ -429,9 +563,12 @@
       const hg = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(1, hr));
       hg.addColorStop(0, `rgba(${hc},${D ? 0.14 + 0.06 * pulse : 0.09 + 0.03 * pulse})`); hg.addColorStop(1, `rgba(${hc},0)`);
       ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(cx, cy, Math.max(1, hr), 0, 7); ctx.fill();
-      // feiner Ring hebt die Mitte als Tresor hervor
-      ctx.strokeStyle = `rgba(${hc},${D ? 0.35 : 0.4})`; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.arc(cx, cy, Math.max(2, d.center * k * 1.15), 0, 7); ctx.stroke();
+      // feiner Ring hebt die Mitte als Tresor hervor (beim Gehirn liegt der Tresor innen, dort ohne Ring)
+      if (d.shape !== "brain") {
+        ctx.strokeStyle = `rgba(${hc},${D ? 0.35 : 0.4})`; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(cx, cy, Math.max(2, d.center * k * 1.15), 0, 7); ctx.stroke();
+      }
+      if (st.morph && drawMorph(D)) return;
       // Nebel, Staub, Punkte aus dem Zwischenspeicher
       if (T) ctx.setTransform(T.q, 0, 0, T.q, T.ox * st.dpr, T.oy * st.dpr);
       else ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -461,7 +598,7 @@
       // Stufe 8b (4): Skills und MCP-Server als Satelliten auf dem feinen Ring um die Mitte
       st.satPos = [];
       if (appearance().satellites !== false && st.sats.length) {
-        const R = Math.max(14, d.center * k * 1.15), n = st.sats.length;
+        const R = Math.max(14, (d.sat_r || d.center * 1.15) * k), n = st.sats.length;
         const base = (mot ? st.t : 0) * SAT_SPEED - Math.PI / 2;
         st.sats.forEach((sat, i) => {
           const a2 = base + i * 2 * Math.PI / n, x = cx + Math.cos(a2) * R, y = cy + Math.sin(a2) * R;
@@ -507,17 +644,18 @@
       ctx.lineWidth = 4;
       d.clusters.forEach((c) => {
         if (c.center) return;
-        const dist = c.r * EU + 18, [x, y] = scr(c.x + Math.cos(c.angle) * dist, c.y + Math.sin(c.angle) * dist);
+        const dist = c.r * EU + 18;
+        const [x, y] = c.lx != null ? scr(c.lx, c.ly) : scr(c.x + Math.cos(c.angle) * dist, c.y + Math.sin(c.angle) * dist);
         if (x < -300 || y < -20 || x > W + 300 || y > H + 20) return;
         const ca = Math.cos(c.angle);
-        ctx.textAlign = ca > 0.3 ? "left" : ca < -0.3 ? "right" : "center";
+        ctx.textAlign = c.lx != null ? "center" : ca > 0.3 ? "left" : ca < -0.3 ? "right" : "center";
         const txt = appearance().counts ? c.label + "  " + fmt(c.count) : c.label;
         ctx.strokeStyle = D ? "rgba(3,6,15,.85)" : "rgba(243,245,250,.9)"; ctx.strokeText(txt, x, y);
         ctx.fillStyle = D ? "rgba(235,242,255,.9)" : "#1c2533"; ctx.fillText(txt, x, y);
       });
       // Name des Tresors knapp unter der Tresor-Wolke
       if (d.mid) {
-        const [x, y0] = scr(0, d.mid.r * 1.15), y = y0 + 13;
+        const [x, y0] = scr(0, d.name_y != null ? d.name_y : d.mid.r * 1.15), y = y0 + 13;
         if (x > -300 && x < W + 300 && y > -20 && y < H + 20) {
           ctx.font = "700 16px -apple-system,BlinkMacSystemFont,sans-serif"; ctx.textAlign = "center";
           const txt = appearance().counts ? d.mid.label + "  " + fmt(d.stats ? d.stats.notes : d.mid.count) : d.mid.label;
@@ -970,6 +1108,7 @@
       stage.hidden = m !== "cloud";
       layersPane.hidden = m !== "layers";
       listPane.hidden = m !== "list";
+      if (shapePick) shapePick.hidden = m !== "cloud";
       tip.hidden = true;
       if (m === "layers") showLayers();
       if (m === "list") host.renderList(listPane);
@@ -978,7 +1117,10 @@
       if (!initial && host.ui().overview_mode !== m) { host.ui().overview_mode = m; host.saveUi(); }
     }
 
+    const shapeWanted = () => appearance().shape || "ring";
     function appearanceChanged() {
+      if (st.data && st.data.shape !== shapeWanted() && !st.loading) { load(true); return; }
+      if (shapePick) shapePick.value = shapeWanted();
       st.staticView = null;
       st.customBroken = false;
       if (st.growth) renderToday();
@@ -986,20 +1128,47 @@
       restartLoop();
     }
 
-    async function load() {
+    async function load(morph) {
       let o;
+      const shape = shapeWanted();
+      st.loading = true;
       try {
-        o = await api("GET", vpath("overview"));
+        o = await api("GET", vpath("overview") + "?shape=" + encodeURIComponent(shape));
       } catch (e) {
+        st.loading = false;
         fill(stage, host.errorBox(e.message, false));
         return;
       }
+      st.loading = false;
       if (!st.alive) return;
+      const old = st.data, oldView = st.view;
       if (!o.indexed) {
         fill(root, host.errorBox("Dieser Tresor ist noch nicht eingelesen.", true));
         return;
       }
       st.data = prepare(o);
+      if (old) {  // andere Form: Ausschnitt neu, Auswahl bleibt; mit Bewegung wandern die Sterne hinüber
+        const selId = st.sel >= 0 && old.nodes[st.sel] ? old.nodes[st.sel].id : "";
+        st.sel = -1; st.hov = -1; panel.hidden = true;
+        if (st.W) fit();
+        st.staticView = null;
+        if (morph && motion() && oldView && st.view) {
+          const items = st.data.nodes.map((n, i) => {
+            const j = old.idx.get(n.id), q = j !== undefined ? old.nodes[j] : null;
+            return { i, fx: q ? q.x : 0, fy: q ? q.y : 0 };
+          });
+          st.morph = { t0: performance.now(), items, view0: oldView, view1: { ...st.view } };
+        }
+        if (selId && st.data.idx.has(selId)) select(st.data.idx.get(selId), true);
+        if (st.growth) {
+          const idxOf = (list) => (list || []).map((x) => st.data.idx.get(x.id)).filter((i) => i !== undefined);
+          st.newIdx = idxOf(st.growth.new); st.chIdx = idxOf(st.growth.changed);
+        }
+        if (shapePick) shapePick.value = shape;
+        restartLoop();
+        if (shapeWanted() !== shape) load(true);  // während des Ladens schon wieder umgestellt
+        return;
+      }
       stats.textContent = statsText(o.stats);
       if (!o.nodes.length) {
         empty.textContent = "In diesem Tresor gibt es noch keine Notizen. Lege Markdown-Dateien an und lies neu ein (⌘R).";

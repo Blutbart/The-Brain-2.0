@@ -25,8 +25,8 @@ class MacFilesTests(unittest.TestCase):
         self.assertEqual(folder[0]["CFBundleTypeRole"], "Viewer")
         self.assertEqual(folder[0]["LSHandlerRank"], "Alternate")
 
-    def test_version_is_0_9_0(self):
-        self.assertEqual(thebrain.__version__, "0.9.0")
+    def test_version_is_0_10_0(self):
+        self.assertEqual(thebrain.__version__, "0.10.0")
 
     def test_swift_trash_falls_back_to_finder(self):
         # Abnahme 8a: trashItem lehnt manche Dateien in iCloud Drive ab („keine Zugriffsrechte“) -> über den Finder

@@ -463,7 +463,7 @@ class Handler(BaseHTTPRequestHandler):
                 if sub == "home":
                     return self._json(200, api.home_view(home, vid))
                 if sub == "overview":
-                    return self._json(200, api.overview_view(home, vid))
+                    return self._json(200, api.overview_view(home, vid, q("shape", "ring")))
                 if sub == "preview":
                     return self._json(200, api.preview_view(home, vid, q("id")))
                 if sub == "layers":

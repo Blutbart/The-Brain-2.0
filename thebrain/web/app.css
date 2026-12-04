@@ -488,6 +488,7 @@ details.callout > summary { cursor: default; }
 .bar-tools { display: flex; align-items: center; gap: 12px; flex: none; }
 .bar-tools:empty { display: none; }
 .ov-stats { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.ov-shape { font: inherit; font-size: 12px; color: var(--ink); background: var(--raised, transparent); border: 1px solid var(--line); border-radius: 7px; padding: 3px 6px; margin-left: 10px; }
 @media (max-width: 1100px) { .ov-stats { display: none; } }
 
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 0 0 22px; }

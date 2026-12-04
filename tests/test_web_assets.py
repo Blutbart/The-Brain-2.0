@@ -514,5 +514,21 @@ class AbnahmeStufe4Tests(unittest.TestCase):
         self.assertLess(click.index('a.paperless[data-paperless]'), click.index('closest("a.ext")'))
 
 
+    def test_web_cloud_shapes(self):
+        # Form der Wolke: Einstellung, Auswahl in der Leiste, Abruf mit ?shape=, Übergang
+        app = (WEB / "app.js").read_text(encoding="utf-8")
+        js = (WEB / "overview.js").read_text(encoding="utf-8")
+        self.assertIn('"Form der Wolke"', app)
+        self.assertIn('["brain", "Gehirn"]', app)
+        self.assertIn('shape: "ring" }', app)
+        for needle in ('"?shape="', "function drawMorph(", "function nerveLines(", "function topLines(",
+                       "d.outline", "d.sat_r", "c.lx != null", "d.name_y"):
+            self.assertIn(needle, js)
+        hilfe = (WEB / "hilfe.html").read_text(encoding="utf-8")
+        self.assertIn('id="m-wolke"', hilfe)
+        for word in ("Nebelband", "Gehirn", "Sternbilder"):
+            self.assertIn(word, hilfe)
+
+
 if __name__ == "__main__":
     unittest.main()
