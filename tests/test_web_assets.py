@@ -529,6 +529,18 @@ class AbnahmeStufe4Tests(unittest.TestCase):
         for word in ("Nebelband", "Gehirn", "Sternbilder"):
             self.assertIn(word, hilfe)
 
+    def test_web_empty_vault_hint(self):
+        # Leerer Tresor: deutlicher Hinweis in der Mitte mit Knöpfen, Tafel „Heute“ bleibt weg
+        js = (WEB / "overview.js").read_text(encoding="utf-8")
+        css = (WEB / "app.css").read_text(encoding="utf-8")
+        for needle in ('"Noch keine Notizen"', 'href: "#/erfassen" }, "Erste Notiz erfassen"',
+                       'onclick: () => host.reindex() }, "Neu einlesen (⌘R)"',
+                       "!(st.data && st.data.nodes.length)"):
+            self.assertIn(needle, js)
+        rule = css.split(".ov-empty {")[1].split("}")[0]
+        self.assertIn("top: 50%", rule)
+        self.assertIn(".ov-empty-acts", css)
+
 
 if __name__ == "__main__":
     unittest.main()
