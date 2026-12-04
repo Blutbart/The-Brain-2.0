@@ -29,6 +29,8 @@ STATIC_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=
 MAX_BODY = 1024 * 1024
 PROMPT_BODY = 4 * 1024 * 1024  # Prompt bis 300.000 Zeichen, als JSON
 START_TARGETS = {"erfassen": "/#/erfassen?klein"}
+REINDEX_THREAD = "thebrain-reindex"  # Name des Hintergrund-Einlesens (Tests warten darauf)
+
 log = logging.getLogger("thebrain")
 
 
@@ -547,7 +549,7 @@ class Handler(BaseHTTPRequestHandler):
                 api.reindex(home, vid, force=True)
             except Exception:
                 log.error("Einlesen nach dem Schreiben fehlgeschlagen\n%s", traceback.format_exc())
-        threading.Thread(target=run, daemon=True).start()
+        threading.Thread(target=run, daemon=True, name=REINDEX_THREAD).start()
 
     def _static(self, name: str):
         allowed = {p.name for p in WEB_DIR.iterdir() if p.is_file()} if WEB_DIR.is_dir() else set()

@@ -50,11 +50,19 @@ class Client:
         return r.status, json.loads(data.decode("utf-8"))
 
 
+def wait_for_reindex(timeout: float = 30.0) -> None:
+    """Hintergrund-Einlesen abwarten, bevor der Testordner gelöscht wird."""
+    for t in threading.enumerate():
+        if t.name == server.REINDEX_THREAD:
+            t.join(timeout)
+
+
 @unittest.skipUnless(fts5_available(), "SQLite ohne FTS5")
 class ServerTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(wait_for_reindex)
         base = Path(self.tmp.name)
         self.home = base / "home"
         self.root = make_vault(base / "Tresor", {
@@ -501,6 +509,7 @@ class CommentServerTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(wait_for_reindex)
         base = Path(self.tmp.name)
         self.home = base / "home"
         self.root = make_vault(base / "Tresor", {"wiki/Haus.md": "# Haus\nDas Haus hat drei Zimmer.\n"})
