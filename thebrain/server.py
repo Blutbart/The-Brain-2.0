@@ -51,6 +51,7 @@ class _Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
     allow_reuse_port = False
+    request_queue_size = 128    # Die Station holt viele Dateien zugleich. Python lässt nur 5 warten, macOS weist weitere sofort ab.
 
     def __init__(self, address, handler, home, services: api.Services, token: str = ""):
         super().__init__(address, handler)

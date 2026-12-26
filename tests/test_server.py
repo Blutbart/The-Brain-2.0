@@ -113,6 +113,13 @@ class StartTests(ApiBase):
             server.make_server(self.home, TOKEN, services=self.services).server_close()
             server.make_device_server(self.home, self.services, 0, "127.0.0.1").server_close()
 
+    def test_many_requests_at_once_have_to_wait_not_go_away(self):
+        """Die Station holt viele Dateien zugleich. Mit der Vorgabe von Python (5) wies macOS die übrigen ab, und statt der Station stand da die Liste."""
+        for srv in (server.make_server(self.home, TOKEN, services=self.services), server.make_device_server(self.home, self.services, 0, "127.0.0.1")):
+            self.addCleanup(srv.server_close)   # Er lauscht schon, nimmt aber noch nichts an: Alle müssen warten können.
+            for _ in range(40):
+                self.addCleanup(socket.create_connection(srv.server_address[:2], timeout=2).close)
+
 
 class AnswerTests(ServerBase):
     def test_page_and_head(self):
